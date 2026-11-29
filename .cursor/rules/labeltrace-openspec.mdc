@@ -19,3 +19,4 @@ alwaysApply: true
 10. **文档**：用户可见流程见 `docs/guides/`；勿把操作手册写进 spec。
 11. **验收口径**：后端 API 有 ≠ 功能完成；P0 须有对应产品 UI（或 tasks 明确延后）。向用户汇报进度时区分 API / UI / 未做，禁止把半成品说成「已实现」。
 12. **改码须同步 Spec（如有必要）**：若实现改变了业务规则、验收 Scenario、领域模型或对外 API/架构约定，MUST 同步更新本 change 下对应 `specs/**/spec.md`（及必要时 `design.md` / `tasks.md` / `docs/guides/`）。禁止只改代码让 spec 过期。纯重构、样式、排错且行为契约不变时可不动 spec。
+13. **表结构（D4）**：`backend/app/models/` 一文件一表。表注释写明主键、索引、表间关系，每个字段有注释。新表或改字段/主键/索引/外键时，同一任务更新注释并加迁移（见 rule `schema-one-table-per-file`）。

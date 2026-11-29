@@ -16,8 +16,9 @@ from app.core.errors import ConflictError, ForbiddenError, NotFoundError, Valida
 from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.asset import Asset
-from app.models.project import Membership
-from app.models.tag import AssetTag, Tag
+from app.models.membership import Membership
+from app.models.asset_tag import AssetTag
+from app.models.tag import Tag
 
 router = APIRouter(tags=["tags"])
 logger = get_logger("labeltrace.api.tags")

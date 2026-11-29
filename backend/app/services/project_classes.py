@@ -14,8 +14,9 @@ from sqlalchemy.orm import Session
 from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.models.annotation import Annotation
-from app.models.dataset import Dataset, DatasetClassRef
-from app.models.project import ProjectClass
+from app.models.dataset import Dataset
+from app.models.dataset_class_ref import DatasetClassRef
+from app.models.project_class import ProjectClass
 from app.models.version import DatasetVersion
 
 logger = get_logger("labeltrace.project_classes")

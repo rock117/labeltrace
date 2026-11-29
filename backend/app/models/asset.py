@@ -21,6 +21,23 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
+_TABLE = (
+    "素材：image / video / frame，二进制按 content_hash 落 BlobStore。"
+    "主键：id。"
+    "索引：project_id、media_kind、parent_video_id、extract_job_id、folder_id、import_id；"
+    "部分唯一索引 uq_asset_project_hash_media(project_id, content_hash) "
+    "WHERE media_kind IN ('image','video')；"
+    "部分唯一索引 uq_frame_extract_frame_index(extract_job_id, frame_index) "
+    "WHERE media_kind = 'frame' AND extract_job_id IS NOT NULL。"
+    "关系：project_id → projects.id ON DELETE CASCADE；"
+    "parent_video_id → assets.id ON DELETE RESTRICT；"
+    "folder_id → folders.id ON DELETE SET NULL；"
+    "extract_job_id 逻辑对应 frame_extract_jobs.id，无外键；"
+    "import_id 逻辑对应 dataset_imports.id，无外键；"
+    "被 dataset_assets.asset_id（RESTRICT）、annotations.asset_id（CASCADE）、"
+    "asset_tags.asset_id（CASCADE）、frame_extract_jobs.video_asset_id（CASCADE）引用。"
+)
+
 
 class Asset(Base):
     __tablename__ = "assets"
@@ -42,53 +59,106 @@ class Asset(Base):
                 "media_kind = 'frame' AND extract_job_id IS NOT NULL"
             ),
         ),
+        {"comment": _TABLE},
     )
+    __doc__ = _TABLE
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        comment="主键",
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("projects.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
+        comment="外键 → projects.id，ON DELETE CASCADE；索引；内容去重唯一索引的一部分",
     )
-    media_kind: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
-    # image | video | frame
+    media_kind: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        index=True,
+        comment="image | video | frame；索引；决定两条部分唯一索引是否生效",
+    )
     parent_video_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("assets.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
+        comment="外键 → assets.id（源视频），ON DELETE RESTRICT；frame 使用；索引",
     )
-    frame_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    frame_index: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="帧序号；frame 使用；与 extract_job_id 组成部分唯一索引",
+    )
     extract_job_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True, index=True
+        UUID(as_uuid=True),
+        nullable=True,
+        index=True,
+        comment="逻辑对应 frame_extract_jobs.id，无外键；索引；部分唯一索引的一部分",
     )
-    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    fps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="视频时长（毫秒），video 使用"
+    )
+    fps: Mapped[float | None] = mapped_column(
+        Float, nullable=True, comment="视频帧率，video 使用"
+    )
     folder_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("folders.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
+        comment="外键 → folders.id，ON DELETE SET NULL；库可见素材所在目录；索引",
     )
     library_visible: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True
+        Boolean,
+        nullable=False,
+        default=True,
+        comment="是否出现在素材库目录列表；抽帧与导入图默认 false",
     )
-    origin: Mapped[str] = mapped_column(String(32), nullable=False)
-    # upload | import | extract
+    origin: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        comment="upload | import | extract | ingest",
+    )
     import_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True, index=True
+        UUID(as_uuid=True),
+        nullable=True,
+        index=True,
+        comment="逻辑对应 dataset_imports.id，无外键；索引",
     )
-    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    storage_backend: Mapped[str] = mapped_column(String(32), nullable=False)
-    storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
-    filename: Mapped[str] = mapped_column(String(512), nullable=False)
-    source_path: Mapped[str | None] = mapped_column(String(2048), nullable=True)
-    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    mime: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    content_hash: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        comment="内容哈希；image/video 在项目内部分唯一",
+    )
+    storage_backend: Mapped[str] = mapped_column(
+        String(32), nullable=False, comment="BlobStore 后端 id"
+    )
+    storage_key: Mapped[str] = mapped_column(
+        String(512), nullable=False, comment="BlobStore 对象键"
+    )
+    filename: Mapped[str] = mapped_column(
+        String(512), nullable=False, comment="原始文件名，用于下载展示"
+    )
+    source_path: Mapped[str | None] = mapped_column(
+        String(2048), nullable=True, comment="服务端入库时的源路径，可空"
+    )
+    width: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="像素宽，可空"
+    )
+    height: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="像素高，可空"
+    )
+    mime: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, comment="MIME 类型，可空"
+    )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        comment="入库时间",
     )

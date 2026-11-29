@@ -14,9 +14,11 @@ from app.core.errors import ForbiddenError, NotFoundError
 from app.db.session import get_db
 from app.models.annotation import Annotation
 from app.models.asset import Asset
-from app.models.dataset import Dataset, DatasetAsset
+from app.models.dataset import Dataset
+from app.models.dataset_asset import DatasetAsset
 from app.models.folder import Folder
-from app.models.tag import AssetTag, Tag
+from app.models.asset_tag import AssetTag
+from app.models.tag import Tag
 from app.models.version import DatasetVersion
 
 router = APIRouter(tags=["lineage"])

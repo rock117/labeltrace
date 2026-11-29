@@ -15,7 +15,7 @@ from app.auth.passwords import unusable_password_hash
 from app.auth.tokens import decode_access_token
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models.project import Membership
+from app.models.membership import Membership
 from app.models.user import User
 
 # 可写素材库 / 上传：owner、annotator

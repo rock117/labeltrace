@@ -308,64 +308,29 @@ storage_key:      proj/3f2c…/assets/a1b2c3d4e5….jpg
 
 Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路径**。
 
-### D4. 表级字段草案
+### D4. 表结构：一文件一表
 
-```text
-projects(id, name, created_at, ...)
-memberships(project_id, user_id, roles[])
+字段、主键、索引、外键以 `backend/app/models/` 为准：**一张表一个模块**。表注释写明用途、主键、索引、表间关系；每个字段有 `comment`。新增或修改表时，同一任务更新该文件注释，并加 Alembic 迁移把 `COMMENT ON` 写入数据库。本文只保留文件索引，不再复制字段清单。
 
-folders(id, project_id, parent_id null, name, path, ...)
-
-assets(
-  id, project_id,
-  media_kind,                  -- image | video | frame
-  parent_video_id null,        -- frame 必填
-  frame_index null,            -- frame 必填
-  extract_job_id null,         -- frame 必填：对应哪次抽帧设置
-  duration_ms null, fps null,  -- video 元数据
-  folder_id null,
-  library_visible bool,
-  origin text,                 -- upload | import | extract | ingest
-  import_id null,
-  content_hash,                -- video/image 内容哈希；frame 可为帧图哈希
-  storage_backend, storage_key,
-  filename, source_path null,
-  width, height, mime, created_at, ...
-)
-  UNIQUE(project_id, content_hash)  -- frame 若策略为「同视频同帧不重复」可另加 UNIQUE(parent_video_id, frame_index)
-
-tags(id, project_id, name, group_id null)
-asset_tags(asset_id, tag_id)
-
-datasets(
-  id, project_id, name,
-  enabled_annotation_types jsonb,  -- 如 ["rect"]；产品必做全集见 D1
-  ...
-)
-project_classes(project_id, name unique, color?)
-dataset_class_refs(dataset_id, class_id, idx)
-dataset_assets(dataset_id, asset_id, split)
-annotations(dataset_id, asset_id, shapes jsonb, status, updated_by, updated_at, ...)
-
-dataset_versions(id, dataset_id, name, parent_id null, classes jsonb, manifest jsonb, ...)
-
-dataset_imports(
-  id, project_id, dataset_id,
-  package_name, status, stats jsonb, error_message null,
-  created_by, created_at, ...
-)
-
-frame_extract_jobs(
-  id, project_id, video_asset_id,
-  mode,                        -- stride_frames | interval_ms
-  stride null,                 -- 每隔 N 帧
-  interval_ms null,            -- 每隔 T ms
-  options jsonb,               -- 起止、max_frames 等
-  status,                      -- pending|running|succeeded|failed
-  stats jsonb,                 -- extracted_count, kept_count, discarded_count
-  created_by, created_at, ...
-)
-```
+| 模块 | 表 |
+|------|----|
+| `user.py` | `users` |
+| `project.py` | `projects` |
+| `membership.py` | `memberships` |
+| `folder.py` | `folders` |
+| `asset.py` | `assets` |
+| `tag.py` | `tags` |
+| `asset_tag.py` | `asset_tags` |
+| `project_class.py` | `project_classes` |
+| `dataset.py` | `datasets` |
+| `dataset_class_ref.py` | `dataset_class_refs` |
+| `dataset_asset.py` | `dataset_assets` |
+| `annotation.py` | `annotations` |
+| `version.py` | `dataset_versions` |
+| `dataset_import.py` | `dataset_imports` |
+| `frame_extract_job.py` | `frame_extract_jobs` |
+| `ingest_run.py` | `ingest_runs` |
+| `job.py` | `jobs` |
 
 数据集详情聚合 `memberSources`（抽帧任务 / 上传图统计 / 导入任务）。发版写入快照字段 `member_sources`。逐成员来源仍以 Asset 字段为准。
 

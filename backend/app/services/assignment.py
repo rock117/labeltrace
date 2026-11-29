@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import OWNER_ROLES, WRITE_ROLES, has_any_role, membership_roles
 from app.core.errors import ForbiddenError, ValidationAppError
-from app.models.dataset import DatasetAsset
-from app.models.project import Membership
+from app.models.dataset_asset import DatasetAsset
+from app.models.membership import Membership
 from app.models.user import User
 
 

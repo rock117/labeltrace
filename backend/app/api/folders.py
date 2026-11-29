@@ -23,7 +23,7 @@ from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.asset import Asset
 from app.models.folder import Folder
-from app.models.project import Membership
+from app.models.membership import Membership
 
 router = APIRouter(tags=["folders"])
 logger = get_logger("labeltrace.folders")

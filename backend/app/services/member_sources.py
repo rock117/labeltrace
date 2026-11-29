@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.asset import Asset
-from app.models.dataset import DatasetAsset
+from app.models.dataset_asset import DatasetAsset
 from app.models.dataset_import import DatasetImport
 from app.models.frame_extract_job import FrameExtractJob
 

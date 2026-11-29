@@ -24,7 +24,8 @@ from app.auth.deps import (
 from app.core.errors import ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.db.session import get_db
-from app.models.project import Membership, Project
+from app.models.membership import Membership
+from app.models.project import Project
 from app.models.user import User
 
 logger = get_logger("labeltrace.api.projects")

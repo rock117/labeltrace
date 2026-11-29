@@ -20,7 +20,8 @@ from app.core.logging import get_logger
 from app.db.session import SessionLocal
 from app.models.annotation import Annotation
 from app.models.asset import Asset
-from app.models.dataset import Dataset, DatasetAsset
+from app.models.dataset import Dataset
+from app.models.dataset_asset import DatasetAsset
 from app.models.dataset_import import DatasetImport
 from app.services.assets import _sha256, _storage_key
 from app.services.assignment import default_owner_assignee_id

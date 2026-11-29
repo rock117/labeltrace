@@ -23,7 +23,7 @@ from app.core.logging import get_logger
 from app.db.session import get_db
 from app.jobs.service import JobService, get_job_service
 from app.models.asset import Asset
-from app.models.dataset import DatasetAsset
+from app.models.dataset_asset import DatasetAsset
 from app.models.frame_extract_job import FrameExtractJob
 from app.models.project import Project
 from app.services.extract import (

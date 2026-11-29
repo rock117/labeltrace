@@ -23,7 +23,8 @@ from app.core.errors import ForbiddenError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.annotation import Annotation
-from app.models.dataset import Dataset, DatasetAsset
+from app.models.dataset import Dataset
+from app.models.dataset_asset import DatasetAsset
 from app.services.assignment import (
     can_annotate_member,
     is_project_owner,

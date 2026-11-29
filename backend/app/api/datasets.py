@@ -31,9 +31,10 @@ from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.annotation import Annotation
 from app.models.asset import Asset
-from app.models.dataset import Dataset, DatasetAsset
+from app.models.dataset import Dataset
+from app.models.dataset_asset import DatasetAsset
 from app.models.frame_extract_job import FrameExtractJob
-from app.models.project import Membership
+from app.models.membership import Membership
 from app.services.assignment import (
     default_owner_assignee_id,
     must_list_mine_only,

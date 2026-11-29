@@ -20,7 +20,8 @@ from app.core.logging import get_logger
 from app.db.session import SessionLocal
 from app.models.annotation import Annotation
 from app.models.asset import Asset
-from app.models.dataset import Dataset, DatasetAsset
+from app.models.dataset import Dataset
+from app.models.dataset_asset import DatasetAsset
 from app.models.folder import Folder
 from app.models.ingest_run import IngestRun
 from app.models.job import Job

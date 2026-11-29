@@ -14,7 +14,8 @@ from app.core.errors import ForbiddenError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.models.annotation import Annotation
 from app.models.asset import Asset
-from app.models.dataset import Dataset, DatasetAsset
+from app.models.dataset import Dataset
+from app.models.dataset_asset import DatasetAsset
 from app.models.version import DatasetVersion
 from app.services.assignment import default_owner_assignee_id
 from app.services.project_classes import (

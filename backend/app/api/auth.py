@@ -16,7 +16,7 @@ from app.auth.passwords import hash_password, verify_password
 from app.auth.tokens import create_access_token
 from app.core.logging import get_logger
 from app.db.session import get_db
-from app.models.project import Membership
+from app.models.membership import Membership
 from app.models.user import User
 
 logger = get_logger("labeltrace.api.auth")

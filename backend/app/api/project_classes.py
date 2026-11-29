@@ -16,7 +16,8 @@ from app.auth.deps import (
     require_project_role,
 )
 from app.db.session import get_db
-from app.models.project import Membership, ProjectClass
+from app.models.membership import Membership
+from app.models.project_class import ProjectClass
 from app.services.project_classes import (
     create_project_class,
     delete_project_class,
