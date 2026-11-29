@@ -1,5 +1,6 @@
 """本地文件系统 BlobStore：根目录 + 逻辑 key。"""
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -23,9 +24,24 @@ class LocalFsBlobStore(BlobStore):
             raise ValueError(f"非法 storage key: {key}")
         return path
 
+    def _unlink_blob_only(self, path: Path) -> None:
+        """只摘掉 Blob 根下的目录项。硬链接时不得改写/删除源文件 inode。"""
+        resolved = path.resolve()
+        try:
+            resolved.relative_to(self._root)
+        except ValueError as e:
+            raise ValueError(f"拒绝删除 Blob 根之外的路径: {resolved}") from e
+        if resolved == self._root or resolved.is_dir():
+            raise ValueError(f"拒绝删除目录: {resolved}")
+        if resolved.is_file():
+            resolved.unlink()
+
     def put(self, key: str, body: BlobBody, content_type: str | None = None) -> None:
         path = self._path_for(key)
         path.parent.mkdir(parents=True, exist_ok=True)
+        # 若 dest 是指向源文件的硬链接，直接 write 会改源内容；先摘链再写新文件
+        if path.exists():
+            self._unlink_blob_only(path)
         if isinstance(body, (bytes, bytearray)):
             path.write_bytes(body)
         else:
@@ -46,9 +62,32 @@ class LocalFsBlobStore(BlobStore):
                 yield chunk
 
     def delete(self, key: str) -> None:
-        path = self._path_for(key)
-        if path.is_file():
-            path.unlink()
+        self._unlink_blob_only(self._path_for(key))
 
     def exists(self, key: str) -> bool:
         return self._path_for(key).is_file()
+
+    def root(self) -> Path:
+        return self._root
+
+    def hardlink_from(self, key: str, source_path: str) -> None:
+        src = Path(source_path).resolve()
+        if not src.is_file():
+            raise FileNotFoundError(source_path)
+        dest = self._path_for(key)
+        if dest == src:
+            raise ValueError("拒绝把源文件当作 Blob 目标（会改到源目录）")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.is_file():
+            return
+        try:
+            os.link(src, dest)
+        except OSError as e:
+            winerr = getattr(e, "winerror", None)
+            if e.errno == 18 or winerr == 17:
+                raise OSError(
+                    e.errno,
+                    "源目录与 Blob 存储不在同一文件系统，无法硬链接",
+                    str(src),
+                ) from e
+            raise

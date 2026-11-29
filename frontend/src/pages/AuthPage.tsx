@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { api, type AuthUser } from '../lib/api'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
-import { StateBlock } from '../components/StateBlock'
+import { appToast } from '../store/toastStore'
 
 type Mode = 'login' | 'register'
 
@@ -21,7 +21,6 @@ export function AuthPage() {
   const [password, setPassword] = useState('')
   const [password2, setPassword2] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   if (user) return <Navigate to="/projects" replace />
 
@@ -34,18 +33,16 @@ export function AuthPage() {
 
   const switchMode = (next: Mode) => {
     setMode(next)
-    setError(null)
     setPassword2('')
   }
 
   const submit = async () => {
     if (!canSubmit) return
     if (mode === 'register' && password !== password2) {
-      setError('两次输入的密码不一致')
+      appToast.error('两次输入的密码不一致')
       return
     }
     setBusy(true)
-    setError(null)
     try {
       const path = mode === 'login' ? '/v1/auth/login' : '/v1/auth/register'
       const out = await api<TokenOut>(path, {
@@ -58,7 +55,7 @@ export function AuthPage() {
       setAuth(out.access_token, out.user)
       navigate('/projects', { replace: true })
     } catch (e) {
-      setError(formatError(e))
+      appToast.error(formatError(e))
     } finally {
       setBusy(false)
     }
@@ -91,10 +88,6 @@ export function AuthPage() {
             注册
           </button>
         </div>
-
-        {error ? (
-          <StateBlock tone="error" title="失败" description={error} />
-        ) : null}
 
         <label className="lt-field">
           <span>用户名</span>

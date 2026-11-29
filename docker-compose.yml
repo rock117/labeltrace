@@ -34,9 +34,13 @@ services:
       JOB_POLL_INTERVAL_SEC: "0.5"
       JOB_LEASE_SEC: "300"
       LOG_LEVEL: INFO
+      # 页面「从服务器目录加载」白名单；容器内路径，需同时挂卷
+      INGEST_ALLOW_ROOTS: /data/ingest
     volumes:
       # 与宿主机开发共用目录，避免「库在 Docker、API 在本机」读不到文件
       - ./backend/data/blobs:/data/blobs
+      # 将宿主机素材挂到此处后，页面填写 /data/ingest/...
+      - ./backend/data/ingest:/data/ingest:ro
     ports:
       - "8001:8000"
     depends_on:

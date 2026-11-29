@@ -1,0 +1,246 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from '../lib/api'
+import { formatError } from '../hooks/useAsync'
+import { useActionPending } from '../hooks/useActionPending'
+import { useProjectRoles } from '../hooks/useProjectRoles'
+import { appToast } from '../store/toastStore'
+
+export type IngestRun = {
+  id: string
+  project_id: string
+  dataset_id: string | null
+  job_id: string | null
+  media_root: string | null
+  yolo_root: string | null
+  profile: string | null
+  status: string
+  stats: Record<string, unknown>
+  error_message: string | null
+  created_by: string
+  created_at: string
+}
+
+function statusLabel(s: string): string {
+  if (s === 'pending') return '排队中'
+  if (s === 'running') return '进行中'
+  if (s === 'succeeded') return '已完成'
+  if (s === 'failed') return '失败'
+  return s
+}
+
+function statsLine(stats: Record<string, unknown>): string {
+  const bits: string[] = []
+  const n = (k: string) =>
+    typeof stats[k] === 'number' ? (stats[k] as number) : null
+  const processed = n('processed')
+  const total = n('total')
+  if (processed != null && total != null) bits.push(`进度 ${processed}/${total}`)
+  const linked = n('linked')
+  const reused = n('reused')
+  const annotated = n('annotated')
+  const members = n('membersAdded')
+  if (linked) bits.push(`新链 ${linked}`)
+  if (reused) bits.push(`复用 ${reused}`)
+  if (annotated) bits.push(`标注 ${annotated}`)
+  if (members) bits.push(`入集 ${members}`)
+  return bits.join(' · ')
+}
+
+/**
+ * library：只加载素材库（素材根）
+ * dataset：只加载 YOLO 进数据集
+ */
+export function ServerIngestPanel({
+  projectId,
+  mode = 'library',
+  defaultDatasetId,
+  onSucceeded,
+}: {
+  projectId: string
+  mode?: 'library' | 'dataset'
+  defaultDatasetId?: string | null
+  /** 某次加载从进行中变为成功时回调（用于刷新目录/数据集列表） */
+  onSucceeded?: (run: IngestRun) => void
+}) {
+  const { isOwner } = useProjectRoles(projectId)
+  const { is, run } = useActionPending()
+  const [mediaRoot, setMediaRoot] = useState('')
+  const [yoloRoot, setYoloRoot] = useState('')
+  const [datasetName, setDatasetName] = useState('')
+  const [datasetId, setDatasetId] = useState(defaultDatasetId || '')
+  const [runs, setRuns] = useState<IngestRun[]>([])
+  const statusByIdRef = useRef<Record<string, string>>({})
+  const onSucceededRef = useRef(onSucceeded)
+  onSucceededRef.current = onSucceeded
+  const isLibrary = mode === 'library'
+
+  useEffect(() => {
+    setDatasetId(defaultDatasetId || '')
+  }, [defaultDatasetId])
+
+  const reload = useCallback(async () => {
+    try {
+      const list = await api<IngestRun[]>(`/v1/projects/${projectId}/ingests`)
+      setRuns(list)
+    } catch (e) {
+      appToast.error(formatError(e))
+    }
+  }, [projectId])
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  useEffect(() => {
+    const busy = runs.some((r) => r.status === 'pending' || r.status === 'running')
+    if (!busy) return
+    const t = window.setInterval(() => void reload(), 1500)
+    return () => window.clearInterval(t)
+  }, [runs, reload])
+
+  useEffect(() => {
+    const prev = statusByIdRef.current
+    for (const r of runs) {
+      const before = prev[r.id]
+      if (
+        before &&
+        (before === 'pending' || before === 'running') &&
+        r.status === 'succeeded'
+      ) {
+        onSucceededRef.current?.(r)
+      }
+    }
+    statusByIdRef.current = Object.fromEntries(runs.map((r) => [r.id, r.status]))
+  }, [runs])
+
+  const canSubmit = isLibrary
+    ? Boolean(mediaRoot.trim())
+    : Boolean(yoloRoot.trim()) &&
+      Boolean(datasetName.trim() || datasetId.trim())
+
+  const start = async () => {
+    await run('ingest', async () => {
+      try {
+        const body: Record<string, unknown> = {}
+        if (isLibrary) {
+          body.media_root = mediaRoot.trim()
+        } else {
+          body.yolo_root = yoloRoot.trim()
+          if (datasetId.trim()) body.dataset_id = datasetId.trim()
+          else if (datasetName.trim()) body.dataset_name = datasetName.trim()
+          body.profile = 'detect'
+        }
+        const row = await api<IngestRun>(`/v1/projects/${projectId}/ingests`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        })
+        appToast.info('已提交服务器加载任务')
+        setRuns((prev) => [row, ...prev.filter((r) => r.id !== row.id)])
+        if (row.status === 'succeeded') {
+          onSucceededRef.current?.(row)
+        }
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  if (!isOwner) return null
+
+  return (
+    <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
+      <h2 style={{ margin: '0 0 0.35rem', fontSize: '0.95rem' }}>
+        {isLibrary ? '从服务器加载到素材库' : '从服务器加载 YOLO 数据集'}
+      </h2>
+      <p style={{ margin: '0 0 0.75rem', fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+        {isLibrary
+          ? '填写 API 能访问的素材根目录（不上传）。源目录只读；同盘硬链接进库。更新后用同一路径再跑一次。关闭页面后再打开仍可看进度。'
+          : '填写含 data.yaml 的 YOLO 根目录，写入数据集工作区标注。源目录只读。关页后再开仍可看进度。'}
+      </p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        {isLibrary ? (
+          <input
+            className="lt-input"
+            placeholder="素材根目录，如 /data/ingest/media"
+            value={mediaRoot}
+            onChange={(e) => setMediaRoot(e.target.value)}
+            style={{ minWidth: 280, flex: 1 }}
+          />
+        ) : (
+          <>
+            <input
+              className="lt-input"
+              placeholder="YOLO 根目录（含 data.yaml）"
+              value={yoloRoot}
+              onChange={(e) => setYoloRoot(e.target.value)}
+              style={{ minWidth: 280, flex: 1 }}
+            />
+            <input
+              className="lt-input"
+              placeholder="新建数据集名"
+              value={datasetName}
+              onChange={(e) => setDatasetName(e.target.value)}
+              style={{ maxWidth: 180 }}
+            />
+          </>
+        )}
+        <button
+          type="button"
+          className="lt-btn lt-btn-primary"
+          disabled={is('ingest') || !canSubmit}
+          onClick={() => void start()}
+        >
+          {is('ingest') ? '提交中…' : '开始加载 / 更新'}
+        </button>
+      </div>
+      {runs.length > 0 ? (
+        <ul
+          style={{
+            listStyle: 'none',
+            margin: '0.85rem 0 0',
+            padding: 0,
+            display: 'grid',
+            gap: 8,
+          }}
+        >
+          {runs.map((r) => (
+            <li
+              key={r.id}
+              style={{
+                border: '1px solid var(--lt-border)',
+                borderRadius: 'var(--lt-radius)',
+                padding: '0.55rem 0.7rem',
+                fontSize: 13,
+              }}
+            >
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <span className="lt-badge">{statusLabel(r.status)}</span>
+                <span className="lt-muted">
+                  {new Date(r.created_at).toLocaleString()}
+                </span>
+              </div>
+              <div style={{ marginTop: 4, color: 'var(--lt-fg-muted)' }}>
+                {r.media_root ? `素材 ${r.media_root}` : ''}
+                {r.media_root && r.yolo_root ? ' · ' : ''}
+                {r.yolo_root ? `YOLO ${r.yolo_root}` : ''}
+              </div>
+              {statsLine(r.stats) ? (
+                <div style={{ marginTop: 2 }}>{statsLine(r.stats)}</div>
+              ) : null}
+              {r.error_message ? (
+                <div style={{ marginTop: 4, color: 'var(--lt-danger, #b42318)' }}>
+                  {r.error_message}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p style={{ margin: '0.75rem 0 0', fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
+          还没有加载任务。路径须在服务器 INGEST_ALLOW_ROOTS 白名单内，并与
+          BLOB_LOCAL_ROOT 同一文件系统。
+        </p>
+      )}
+    </div>
+  )
+}

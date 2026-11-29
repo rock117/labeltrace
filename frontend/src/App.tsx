@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './layout/AppShell'
+import { DialogHost } from './components/DialogHost'
+import { ToastHost } from './components/ToastHost'
 import { AuthPage } from './pages/AuthPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { LibraryPage } from './pages/LibraryPage'
@@ -35,6 +37,8 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+      <DialogHost />
+      <ToastHost />
     </BrowserRouter>
   )
 }

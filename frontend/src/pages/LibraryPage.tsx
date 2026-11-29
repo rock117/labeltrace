@@ -13,6 +13,7 @@ import type {
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
+import { useProjectRoles } from '../hooks/useProjectRoles'
 import { AuthImage } from '../components/AuthImage'
 import { AuthVideo } from '../components/AuthVideo'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
@@ -22,6 +23,7 @@ import {
 } from '../components/ImageLightbox'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
+import { ServerIngestPanel } from '../components/ServerIngestPanel'
 import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import {
@@ -41,6 +43,7 @@ type BrowseKind = 'video' | 'image'
 
 function LibraryInner() {
   const projectId = useAppStore((s) => s.projectId)!
+  const { canWrite } = useProjectRoles(projectId)
   const [trail, setTrail] = useState<Folder[]>([])
   const [childFolders, setChildFolders] = useState<Folder[]>([])
   const [folder, setFolder] = useState<Folder | null>(null)
@@ -350,6 +353,22 @@ function LibraryInner() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
+
+  const refreshAfterIngest = useCallback(async () => {
+    try {
+      if (folder) {
+        const [kids] = await Promise.all([
+          loadChildren(folder.id),
+          loadAssetsPage(folder.id, browseKind, page),
+        ])
+        setChildFolders(kids)
+      } else {
+        setChildFolders(await loadChildren(null))
+      }
+    } catch (e) {
+      appToast.error(formatError(e))
+    }
+  }, [browseKind, folder, loadAssetsPage, loadChildren, page])
 
   const switchBrowseKind = async (kind: BrowseKind) => {
     setBrowseKind(kind)
@@ -741,36 +760,44 @@ function LibraryInner() {
             目录归档源素材（视频 / 上传图，分页浏览）。抽帧图只在所选视频的任务下审查，不进目录列表。
           </p>
         </div>
-        <label
-          className="lt-btn lt-btn-primary"
-          style={{
-            cursor: folder && !uploadProgress ? 'pointer' : 'not-allowed',
-            opacity: folder && !uploadProgress ? 1 : 0.65,
-            pointerEvents: uploadProgress ? 'none' : undefined,
-          }}
-          title={
-            uploadProgress
-              ? `正在上传 ${uploadProgress.name}`
-              : folder
-                ? '上传到当前目录'
-                : '请先选择目录'
-          }
-        >
-          {uploadProgress
-            ? `上传中 ${uploadProgress.index}/${uploadProgress.total}…`
-            : '上传到当前目录'}
-          <input
-            type="file"
-            accept="video/*,image/*"
-            multiple
-            hidden
-            disabled={!folder || uploadProgress != null}
-            onChange={(e) => {
-              if (e.target.files?.length) void upload(e.target.files)
-              e.target.value = ''
+        {canWrite ? (
+          <label
+            className="lt-btn lt-btn-primary"
+            style={{
+              cursor: folder && !uploadProgress ? 'pointer' : 'not-allowed',
+              opacity: folder && !uploadProgress ? 1 : 0.65,
+              pointerEvents: uploadProgress ? 'none' : undefined,
             }}
-          />
-        </label>
+            title={
+              uploadProgress
+                ? `正在上传 ${uploadProgress.name}`
+                : folder
+                  ? '上传到当前目录'
+                  : '请先选择目录'
+            }
+          >
+            {uploadProgress
+              ? `上传中 ${uploadProgress.index}/${uploadProgress.total}…`
+              : '上传到当前目录'}
+            <input
+              type="file"
+              accept="video/*,image/*"
+              multiple
+              hidden
+              disabled={!folder || uploadProgress != null}
+              onChange={(e) => {
+                if (e.target.files?.length) void upload(e.target.files)
+                e.target.value = ''
+              }}
+            />
+          </label>
+        ) : (
+          <span
+            style={{ fontSize: 13, color: 'var(--lt-fg-muted)', alignSelf: 'center' }}
+          >
+            只读：可浏览素材
+          </span>
+        )}
       </div>
 
       {uploadProgress ? (
@@ -779,6 +806,12 @@ function LibraryInner() {
           {uploadProgress.name}
         </p>
       ) : null}
+
+      <ServerIngestPanel
+        projectId={projectId}
+        mode="library"
+        onSucceeded={() => void refreshAfterIngest()}
+      />
 
       <div
         className="lt-panel"
@@ -823,31 +856,35 @@ function LibraryInner() {
           ))}
         </nav>
         <span style={{ flex: 1 }} />
-        <input
-          className="lt-input"
-          placeholder={folder ? '在此目录下新建子目录' : '新建根目录名称'}
-          value={newFolderName}
-          onChange={(e) => setNewFolderName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void createFolder()}
-          style={{ maxWidth: 220 }}
-        />
-        <button
-          type="button"
-          className="lt-btn"
-          disabled={is('create-folder') || !newFolderName.trim()}
-          onClick={() => void createFolder()}
-        >
-          新建目录
-        </button>
-        {folder ? (
-          <button
-            type="button"
-            className="lt-btn"
-            disabled={is('rename-folder')}
-            onClick={() => void renameFolder(folder)}
-          >
-            重命名当前目录
-          </button>
+        {canWrite ? (
+          <>
+            <input
+              className="lt-input"
+              placeholder={folder ? '在此目录下新建子目录' : '新建根目录名称'}
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void createFolder()}
+              style={{ maxWidth: 220 }}
+            />
+            <button
+              type="button"
+              className="lt-btn"
+              disabled={is('create-folder') || !newFolderName.trim()}
+              onClick={() => void createFolder()}
+            >
+              新建目录
+            </button>
+            {folder ? (
+              <button
+                type="button"
+                className="lt-btn"
+                disabled={is('rename-folder')}
+                onClick={() => void renameFolder(folder)}
+              >
+                重命名当前目录
+              </button>
+            ) : null}
+          </>
         ) : null}
       </div>
 
@@ -870,6 +907,7 @@ function LibraryInner() {
                   key={f.id}
                   onContextMenu={(e) => {
                     e.preventDefault()
+                    if (!canWrite) return
                     setAssetMenu(null)
                     setFolderMenu({
                       folder: f,
@@ -1011,6 +1049,7 @@ function LibraryInner() {
                         className={`lt-media-card${isActive ? ' selected' : ''}`}
                         onContextMenu={(e) => {
                           e.preventDefault()
+                          if (!canWrite) return
                           const menuW = 148
                           const menuH = 108
                           setFolderMenu(null)
@@ -1155,25 +1194,29 @@ function LibraryInner() {
                 <AuthVideo assetId={selectedVideo.id} maxHeight={220} />
               </div>
 
-              <label style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
-                抽帧步长（帧）
-                <input
-                  className="lt-input"
-                  type="number"
-                  min={1}
-                  value={stride}
-                  onChange={(e) => setStride(Number(e.target.value) || 1)}
-                  style={{ marginTop: 4, maxWidth: '100%' }}
-                />
-              </label>
-              <button
-                type="button"
-                className="lt-btn lt-btn-primary"
-                disabled={is('extract')}
-                onClick={() => void startExtract()}
-              >
-                开始抽帧
-              </button>
+              {canWrite ? (
+                <>
+                  <label style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
+                    抽帧步长（帧）
+                    <input
+                      className="lt-input"
+                      type="number"
+                      min={1}
+                      value={stride}
+                      onChange={(e) => setStride(Number(e.target.value) || 1)}
+                      style={{ marginTop: 4, maxWidth: '100%' }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="lt-btn lt-btn-primary"
+                    disabled={is('extract')}
+                    onClick={() => void startExtract()}
+                  >
+                    开始抽帧
+                  </button>
+                </>
+              ) : null}
 
               {videoJobs.length > 0 ? (
                 <div>
@@ -1252,20 +1295,24 @@ function LibraryInner() {
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="lt-btn lt-btn-danger"
-                      disabled={is('discard') || selected.size === 0}
-                      onClick={() => void discardSelected()}
-                    >
-                      删除所选
-                    </button>
+                    {canWrite ? (
+                      <button
+                        type="button"
+                        className="lt-btn lt-btn-danger"
+                        disabled={is('discard') || selected.size === 0}
+                        onClick={() => void discardSelected()}
+                      >
+                        删除所选
+                      </button>
+                    ) : null}
                     <Link to="/datasets" className="lt-btn">
                       多任务入集
                     </Link>
                   </div>
                 </div>
-                {frames.length > 0 && extractJob?.status === 'succeeded' ? (
+                {canWrite &&
+                frames.length > 0 &&
+                extractJob?.status === 'succeeded' ? (
                   <div
                     style={{
                       display: 'flex',
@@ -1318,14 +1365,16 @@ function LibraryInner() {
                         className={`lt-thumb${selected.has(f.id) ? ' selected' : ''}`}
                         title={`${f.filename}（点击放大，勾选批量删除）`}
                       >
-                        <input
-                          type="checkbox"
-                          className="lt-thumb-check"
-                          checked={selected.has(f.id)}
-                          aria-label={`选中帧 ${f.frame_index ?? f.id}`}
-                          onChange={() => toggle(f.id)}
-                          onClick={(e) => e.stopPropagation()}
-                        />
+                        {canWrite ? (
+                          <input
+                            type="checkbox"
+                            className="lt-thumb-check"
+                            checked={selected.has(f.id)}
+                            aria-label={`选中帧 ${f.frame_index ?? f.id}`}
+                            onChange={() => toggle(f.id)}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        ) : null}
                         <button
                           type="button"
                           className="lt-thumb-main"

@@ -186,9 +186,10 @@ FastAPI（鉴权、领域用例）
 |-----------------|-------------|----------|
 | `frame` | `extract` | 某次抽帧任务批量加入 |
 | `image` | `upload` | 素材库上传后挑选加入 |
-| `image` | `import` | YOLO 包导入带入 |
+| `image` | `import` | YOLO zip 导入带入 |
+| `image` / `video` | `ingest` | 服务器目录硬链接入库（源目录只读） |
 
-同一数据集可以同时包含「抽帧 + 上传图 + 导入图」。
+同一数据集可以同时包含「抽帧 + 上传图 + 导入图 + 硬链接入库图」。
 
 **数据集如何记录 / 展示数据来源：**
 
@@ -292,6 +293,21 @@ storage_key:      proj/3f2c…/assets/a1b2c3d4e5….jpg
 
 **导入：** 包内相对路径写入 `source_path` / `filename`；像素仍按 hash 入库；P0 默认不按包内中文目录自动生成库可见 Folder 树。
 
+### D3.2 服务端硬链接入库（方案 B）
+
+在**不经浏览器上传、不改源目录**的前提下，把已有磁盘素材/YOLO 目录登记进项目：
+
+| 项 | 约定 |
+|----|------|
+| 触发 | 产品 UI（仅 owner）`POST /projects/{id}/ingests`；无 CLI |
+| 执行 | Job `server_ingest`；记录表 `ingest_runs`（关页后再开仍可查） |
+| 二进制 | `LocalFsBlobStore.hardlink_from`；`storage_key` 仍为 hash |
+| 前置 | `BLOB_BACKEND=local`；源路径 ∈ `INGEST_ALLOW_ROOTS`；与 `BLOB_LOCAL_ROOT` 同 `st_dev` |
+| 删除 | `BlobStore.delete` 只去掉 Blob 硬链，源文件不动 |
+| 增量 | 同一路径可重跑：hash 命中复用；新文件链接；YOLO 标签覆盖工作区；不改已发版本；不因源文件消失而自动摘除 |
+
+Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路径**。
+
 ### D4. 表级字段草案
 
 ```text
@@ -309,7 +325,7 @@ assets(
   duration_ms null, fps null,  -- video 元数据
   folder_id null,
   library_visible bool,
-  origin text,                 -- upload | import | extract
+  origin text,                 -- upload | import | extract | ingest
   import_id null,
   content_hash,                -- video/image 内容哈希；frame 可为帧图哈希
   storage_backend, storage_key,
@@ -421,6 +437,9 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/projects/{projectId}/dataset-imports` | multipart：YOLO zip + `datasetName` 或 `datasetId` + 可选 `profile`（detect/segment/obb/pose） |
+| POST | `/projects/{projectId}/ingests` | JSON：`media_root` / `yolo_root` / `datasetName|datasetId`；硬链接入库 Job（仅 owner） |
+| GET | `/ingests/{ingestId}` | 加载任务状态、stats、error |
+| GET | `/projects/{projectId}/ingests` | 该项目最近加载任务（关页可再查） |
 | GET | `/dataset-imports/{importId}` | 状态与 stats（含 profile） |
 | GET | `/datasets/{datasetId}/imports` | 该数据集相关导入记录 |
 

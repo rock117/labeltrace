@@ -5,6 +5,7 @@ from app.models.annotation import Annotation
 from app.models.asset import Asset
 from app.models.dataset import Dataset, DatasetAsset, DatasetClassRef
 from app.models.dataset_import import DatasetImport
+from app.models.ingest_run import IngestRun
 from app.models.folder import Folder
 from app.models.frame_extract_job import FrameExtractJob
 from app.models.job import Job
@@ -29,6 +30,7 @@ __all__ = [
     "ProjectClass",
     "DatasetAsset",
     "DatasetImport",
+    "IngestRun",
     "Annotation",
     "DatasetVersion",
 ]

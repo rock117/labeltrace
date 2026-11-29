@@ -56,7 +56,19 @@ def yolo_import_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]
     return run_dataset_import(_UUID(str(raw)))
 
 
+def server_ingest_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
+    from uuid import UUID as _UUID
+
+    from app.services.ingest import run_ingest
+
+    raw = payload.get("ingest_id")
+    if not raw:
+        raise ValueError("server_ingest 缺少 ingest_id")
+    return run_ingest(_UUID(str(raw)))
+
+
 register_handler("echo", echo_handler)
 register_handler("frame_extract", frame_extract_handler)
 register_handler("yolo_export", yolo_export_handler)
 register_handler("yolo_import", yolo_import_handler)
+register_handler("server_ingest", server_ingest_handler)

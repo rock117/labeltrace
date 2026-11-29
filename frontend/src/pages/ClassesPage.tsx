@@ -5,23 +5,16 @@ import type { ProjectClass } from '../lib/types'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
+import { useProjectRoles } from '../hooks/useProjectRoles'
 import { LoadingBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
 import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 
-type ProjectRole = 'owner' | 'annotator' | 'viewer'
-
-type Member = {
-  user_id: string
-  roles: ProjectRole[] | string[]
-}
-
 function ClassesInner() {
   const projectId = useAppStore((s) => s.projectId)!
-  const me = useAppStore((s) => s.user)
+  const { canWrite } = useProjectRoles(projectId)
   const [classes, setClasses] = useState<ProjectClass[]>([])
-  const [canWrite, setCanWrite] = useState(false)
   const [className, setClassName] = useState('')
   const [classColor, setClassColor] = useState('#0f766e')
   const [loading, setLoading] = useState(true)
@@ -30,21 +23,15 @@ function ClassesInner() {
   const reload = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
     try {
-      const [list, members] = await Promise.all([
-        api<ProjectClass[]>(`/v1/projects/${projectId}/classes`),
-        api<Member[]>(`/v1/projects/${projectId}/members`),
-      ])
+      const list = await api<ProjectClass[]>(`/v1/projects/${projectId}/classes`)
       setClasses(list)
-      const mine = members.find((m) => m.user_id === me?.id)
-      const roles = (mine?.roles ?? []) as string[]
-      setCanWrite(roles.some((r) => r === 'owner' || r === 'annotator'))
     } catch (e) {
       appToast.error(formatError(e))
       setClasses([])
     } finally {
       setLoading(false)
     }
-  }, [projectId, me?.id])
+  }, [projectId])
 
   useEffect(() => {
     void reload()
@@ -120,7 +107,6 @@ function ClassesInner() {
           </p>
         </div>
       </div>
-
 
       <div className="lt-panel" style={{ padding: '1rem' }}>
         {canWrite ? (

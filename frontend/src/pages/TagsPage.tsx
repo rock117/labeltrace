@@ -6,6 +6,7 @@ import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { appToast } from '../store/toastStore'
 import { useActionPending } from '../hooks/useActionPending'
+import { useProjectRoles } from '../hooks/useProjectRoles'
 import { AuthImage } from '../components/AuthImage'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
@@ -13,6 +14,7 @@ import { RequireProject } from '../components/RequireProject'
 
 function TagsInner() {
   const projectId = useAppStore((s) => s.projectId)!
+  const { canWrite } = useProjectRoles(projectId)
   const [tags, setTags] = useState<Tag[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [assets, setAssets] = useState<TaggedAsset[]>([])
@@ -100,27 +102,33 @@ function TagsInner() {
 
 
       <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            className="lt-input"
-            placeholder="新标签名"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void create()}
-            style={{ maxWidth: 220 }}
-          />
-          <button
-            type="button"
-            className="lt-btn lt-btn-primary"
-            disabled={is('create') || !name.trim()}
-            onClick={() => void create()}
-          >
-            创建标签
-          </button>
-          <Link to="/library" className="lt-btn">
-            去素材库打标签
-          </Link>
-        </div>
+        {canWrite ? (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              className="lt-input"
+              placeholder="新标签名"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void create()}
+              style={{ maxWidth: 220 }}
+            />
+            <button
+              type="button"
+              className="lt-btn lt-btn-primary"
+              disabled={is('create') || !name.trim()}
+              onClick={() => void create()}
+            >
+              创建标签
+            </button>
+            <Link to="/library" className="lt-btn">
+              去素材库打标签
+            </Link>
+          </div>
+        ) : (
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+            当前角色只能查看标签下的素材。负责人和标注员可以创建标签。
+          </p>
+        )}
       </div>
 
       {tags.length === 0 ? (

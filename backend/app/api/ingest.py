@@ -1,0 +1,114 @@
+"""服务端硬链接入库 API。"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth.deps import CurrentUser, get_current_user, get_membership
+from app.core.errors import ForbiddenError, NotFoundError
+from app.core.logging import get_logger
+from app.db.session import get_db
+from app.jobs.service import JobService, get_job_service
+from app.models.ingest_run import IngestRun
+from app.services.ingest import create_ingest_run
+
+router = APIRouter(tags=["ingest"])
+logger = get_logger("labeltrace.api.ingest")
+
+
+class IngestCreate(BaseModel):
+    media_root: str | None = None
+    yolo_root: str | None = None
+    dataset_name: str | None = None
+    dataset_id: UUID | None = None
+    profile: str | None = Field(default=None, examples=["detect"])
+
+
+class IngestOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    dataset_id: UUID | None
+    job_id: UUID | None
+    media_root: str | None
+    yolo_root: str | None
+    profile: str | None
+    status: str
+    stats: dict[str, Any]
+    error_message: str | None
+    created_by: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+def _out(row: IngestRun) -> IngestOut:
+    return IngestOut.model_validate(row)
+
+
+@router.post(
+    "/projects/{project_id}/ingests",
+    response_model=IngestOut,
+    status_code=202,
+)
+def start_ingest(
+    project_id: UUID,
+    body: IngestCreate,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> IngestOut:
+    def enqueue(session: Session, job_type: str, payload: dict) -> Any:
+        return jobs.enqueue(session, job_type, payload)
+
+    run = create_ingest_run(
+        db,
+        project_id=project_id,
+        user_id=user.id,
+        media_root=body.media_root,
+        yolo_root=body.yolo_root,
+        dataset_name=body.dataset_name,
+        dataset_id=body.dataset_id,
+        profile=body.profile,
+        enqueue_job=enqueue,
+    )
+    return _out(run)
+
+
+@router.get("/ingests/{ingest_id}", response_model=IngestOut)
+def get_ingest(
+    ingest_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> IngestOut:
+    run = db.get(IngestRun, ingest_id)
+    if run is None:
+        raise NotFoundError("加载记录不存在")
+    m = get_membership(db, run.project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+    return _out(run)
+
+
+@router.get("/projects/{project_id}/ingests", response_model=list[IngestOut])
+def list_ingests(
+    project_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[IngestOut]:
+    m = get_membership(db, project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+    rows = db.scalars(
+        select(IngestRun)
+        .where(IngestRun.project_id == project_id)
+        .order_by(IngestRun.created_at.desc())
+        .limit(50)
+    ).all()
+    return [_out(r) for r in rows]

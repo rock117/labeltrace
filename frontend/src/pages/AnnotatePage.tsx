@@ -8,7 +8,6 @@ import type {
   Dataset,
   DatasetAsset,
   DatasetClass,
-  ProjectMember,
   Version,
   VersionManifest,
   VersionManifestEntry,
@@ -26,11 +25,13 @@ import {
 } from '../annotation/toolRegistry'
 import { AnnotatorCanvas, classColorCss } from '../annotation/AnnotatorCanvas'
 import { formatError } from '../hooks/useAsync'
+import { useProjectRoles } from '../hooks/useProjectRoles'
 import { AuthImage } from '../components/AuthImage'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
 import { useAppStore } from '../store/appStore'
 import { appConfirm } from '../store/dialogStore'
+import { appToast } from '../store/toastStore'
 import {
   getStoredDatasetAssetId,
   getStoredDatasetId,
@@ -74,6 +75,8 @@ function statusLabel(s: MemberAnnStatus, pending = false): string {
 function AnnotateInner() {
   const projectId = useAppStore((s) => s.projectId)
   const me = useAppStore((s) => s.user)
+  const { isOwner, canWrite, isViewerOnly, loading: rolesLoading } =
+    useProjectRoles(projectId)
   const [params, setParams] = useSearchParams()
   const versionParam = params.get('version')
   const datasetParam =
@@ -84,6 +87,8 @@ function AnnotateInner() {
     params.get('asset') ||
     (!versionParam ? getStoredDatasetAssetId() : null)
   const readOnly = Boolean(versionParam)
+  /** 版本快照或只读角色：不可改标注 */
+  const editLocked = readOnly || isViewerOnly
 
   const [dataset, setDataset] = useState<Dataset | null>(null)
   const [version, setVersion] = useState<Version | null>(null)
@@ -101,12 +106,10 @@ function AnnotateInner() {
   const [selectedShape, setSelectedShape] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [applying, setApplying] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all')
-  const [isOwner, setIsOwner] = useState(false)
   /** owner 可切全部；annotator 后端强制 mine */
   const [memberScope, setMemberScope] = useState<'mine' | 'all'>('all')
   const stripRef = useRef<HTMLDivElement>(null)
@@ -116,7 +119,7 @@ function AnnotateInner() {
   const selectedShapeRef = useRef<number | null>(null)
   const datasetRef = useRef<Dataset | null>(null)
   const assetRef = useRef<Asset | null>(null)
-  const readOnlyRef = useRef(readOnly)
+  const editLockedRef = useRef(editLocked)
 
   useEffect(() => {
     shapesRef.current = shapes
@@ -134,8 +137,8 @@ function AnnotateInner() {
     assetRef.current = asset
   }, [asset])
   useEffect(() => {
-    readOnlyRef.current = readOnly
-  }, [readOnly])
+    editLockedRef.current = editLocked
+  }, [editLocked])
 
   const markShapes = useCallback((next: AnnotationShape[]) => {
     setShapes(next)
@@ -146,7 +149,7 @@ function AnnotateInner() {
 
   const toggleClassification = useCallback(
     (classId: string) => {
-      if (readOnly || activeTool !== 'classification') {
+      if (editLocked || activeTool !== 'classification') {
         setActiveClassId(classId)
         return
       }
@@ -161,7 +164,7 @@ function AnnotateInner() {
         markShapes([...cur, { type: 'classification', classId }])
       }
     },
-    [readOnly, activeTool, markShapes],
+    [editLocked, activeTool, markShapes],
   )
 
   const applyVersionToWorkspace = async () => {
@@ -178,7 +181,6 @@ function AnnotateInner() {
     })
     if (!ok) return
     setApplying(true)
-    setError(null)
     try {
       const r = await api<{
         added: number
@@ -191,13 +193,13 @@ function AnnotateInner() {
         projectId,
         datasetId: r.dataset_id,
       })
-      setMessage(
+      appToast.success(
         `已应用到工作区：新增 ${r.added} · 覆盖 ${r.overwritten}` +
           (r.skipped ? ` · 跳过 ${r.skipped}` : '') +
           '，可点「打开工作区」继续编辑',
       )
     } catch (e) {
-      setError(formatError(e))
+      appToast.error(formatError(e))
     } finally {
       setApplying(false)
     }
@@ -288,10 +290,10 @@ function AnnotateInner() {
           (memberFilter === 'submitted' && s === 'submitted')
         // 仅「编辑中」的当前图临时留在筛选结果里，避免一画框就从「未标」消失；
         // 一旦已提交/不再匹配，就不再塞进未标注等分组
-        if (i === index && dirty && !readOnly && !matches) return true
+        if (i === index && dirty && !editLocked && !matches) return true
         return matches
       })
-  }, [members, memberFilter, memberStatusAt, index, dirty, readOnly])
+  }, [members, memberFilter, memberStatusAt, index, dirty, editLocked])
 
   useEffect(() => {
     if (tools.length === 0) return
@@ -409,8 +411,10 @@ function AnnotateInner() {
         setLoading(false)
         return
       }
+      // 工作区需等角色就绪，才能按 owner/mine 拉成员列表
+      if (!versionParam && rolesLoading) return
       setLoading(true)
-      setError(null)
+    setLoadFailed(false)
       try {
         if (versionParam) {
           const [ver, manifest] = await Promise.all([
@@ -439,7 +443,8 @@ function AnnotateInner() {
               setVersion(null)
               setMembers([])
               setParams({}, { replace: true })
-              setError('该版本不属于当前项目')
+              setLoadFailed(true)
+              appToast.error('该版本不属于当前项目')
               return
             }
             setStoredDataset(
@@ -474,25 +479,11 @@ function AnnotateInner() {
             setDataset(null)
             setMembers([])
             setParams({}, { replace: true })
-            setError('该数据集不属于当前项目，请从数据集页重新打开')
+            setLoadFailed(true)
+            appToast.error('该数据集不属于当前项目，请从数据集页重新打开')
             return
           }
-          let owner = false
-          if (projectId && me?.id) {
-            try {
-              const roster = await api<ProjectMember[]>(
-                `/v1/projects/${projectId}/members`,
-              )
-              if (cancelled) return
-              owner = roster.some(
-                (m) => m.user_id === me.id && m.roles.includes('owner'),
-              )
-              setIsOwner(owner)
-            } catch {
-              setIsOwner(false)
-            }
-          }
-          const scopeMine = !owner || memberScope === 'mine'
+          const scopeMine = !isOwner || memberScope === 'mine'
           const mem = await api<DatasetAsset[]>(
             `/v1/datasets/${datasetParam}/assets${scopeMine ? '?mine=1' : ''}`,
           )
@@ -514,7 +505,10 @@ function AnnotateInner() {
           })
         }
       } catch (e) {
-        if (!cancelled) setError(formatError(e))
+        if (!cancelled) {
+          setLoadFailed(true)
+          appToast.error(formatError(e))
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -522,9 +516,17 @@ function AnnotateInner() {
     return () => {
       cancelled = true
     }
-    // 仅随 dataset/version/项目/分配范围 切换重载；asset 翻页走 go()
+    // 仅随 dataset/version/项目/分配范围/角色 切换重载；asset 翻页走 go()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datasetParam, versionParam, projectId, memberScope, me?.id])
+  }, [
+    datasetParam,
+    versionParam,
+    projectId,
+    memberScope,
+    me?.id,
+    isOwner,
+    rolesLoading,
+  ])
 
   useEffect(() => {
     return () => {
@@ -536,10 +538,9 @@ function AnnotateInner() {
     status: 'draft' | 'submitted' = 'draft',
     opts?: { silent?: boolean; items?: AnnotationShape[] },
   ): Promise<boolean> => {
-    if (readOnly || !dataset || !asset) return false
+    if (editLocked || !dataset || !asset) return false
     const items = opts?.items ?? shapes
     setSaving(true)
-    setError(null)
     try {
       await api(`/v1/datasets/${dataset.id}/assets/${asset.id}/annotation`, {
         method: 'PUT',
@@ -558,19 +559,19 @@ function AnnotateInner() {
         ),
       )
       if (!opts?.silent) {
-        setMessage(
+        appToast.success(
           status === 'submitted'
             ? '已提交'
             : '已保存草稿',
         )
       } else if (status === 'submitted') {
-        setMessage('已随切图提交')
+        appToast.success('已随切图提交')
       } else {
-        setMessage('已自动保存草稿')
+        appToast.success('已自动保存草稿')
       }
       return true
     } catch (e) {
-      setError(formatError(e))
+      appToast.error(formatError(e))
       return false
     } finally {
       setSaving(false)
@@ -579,14 +580,14 @@ function AnnotateInner() {
 
   /** 切图：有改动则提交（submitted），无需再点提交。 */
   const flushOnNavigate = async (): Promise<boolean> => {
-    if (readOnly || !dirtyRef.current) return true
+    if (editLocked || !dirtyRef.current) return true
     if (!dataset || !asset) return true
     return save('submitted', { silent: true, items: shapesRef.current })
   }
 
   /** 关页/刷新：尽力提交未保存改动（与切图一致，免最后一张再点提交）。 */
   const flushSubmitKeepalive = () => {
-    if (readOnlyRef.current || !dirtyRef.current) return
+    if (editLockedRef.current || !dirtyRef.current) return
     const ds = datasetRef.current
     const a = assetRef.current
     if (!ds || !a) return
@@ -609,7 +610,7 @@ function AnnotateInner() {
   useEffect(() => {
     const onLeave = () => flushSubmitKeepalive()
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!dirtyRef.current || readOnlyRef.current) return
+      if (!dirtyRef.current || editLockedRef.current) return
       flushSubmitKeepalive()
       e.preventDefault()
       e.returnValue = ''
@@ -640,7 +641,7 @@ function AnnotateInner() {
         idx: next,
       })
     } catch (e) {
-      setError(formatError(e))
+      appToast.error(formatError(e))
     } finally {
       setLoading(false)
     }
@@ -701,15 +702,15 @@ function AnnotateInner() {
         return
       }
     }
-    setMessage('没有未标注的图片了')
+    appToast.info('没有未标注的图片了')
   }
 
   const submitAllDrafts = async () => {
-    if (readOnly || !dataset) return
+    if (editLocked || !dataset) return
     const draftN = members.filter((m) => m.annotation_status === 'draft').length
     const dirtyCurrent = dirty
     if (draftN === 0 && !dirtyCurrent) {
-      setMessage('没有可提交的草稿')
+      appToast.info('没有可提交的草稿')
       return
     }
     const ok = await appConfirm({
@@ -722,7 +723,6 @@ function AnnotateInner() {
     })
     if (!ok) return
     setSaving(true)
-    setError(null)
     try {
       if (dirtyCurrent) {
         const saved = await save('submitted', {
@@ -745,7 +745,7 @@ function AnnotateInner() {
             : m,
         ),
       )
-      setMessage(
+      appToast.success(
         r.updated > 0
           ? `已提交 ${r.updated} 张草稿` +
               (r.without_annotation
@@ -756,7 +756,7 @@ function AnnotateInner() {
             : '没有需要提交的草稿',
       )
     } catch (e) {
-      setError(formatError(e))
+      appToast.error(formatError(e))
     } finally {
       setSaving(false)
     }
@@ -797,7 +797,7 @@ function AnnotateInner() {
       ) {
         void go(1)
       }
-      if (readOnly) return
+      if (editLocked) return
       const toolKey = e.key.length === 1 ? e.key.toLowerCase() : ''
       const toolMap: Record<string, AnnotationToolType> = {
         b: 'rect',
@@ -842,7 +842,7 @@ function AnnotateInner() {
     members,
     index,
     asset,
-    readOnly,
+    editLocked,
     classes,
     markShapes,
     canGoPrevInFilter,
@@ -866,8 +866,18 @@ function AnnotateInner() {
 
   if (loading && !asset) return <LoadingBlock label="加载标注台…" />
 
-  if (error && !asset) {
-    return <StateBlock tone="error" title="加载失败" description={error} />
+  if (loadFailed && !asset) {
+    return (
+      <StateBlock
+        title="加载失败"
+        description="请返回数据集页重新打开，或刷新重试。"
+        action={
+          <Link to="/datasets" className="lt-btn lt-btn-primary">
+            前往数据集
+          </Link>
+        }
+      />
+    )
   }
 
   if (members.length === 0) {
@@ -889,7 +899,7 @@ function AnnotateInner() {
         }
         action={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {isOwner && !readOnly ? (
+            {isOwner && !editLocked ? (
               <button
                 type="button"
                 className="lt-btn"
@@ -926,7 +936,11 @@ function AnnotateInner() {
           <h1>标注台</h1>
           <p>
             <span className="lt-badge" style={{ marginRight: 8 }}>
-              {readOnly ? '版本 · 只读' : '工作区 · 可编辑'}
+              {readOnly
+                ? '版本 · 只读'
+                : isViewerOnly
+                  ? '工作区 · 只读'
+                  : '工作区 · 可编辑'}
             </span>
             {titleName}
             {filterPos >= 0
@@ -943,7 +957,7 @@ function AnnotateInner() {
             {tools.length === 0
               ? ' · 无可启用工具'
               : ` · ${tools.map((t) => t.label).join('/')}`}
-            {!readOnly
+            {!editLocked
               ? dirty
                 ? ' · 已画框（编辑中）· 点下一张即提交本张'
                 : ' · 上一张/下一张按当前筛选翻页'
@@ -951,7 +965,7 @@ function AnnotateInner() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {isOwner && !readOnly ? (
+          {isOwner && !editLocked ? (
             <button
               type="button"
               className="lt-btn"
@@ -971,14 +985,16 @@ function AnnotateInner() {
               >
                 返回版本列表
               </Link>
-              <button
-                type="button"
-                className="lt-btn"
-                disabled={applying}
-                onClick={() => void applyVersionToWorkspace()}
-              >
-                {applying ? '应用中…' : '应用到工作区'}
-              </button>
+              {canWrite ? (
+                <button
+                  type="button"
+                  className="lt-btn"
+                  disabled={applying}
+                  onClick={() => void applyVersionToWorkspace()}
+                >
+                  {applying ? '应用中…' : '应用到工作区'}
+                </button>
+              ) : null}
               <Link
                 to={`/annotate?dataset=${version?.dataset_id ?? ''}`}
                 className="lt-btn lt-btn-primary"
@@ -1020,7 +1036,7 @@ function AnnotateInner() {
           >
             下一张
           </button>
-          {!readOnly ? (
+          {!editLocked ? (
             <>
               <button
                 type="button"
@@ -1068,12 +1084,6 @@ function AnnotateInner() {
         </div>
       </div>
 
-      {error ? (
-        <StateBlock tone="error" title="操作失败" description={error} />
-      ) : null}
-      {message ? (
-        <p style={{ color: 'var(--lt-success)', marginTop: 0 }}>{message}</p>
-      ) : null}
 
       <div className="lt-annotate-layout">
         <aside className="lt-filmstrip-wrap" aria-label="全部图片">
@@ -1123,7 +1133,7 @@ function AnnotateInner() {
               filteredMemberIndices.map((i) => {
                 const m = members[i]
                 const status = memberStatusAt(i)
-                const pending = dirty && i === index && !readOnly
+                const pending = dirty && i === index && !editLocked
                 const mark = statusLabel(status, pending)
                 return (
                   <button
@@ -1150,7 +1160,7 @@ function AnnotateInner() {
         </aside>
 
         <div style={{ minWidth: 0 }}>
-          {!readOnly && tools.length > 0 ? (
+          {!editLocked && tools.length > 0 ? (
             <div style={{ marginBottom: 8 }}>
               <div
                 style={{
@@ -1220,7 +1230,7 @@ function AnnotateInner() {
               classes={classes}
               activeClassId={activeClassId}
               activeTool={activeTool}
-              readOnly={readOnly}
+              readOnly={editLocked}
               selectedIndex={selectedShape}
               onSelect={setSelectedShape}
               onChange={markShapes}
@@ -1254,7 +1264,7 @@ function AnnotateInner() {
                     key={c.id}
                     type="button"
                     className="lt-btn"
-                    disabled={readOnly}
+                    disabled={editLocked}
                     style={{
                       justifyContent: 'flex-start',
                       borderLeft: `3px solid ${classColorCss(c, i)}`,
@@ -1263,7 +1273,7 @@ function AnnotateInner() {
                         : undefined,
                     }}
                     onClick={() =>
-                      !readOnly && toggleClassification(c.id)
+                      !editLocked && toggleClassification(c.id)
                     }
                   >
                     <span className="mono" style={{ opacity: 0.7 }}>
@@ -1301,8 +1311,10 @@ function AnnotateInner() {
           <h3 style={{ margin: '1rem 0 0.5rem', fontSize: '0.9rem' }}>标注列表</h3>
           {shapes.length === 0 ? (
             <p style={{ margin: 0, color: 'var(--lt-fg-subtle)', fontSize: 13 }}>
-              {readOnly
-                ? '该帧在快照中无标注'
+              {editLocked
+                ? readOnly
+                  ? '该帧在快照中无标注'
+                  : '只读角色不可编辑标注'
                 : '选择工具后在画布标注；分类工具点右侧类别'}
             </p>
           ) : (
@@ -1347,7 +1359,7 @@ function AnnotateInner() {
               })}
             </ul>
           )}
-          {!readOnly ? (
+          {!editLocked ? (
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               <button
                 type="button"

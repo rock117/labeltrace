@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { Project } from '../lib/types'
@@ -7,6 +7,7 @@ import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { appPrompt } from '../store/dialogStore'
+import { appToast } from '../store/toastStore'
 
 type ProjectRole = 'owner' | 'annotator' | 'viewer'
 
@@ -14,6 +15,11 @@ type Member = {
   user_id: string
   username: string
   roles: ProjectRole[] | string[]
+}
+
+type UserHit = {
+  id: string
+  username: string
 }
 
 const ROLE_OPTIONS: { value: ProjectRole; label: string }[] = [
@@ -43,17 +49,24 @@ export function ProjectsPage() {
   const me = useAppStore((s) => s.user)
   const [items, setItems] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
   const { is, run } = useActionPending()
 
   const [membersOf, setMembersOf] = useState<string | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [membersLoading, setMembersLoading] = useState(false)
+  /** 各项目当前用户角色（用于按钮级隐藏；打开成员面板时同步刷新） */
+  const [myRolesByProject, setMyRolesByProject] = useState<
+    Record<string, string[]>
+  >({})
   const [newMemberId, setNewMemberId] = useState('')
   const [newMemberRoles, setNewMemberRoles] = useState<ProjectRole[]>([
     'annotator',
   ])
+  const [userHits, setUserHits] = useState<UserHit[]>([])
+  const [userSearchOpen, setUserSearchOpen] = useState(false)
+  const [userSearching, setUserSearching] = useState(false)
+  const userSearchSeq = useRef(0)
 
   const enterProject = (id: string, projectName: string) => {
     setProject(id, projectName)
@@ -70,7 +83,6 @@ export function ProjectsPage() {
     if (next == null) return
     const name = next.trim()
     if (!name || name === p.name) return
-    setError(null)
     await run(`rename:${p.id}`, async () => {
       try {
         const updated = await api<Project>(`/v1/projects/${p.id}`, {
@@ -80,19 +92,34 @@ export function ProjectsPage() {
         if (p.id === projectId) setProject(updated.id, updated.name)
         await reload()
       } catch (e) {
-        setError(formatError(e))
+        appToast.error(formatError(e))
       }
     })
   }
 
   const reload = async () => {
     setLoading(true)
-    setError(null)
     try {
       const list = await api<Project[]>('/v1/projects')
       setItems(list)
+      if (me?.id && list.length > 0) {
+        const roleEntries = await Promise.all(
+          list.map(async (p) => {
+            try {
+              const roster = await api<Member[]>(`/v1/projects/${p.id}/members`)
+              const mine = roster.find((m) => m.user_id === me.id)
+              return [p.id, (mine?.roles ?? []).map(String)] as const
+            } catch {
+              return [p.id, [] as string[]] as const
+            }
+          }),
+        )
+        setMyRolesByProject(Object.fromEntries(roleEntries))
+      } else {
+        setMyRolesByProject({})
+      }
     } catch (e) {
-      setError(formatError(e))
+      appToast.error(formatError(e))
     } finally {
       setLoading(false)
     }
@@ -100,12 +127,18 @@ export function ProjectsPage() {
 
   const loadMembers = async (pid: string) => {
     setMembersLoading(true)
-    setError(null)
     try {
       const list = await api<Member[]>(`/v1/projects/${pid}/members`)
       setMembers(list)
+      if (me?.id) {
+        const mine = list.find((m) => m.user_id === me.id)
+        setMyRolesByProject((prev) => ({
+          ...prev,
+          [pid]: (mine?.roles ?? []).map(String),
+        }))
+      }
     } catch (e) {
-      setError(formatError(e))
+      appToast.error(formatError(e))
       setMembers([])
     } finally {
       setMembersLoading(false)
@@ -115,18 +148,54 @@ export function ProjectsPage() {
   const toggleMembers = (pid: string) => {
     if (membersOf === pid) {
       setMembersOf(null)
+      setUserHits([])
+      setUserSearchOpen(false)
       return
     }
     setMembersOf(pid)
     setNewMemberId('')
     setNewMemberRoles(['annotator'])
+    setUserHits([])
+    setUserSearchOpen(false)
     void loadMembers(pid)
   }
 
-  const addMember = async (pid: string) => {
-    const uid = newMemberId.trim()
+  const searchUsers = (pid: string, q: string) => {
+    const seq = ++userSearchSeq.current
+    setUserSearching(true)
+    const params = new URLSearchParams({
+      q: q.trim(),
+      limit: '20',
+      exclude_project_id: pid,
+    })
+    void api<UserHit[]>(`/v1/users?${params}`)
+      .then((list) => {
+        if (seq !== userSearchSeq.current) return
+        setUserHits(list)
+        setUserSearchOpen(true)
+      })
+      .catch((e) => {
+        if (seq !== userSearchSeq.current) return
+        setUserHits([])
+        appToast.error(formatError(e))
+      })
+      .finally(() => {
+        if (seq === userSearchSeq.current) setUserSearching(false)
+      })
+  }
+
+  useEffect(() => {
+    if (!membersOf) return
+    const t = window.setTimeout(() => {
+      searchUsers(membersOf, newMemberId)
+    }, 220)
+    return () => window.clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅跟输入与当前展开项目
+  }, [newMemberId, membersOf])
+
+  const addMember = async (pid: string, username?: string) => {
+    const uid = (username ?? newMemberId).trim()
     if (!uid || newMemberRoles.length === 0) return
-    setError(null)
     await run(`add-member:${pid}`, async () => {
       try {
         await api<Member>(`/v1/projects/${pid}/members`, {
@@ -135,19 +204,21 @@ export function ProjectsPage() {
         })
         setNewMemberId('')
         setNewMemberRoles(['annotator'])
+        setUserHits([])
+        setUserSearchOpen(false)
+        appToast.success(`已添加成员 ${uid}`)
         await loadMembers(pid)
       } catch (e) {
-        setError(formatError(e))
+        appToast.error(formatError(e))
       }
     })
   }
 
   const saveRoles = async (pid: string, uid: string, roles: ProjectRole[]) => {
     if (roles.length === 0) {
-      setError('至少保留一个角色')
+      appToast.error('至少保留一个角色')
       return
     }
-    setError(null)
     await run(`roles:${pid}:${uid}`, async () => {
       try {
         await api<Member>(
@@ -159,7 +230,7 @@ export function ProjectsPage() {
         )
         await loadMembers(pid)
       } catch (e) {
-        setError(formatError(e))
+        appToast.error(formatError(e))
       }
     })
   }
@@ -170,7 +241,6 @@ export function ProjectsPage() {
 
   const create = async () => {
     if (!name.trim()) return
-    setError(null)
     await run('create', async () => {
       try {
         const p = await api<Project>('/v1/projects', {
@@ -180,15 +250,17 @@ export function ProjectsPage() {
         setName('')
         enterProject(p.id, p.name)
       } catch (e) {
-        setError(formatError(e))
+        appToast.error(formatError(e))
       }
     })
   }
 
-  const myRoles = (pid: string) =>
-    membersOf === pid
-      ? (members.find((m) => m.user_id === me?.id)?.roles ?? [])
-      : []
+  const myRoles = (pid: string) => {
+    if (membersOf === pid) {
+      return (members.find((m) => m.user_id === me?.id)?.roles ?? []).map(String)
+    }
+    return myRolesByProject[pid] ?? []
+  }
   const canManage = (pid: string) => myRoles(pid).includes('owner')
 
   return (
@@ -223,19 +295,7 @@ export function ProjectsPage() {
       </div>
 
       {loading ? <LoadingBlock /> : null}
-      {error ? (
-        <StateBlock
-          tone="error"
-          title="出错了"
-          description={error}
-          action={
-            <button type="button" className="lt-btn" onClick={() => void reload()}>
-              重试
-            </button>
-          }
-        />
-      ) : null}
-      {!loading && !error && items.length === 0 ? (
+      {!loading && items.length === 0 ? (
         <StateBlock title="还没有项目" description="创建一个项目开始上传视频与标注。" />
       ) : null}
 
@@ -296,14 +356,16 @@ export function ProjectsPage() {
                   >
                     {open ? '收起成员' : '成员'}
                   </button>
-                  <button
-                    type="button"
-                    className="lt-btn"
-                    disabled={is(`rename:${p.id}`)}
-                    onClick={() => void rename(p)}
-                  >
-                    重命名
-                  </button>
+                  {canManage(p.id) ? (
+                    <button
+                      type="button"
+                      className="lt-btn"
+                      disabled={is(`rename:${p.id}`)}
+                      onClick={() => void rename(p)}
+                    >
+                      重命名
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
@@ -398,53 +460,147 @@ export function ProjectsPage() {
                     <div
                       style={{
                         display: 'flex',
+                        flexDirection: 'column',
                         gap: 8,
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
+                        alignItems: 'stretch',
                       }}
                     >
-                      <input
-                        className="lt-input"
-                        placeholder="对方用户名（需已注册）"
-                        value={newMemberId}
-                        onChange={(e) => setNewMemberId(e.target.value)}
-                        style={{ minWidth: 200 }}
-                      />
-                      {ROLE_OPTIONS.map((o) => {
-                        const on = newMemberRoles.includes(o.value)
-                        return (
-                          <label
-                            key={o.value}
-                            style={{
-                              display: 'inline-flex',
-                              gap: 4,
-                              alignItems: 'center',
-                              fontSize: 13,
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={on}
-                              onChange={() =>
-                                setNewMemberRoles((prev) => toggleRole(prev, o.value))
-                              }
-                            />
-                            {o.label}
-                          </label>
-                        )
-                      })}
-                      <button
-                        type="button"
-                        className="lt-btn lt-btn-primary"
-                        disabled={
-                          is(`add-member:${p.id}`) ||
-                          !newMemberId.trim() ||
-                          newMemberRoles.length === 0
-                        }
-                        onClick={() => void addMember(p.id)}
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                        }}
                       >
-                        添加成员
-                      </button>
+                        <div style={{ position: 'relative', minWidth: 220, flex: '1 1 220px' }}>
+                          <input
+                            className="lt-input"
+                            placeholder="搜索已注册用户名…"
+                            value={newMemberId}
+                            onChange={(e) => setNewMemberId(e.target.value)}
+                            onFocus={() => {
+                              setUserSearchOpen(true)
+                              if (userHits.length === 0) searchUsers(p.id, newMemberId)
+                            }}
+                            onBlur={() => {
+                              window.setTimeout(() => setUserSearchOpen(false), 150)
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') void addMember(p.id)
+                            }}
+                            style={{ width: '100%' }}
+                            autoComplete="off"
+                          />
+                          {userSearchOpen ? (
+                            <div
+                              className="lt-panel"
+                              style={{
+                                position: 'absolute',
+                                zIndex: 20,
+                                left: 0,
+                                right: 0,
+                                top: 'calc(100% + 4px)',
+                                maxHeight: 220,
+                                overflow: 'auto',
+                                padding: 4,
+                                boxShadow: 'var(--lt-shadow)',
+                              }}
+                            >
+                              {userSearching ? (
+                                <div
+                                  style={{
+                                    padding: '8px 10px',
+                                    fontSize: 13,
+                                    color: 'var(--lt-fg-muted)',
+                                  }}
+                                >
+                                  搜索中…
+                                </div>
+                              ) : userHits.length === 0 ? (
+                                <div
+                                  style={{
+                                    padding: '8px 10px',
+                                    fontSize: 13,
+                                    color: 'var(--lt-fg-muted)',
+                                  }}
+                                >
+                                  {newMemberId.trim()
+                                    ? '无匹配用户，请确认对方已注册'
+                                    : '输入关键字，或从下方点选'}
+                                </div>
+                              ) : (
+                                userHits.map((u) => (
+                                  <button
+                                    key={u.id}
+                                    type="button"
+                                    className="lt-btn"
+                                    style={{
+                                      width: '100%',
+                                      justifyContent: 'flex-start',
+                                      marginBottom: 2,
+                                    }}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                      setNewMemberId(u.username)
+                                      setUserSearchOpen(false)
+                                      void addMember(p.id, u.username)
+                                    }}
+                                  >
+                                    {u.username}
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          ) : null}
+                        </div>
+                        {ROLE_OPTIONS.map((o) => {
+                          const on = newMemberRoles.includes(o.value)
+                          return (
+                            <label
+                              key={o.value}
+                              style={{
+                                display: 'inline-flex',
+                                gap: 4,
+                                alignItems: 'center',
+                                fontSize: 13,
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={on}
+                                onChange={() =>
+                                  setNewMemberRoles((prev) =>
+                                    toggleRole(prev, o.value),
+                                  )
+                                }
+                              />
+                              {o.label}
+                            </label>
+                          )
+                        })}
+                        <button
+                          type="button"
+                          className="lt-btn lt-btn-primary"
+                          disabled={
+                            is(`add-member:${p.id}`) ||
+                            !newMemberId.trim() ||
+                            newMemberRoles.length === 0
+                          }
+                          onClick={() => void addMember(p.id)}
+                        >
+                          添加成员
+                        </button>
+                      </div>
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 12,
+                          color: 'var(--lt-fg-subtle)',
+                        }}
+                      >
+                        对方需先注册账号；点输入框可搜索用户名，点选即添加。
+                      </p>
                     </div>
                   ) : null}
                 </div>

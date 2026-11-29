@@ -19,6 +19,7 @@ import { AuthImage } from '../components/AuthImage'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
+import { ServerIngestPanel } from '../components/ServerIngestPanel'
 import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import {
@@ -76,6 +77,11 @@ function DatasetsInner() {
 
   const isOwner = projectMembers.some(
     (m) => m.user_id === me?.id && m.roles.includes('owner'),
+  )
+  const canWrite = projectMembers.some(
+    (m) =>
+      m.user_id === me?.id &&
+      m.roles.some((r) => r === 'owner' || r === 'annotator'),
   )
   const writableMembers = projectMembers.filter((m) =>
     m.roles.some((r) => r === 'owner' || r === 'annotator'),
@@ -509,93 +515,121 @@ function DatasetsInner() {
         </div>
       </div>
 
-      <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            className="lt-input"
-            placeholder="数据集名称"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void create()}
-          />
-          <button
-            type="button"
-            className="lt-btn lt-btn-primary"
-            disabled={is('create') || !name.trim()}
-            onClick={() => void create()}
-          >
-            创建
-          </button>
+      <ServerIngestPanel
+        projectId={projectId}
+        mode="dataset"
+        defaultDatasetId={activeId}
+        onSucceeded={() => void reload()}
+      />
+
+      {canWrite || isOwner ? (
+        <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
+          {canWrite ? (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                className="lt-input"
+                placeholder="数据集名称"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void create()}
+              />
+              <button
+                type="button"
+                className="lt-btn lt-btn-primary"
+                disabled={is('create') || !name.trim()}
+                onClick={() => void create()}
+              >
+                创建
+              </button>
+            </div>
+          ) : null}
+          {isOwner ? (
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                marginTop: canWrite ? 12 : 0,
+                paddingTop: canWrite ? 12 : 0,
+                borderTop: canWrite ? '1px solid var(--lt-border)' : undefined,
+              }}
+            >
+              <span style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                导入 YOLO zip
+              </span>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13,
+                  color: 'var(--lt-fg-muted)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                剖面
+                <select
+                  className="lt-input"
+                  value={importProfile}
+                  disabled={is('import')}
+                  aria-label="导入剖面"
+                  onChange={(e) =>
+                    setImportProfile(
+                      e.target.value as 'detect' | 'segment' | 'obb' | 'pose',
+                    )
+                  }
+                  style={{ maxWidth: 140 }}
+                >
+                  <option value="detect">检测框</option>
+                  <option value="segment">多边形分割</option>
+                  <option value="obb">旋转框</option>
+                  <option value="pose">关键点</option>
+                </select>
+              </label>
+              <input
+                className="lt-input"
+                placeholder="新建数据集名（可空，默认用文件名）"
+                value={importName}
+                onChange={(e) => setImportName(e.target.value)}
+                style={{ maxWidth: 260 }}
+              />
+              <label
+                className="lt-btn"
+                style={{ cursor: is('import') ? 'not-allowed' : 'pointer' }}
+              >
+                {is('import') ? '处理中…' : '选择 zip'}
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  disabled={is('import')}
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (f) void importYoloZip(f)
+                  }}
+                />
+              </label>
+              <span style={{ fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
+                需含 data.yaml + train|val|test/images|labels；与导出同剖面；仅负责人；导入图不进素材库目录
+              </span>
+            </div>
+          ) : null}
         </div>
-        <div
+      ) : (
+        <p
+          className="lt-panel"
           style={{
-            display: 'flex',
-            gap: 8,
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            marginTop: 12,
-            paddingTop: 12,
-            borderTop: '1px solid var(--lt-border)',
+            padding: '0.85rem 1rem',
+            marginBottom: '1rem',
+            fontSize: 13,
+            color: 'var(--lt-fg-muted)',
           }}
         >
-          <span style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-            导入 YOLO zip
-          </span>
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 13,
-              color: 'var(--lt-fg-muted)',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            剖面
-            <select
-              className="lt-input"
-              value={importProfile}
-              disabled={is('import')}
-              aria-label="导入剖面"
-              onChange={(e) =>
-                setImportProfile(
-                  e.target.value as 'detect' | 'segment' | 'obb' | 'pose',
-                )
-              }
-              style={{ maxWidth: 140 }}
-            >
-              <option value="detect">检测框</option>
-              <option value="segment">多边形分割</option>
-              <option value="obb">旋转框</option>
-              <option value="pose">关键点</option>
-            </select>
-          </label>
-          <input
-            className="lt-input"
-            placeholder="新建数据集名（可空，默认用文件名）"
-            value={importName}
-            onChange={(e) => setImportName(e.target.value)}
-            style={{ maxWidth: 260 }}
-          />
-          <label className="lt-btn" style={{ cursor: is('import') ? 'not-allowed' : 'pointer' }}>
-            {is('import') ? '处理中…' : '选择 zip'}
-            <input
-              type="file"
-              accept=".zip,application/zip"
-              disabled={is('import')}
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (f) void importYoloZip(f)
-              }}
-            />
-          </label>
-          <span style={{ fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
-            需含 data.yaml + train|val|test/images|labels；与导出同剖面；仅负责人；导入图不进素材库目录
-          </span>
-        </div>
-      </div>
+          当前为只读角色：可浏览数据集与成员，不可创建、导入或改配置。
+        </p>
+      )}
 
       {datasets.length === 0 ? (
         <StateBlock title="暂无数据集" description="创建数据集后，可将审查剩余帧或上传图加入。" />
@@ -650,14 +684,16 @@ function DatasetsInner() {
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className="lt-btn"
-                      disabled={is('rename')}
-                      onClick={() => void renameDataset()}
-                    >
-                      重命名
-                    </button>
+                    {canWrite ? (
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={is('rename')}
+                        onClick={() => void renameDataset()}
+                      >
+                        重命名
+                      </button>
+                    ) : null}
                     <Link to="/library" className="lt-btn">
                       去素材库
                     </Link>
@@ -713,8 +749,9 @@ function DatasetsInner() {
                         <input
                           type="checkbox"
                           checked={checked}
-                          disabled={is('ann-types')}
+                          disabled={is('ann-types') || !canWrite}
                           onChange={() => {
+                            if (!canWrite) return
                             const next = checked
                               ? enabledTypes.filter((t) => t !== opt.type)
                               : [...enabledTypes, opt.type]
@@ -760,8 +797,9 @@ function DatasetsInner() {
                           <input
                             type="checkbox"
                             checked={checked}
-                            disabled={is('classes')}
+                            disabled={is('classes') || !canWrite}
                             onChange={() => {
+                              if (!canWrite) return
                               const next = checked
                                 ? enabledIds.filter((id) => id !== cls.id)
                                 : [...enabledIds, cls.id]
@@ -814,14 +852,16 @@ function DatasetsInner() {
                       多视频各自审查后，在此勾选任务，将剩余帧批量入集（不进素材库目录列表）。
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="lt-btn lt-btn-primary"
-                    disabled={is('add-extract') || pickedJobs.size === 0}
-                    onClick={() => void addFromExtractJobs()}
-                  >
-                    加入所选任务（{pickedJobs.size}）
-                  </button>
+                  {canWrite ? (
+                    <button
+                      type="button"
+                      className="lt-btn lt-btn-primary"
+                      disabled={is('add-extract') || pickedJobs.size === 0}
+                      onClick={() => void addFromExtractJobs()}
+                    >
+                      加入所选任务（{pickedJobs.size}）
+                    </button>
+                  ) : null}
                 </div>
                 {extractJobs.length === 0 ? (
                   <StateBlock
@@ -846,14 +886,15 @@ function DatasetsInner() {
                             borderRadius: 'var(--lt-radius)',
                             border: `1px solid ${on ? 'var(--lt-accent)' : 'var(--lt-border)'}`,
                             background: on ? 'var(--lt-accent-soft)' : 'transparent',
-                            cursor: remain === 0 ? 'not-allowed' : 'pointer',
+                            cursor:
+                              !canWrite || remain === 0 ? 'default' : 'pointer',
                             opacity: remain === 0 ? 0.55 : 1,
                           }}
                         >
                           <input
                             type="checkbox"
                             checked={on}
-                            disabled={remain === 0}
+                            disabled={!canWrite || remain === 0}
                             onChange={() => toggleJob(j.id)}
                           />
                           <AuthVideoThumb assetId={j.video_asset_id} width={64} height={40} />
@@ -914,6 +955,7 @@ function DatasetsInner() {
                           value={libraryFolderId}
                           onChange={(e) => setLibraryFolderId(e.target.value)}
                           style={{ maxWidth: 200 }}
+                          disabled={!canWrite}
                         >
                           {folders.map((f) => (
                             <option key={f.id} value={f.id}>
@@ -921,14 +963,16 @@ function DatasetsInner() {
                             </option>
                           ))}
                         </select>
-                        <button
-                          type="button"
-                          className="lt-btn lt-btn-primary"
-                          disabled={is('add-library') || picked.size === 0}
-                          onClick={() => void addFromLibrary()}
-                        >
-                          加入所选（{picked.size}）
-                        </button>
+                        {canWrite ? (
+                          <button
+                            type="button"
+                            className="lt-btn lt-btn-primary"
+                            disabled={is('add-library') || picked.size === 0}
+                            onClick={() => void addFromLibrary()}
+                          >
+                            加入所选（{picked.size}）
+                          </button>
+                        ) : null}
                       </>
                     )}
                   </div>
@@ -949,13 +993,18 @@ function DatasetsInner() {
                           key={img.id}
                           type="button"
                           className={`lt-thumb${on ? ' selected' : ''}`}
-                          disabled={already}
+                          disabled={already || !canWrite}
                           title={
                             already
                               ? '已在数据集中'
-                              : img.filename
+                              : !canWrite
+                                ? '只读角色不可入集'
+                                : img.filename
                           }
-                          onClick={() => togglePick(img.id)}
+                          onClick={() => {
+                            if (!canWrite) return
+                            togglePick(img.id)
+                          }}
                           style={{ opacity: already ? 0.45 : 1 }}
                         >
                           <AuthImage assetId={img.id} alt={img.filename} />
@@ -1085,14 +1134,18 @@ function DatasetsInner() {
                           </button>
                         </>
                       ) : null}
-                      <button
-                        type="button"
-                        className="lt-btn lt-btn-danger"
-                        disabled={is('remove-members') || pickedMembers.size === 0}
-                        onClick={() => void removeSelectedMembers()}
-                      >
-                        移出所选（{pickedMembers.size}）
-                      </button>
+                      {canWrite ? (
+                        <button
+                          type="button"
+                          className="lt-btn lt-btn-danger"
+                          disabled={
+                            is('remove-members') || pickedMembers.size === 0
+                          }
+                          onClick={() => void removeSelectedMembers()}
+                        >
+                          移出所选（{pickedMembers.size}）
+                        </button>
+                      ) : null}
                       {pickedMembers.size === 1 ? (
                         <Link
                           to={`/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}`}

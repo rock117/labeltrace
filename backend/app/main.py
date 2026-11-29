@@ -16,6 +16,7 @@ from app.api.project_classes import router as project_classes_router
 from app.api.extract import router as extract_router
 from app.api.folders import router as folders_router
 from app.api.imports import router as imports_router
+from app.api.ingest import router as ingest_router
 from app.api.jobs import router as jobs_router
 from app.api.lineage import router as lineage_router
 from app.api.projects import router as projects_router
@@ -78,6 +79,7 @@ app.include_router(tags_router, prefix="/api/v1")
 app.include_router(project_classes_router, prefix="/api/v1")
 app.include_router(datasets_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
+app.include_router(ingest_router, prefix="/api/v1")
 app.include_router(annotations_router, prefix="/api/v1")
 app.include_router(versions_router, prefix="/api/v1")
 app.include_router(lineage_router, prefix="/api/v1")

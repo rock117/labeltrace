@@ -27,3 +27,7 @@ class BlobStore(ABC):
     @abstractmethod
     def exists(self, key: str) -> bool:
         """判断对象是否存在。"""
+
+    def hardlink_from(self, key: str, source_path: str) -> None:
+        """将本地文件硬链接为对象。默认后端不支持。"""
+        raise NotImplementedError("当前存储后端不支持硬链接入库")

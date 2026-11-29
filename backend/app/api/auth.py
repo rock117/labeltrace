@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +16,7 @@ from app.auth.passwords import hash_password, verify_password
 from app.auth.tokens import create_access_token
 from app.core.logging import get_logger
 from app.db.session import get_db
+from app.models.project import Membership
 from app.models.user import User
 
 logger = get_logger("labeltrace.api.auth")
@@ -94,3 +95,39 @@ def login(
 @router.get("/auth/me", response_model=UserOut)
 def me(user: Annotated[CurrentUser, Depends(get_current_user)]) -> UserOut:
     return UserOut(id=UUID(user.id), username=user.username)
+
+
+@router.get("/users", response_model=list[UserOut])
+def search_users(
+    _: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    q: str = Query("", max_length=64, description="用户名关键字（可空则按名字排序列出）"),
+    limit: int = Query(20, ge=1, le=50),
+    exclude_project_id: UUID | None = Query(
+        None, description="排除已是该项目成员的用户"
+    ),
+) -> list[UserOut]:
+    """登录用户可按用户名模糊搜索平台账号，便于邀请进项目。"""
+    key = q.strip()
+    stmt = select(User)
+    if key:
+        stmt = stmt.where(User.username.ilike(f"%{key}%"))
+    if exclude_project_id is not None:
+        existing = {
+            row
+            for row in db.scalars(
+                select(Membership.user_id).where(
+                    Membership.project_id == exclude_project_id
+                )
+            ).all()
+        }
+        skip: set[UUID] = set()
+        for raw in existing:
+            try:
+                skip.add(UUID(str(raw)))
+            except ValueError:
+                continue
+        if skip:
+            stmt = stmt.where(User.id.notin_(skip))
+    rows = db.scalars(stmt.order_by(User.username.asc()).limit(limit)).all()
+    return [UserOut(id=u.id, username=u.username) for u in rows]

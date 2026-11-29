@@ -137,6 +137,13 @@
 - [x] 7c.2 数据集页类别编辑 UI；标注台按类选色/快捷键；无类或非法 classId 拒绝发版
 - [x] 7c.3 类别改为项目词表；数据集按 classIds 有序启用；导入按名字复用或新建项目类别。不迁移旧 dataset_classes
 
+### 12. 服务端硬链接入库
+
+- [x] 12.1 `INGEST_ALLOW_ROOTS` + 同 FS 校验 + `LocalFsBlobStore.hardlink_from`；删 Blob 不删源文件
+- [x] 12.2 `ingest_runs` + Job `server_ingest`：素材树镜像、YOLO 目录入集/标；可重跑增量
+- [x] 12.3 产品 UI（素材库/数据集，仅 owner）：填路径、提交、列表展示进度/完成/失败（关页可恢复）
+- [x] 12.4 单测：硬链入库、重跑复用、YOLO 更新、白名单拒绝
+
 ## 后续规划（不阻塞本 change）
 
 - 视频时间轴 scrub UI、跨帧 track_id

@@ -4,6 +4,7 @@ import { api, getToken } from '../lib/api'
 import type { Dataset, Version } from '../lib/types'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
+import { useProjectRoles } from '../hooks/useProjectRoles'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
 import { useAppStore } from '../store/appStore'
@@ -24,6 +25,7 @@ type JobStatus = {
 
 function VersionsInner() {
   const projectId = useAppStore((s) => s.projectId)!
+  const { isOwner, canWrite } = useProjectRoles(projectId)
   const [params, setParams] = useSearchParams()
   const datasetId =
     params.get('dataset') || getStoredDatasetId()
@@ -413,96 +415,110 @@ function VersionsInner() {
       </div>
 
 
-      <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-        <h2 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>发版</h2>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            className="lt-input"
-            placeholder="版本名，如 v1"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <input
-            className="lt-input"
-            placeholder="备注（可选）"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            style={{ maxWidth: 280 }}
-          />
+      {isOwner ? (
+        <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
+          <h2 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>发版</h2>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              className="lt-input"
+              placeholder="版本名，如 v1"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <input
+              className="lt-input"
+              placeholder="备注（可选）"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              style={{ maxWidth: 280 }}
+            />
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              marginTop: 10,
+            }}
+          >
+            <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+              train
+              <input
+                className="lt-input"
+                type="number"
+                min={0}
+                max={1}
+                step={0.05}
+                value={splitTrain}
+                onChange={(e) => setSplitTrain(Number(e.target.value))}
+                style={{ width: 72, marginLeft: 6 }}
+              />
+            </label>
+            <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+              val
+              <input
+                className="lt-input"
+                type="number"
+                min={0}
+                max={1}
+                step={0.05}
+                value={splitVal}
+                onChange={(e) => setSplitVal(Number(e.target.value))}
+                style={{ width: 72, marginLeft: 6 }}
+              />
+            </label>
+            <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+              test
+              <input
+                className="lt-input"
+                type="number"
+                min={0}
+                max={1}
+                step={0.05}
+                value={splitTest}
+                onChange={(e) => setSplitTest(Number(e.target.value))}
+                style={{ width: 72, marginLeft: 6 }}
+              />
+            </label>
+            <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+              seed
+              <input
+                className="lt-input"
+                type="number"
+                value={splitSeed}
+                onChange={(e) => setSplitSeed(Number(e.target.value))}
+                style={{ width: 80, marginLeft: 6 }}
+              />
+            </label>
+            <button
+              type="button"
+              className="lt-btn lt-btn-primary"
+              disabled={is('publish') || !name.trim() || !splitOk}
+              onClick={() => void publish()}
+            >
+              {is('publish') ? '发版中…' : '发布版本'}
+            </button>
+          </div>
+          <p style={{ margin: '0.65rem 0 0', color: 'var(--lt-fg-subtle)', fontSize: 13 }}>
+            父版本：{versions[0]?.name ?? '（首版无父）'} · 比例之和须为 1（当前{' '}
+            {splitSum}
+            {!splitOk ? '，请调整' : ''}）· 未提交完会被拒绝
+          </p>
         </div>
-        <div
+      ) : (
+        <p
+          className="lt-panel"
           style={{
-            display: 'flex',
-            gap: 8,
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            marginTop: 10,
+            padding: '0.85rem 1rem',
+            marginBottom: '1rem',
+            fontSize: 13,
+            color: 'var(--lt-fg-muted)',
           }}
         >
-          <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-            train
-            <input
-              className="lt-input"
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={splitTrain}
-              onChange={(e) => setSplitTrain(Number(e.target.value))}
-              style={{ width: 72, marginLeft: 6 }}
-            />
-          </label>
-          <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-            val
-            <input
-              className="lt-input"
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={splitVal}
-              onChange={(e) => setSplitVal(Number(e.target.value))}
-              style={{ width: 72, marginLeft: 6 }}
-            />
-          </label>
-          <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-            test
-            <input
-              className="lt-input"
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={splitTest}
-              onChange={(e) => setSplitTest(Number(e.target.value))}
-              style={{ width: 72, marginLeft: 6 }}
-            />
-          </label>
-          <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-            seed
-            <input
-              className="lt-input"
-              type="number"
-              value={splitSeed}
-              onChange={(e) => setSplitSeed(Number(e.target.value))}
-              style={{ width: 80, marginLeft: 6 }}
-            />
-          </label>
-          <button
-            type="button"
-            className="lt-btn lt-btn-primary"
-            disabled={is('publish') || !name.trim() || !splitOk}
-            onClick={() => void publish()}
-          >
-            {is('publish') ? '发版中…' : '发布版本'}
-          </button>
-        </div>
-        <p style={{ margin: '0.65rem 0 0', color: 'var(--lt-fg-subtle)', fontSize: 13 }}>
-          父版本：{versions[0]?.name ?? '（首版无父）'} · 比例之和须为 1（当前{' '}
-          {splitSum}
-          {!splitOk ? '，请调整' : ''}）· 未提交完会被拒绝
+          仅负责人可发版。标注员与只读成员可浏览版本并导出。
         </p>
-      </div>
+      )}
 
       {versions.length === 0 ? (
         <StateBlock
@@ -564,14 +580,16 @@ function VersionsInner() {
                       ? '导出中…'
                       : `导出 YOLO（${exportProfileLabel[exportProfile]}）`}
                   </button>
-                  <button
-                    type="button"
-                    className="lt-btn"
-                    disabled={is(`apply:${v.id}`)}
-                    onClick={() => void applyToWorkspace(v.id, v.name)}
-                  >
-                    应用到工作区
-                  </button>
+                  {canWrite ? (
+                    <button
+                      type="button"
+                      className="lt-btn"
+                      disabled={is(`apply:${v.id}`)}
+                      onClick={() => void applyToWorkspace(v.id, v.name)}
+                    >
+                      应用到工作区
+                    </button>
+                  ) : null}
                 </div>
               </div>
               {(() => {

@@ -33,6 +33,7 @@ def build_member_sources(db: Session, dataset_id: UUID) -> list[dict[str, Any]]:
 
     extract_groups: dict[UUID, list[Asset]] = defaultdict(list)
     upload_images: list[Asset] = []
+    ingest_images: list[Asset] = []
     import_groups: dict[UUID | None, list[Asset]] = defaultdict(list)
 
     for r in rows:
@@ -43,6 +44,8 @@ def build_member_sources(db: Session, dataset_id: UUID) -> list[dict[str, Any]]:
             extract_groups[a.extract_job_id].append(a)
         elif a.origin == "import":
             import_groups[a.import_id].append(a)
+        elif a.origin == "ingest" and a.media_kind == "image":
+            ingest_images.append(a)
         elif a.media_kind == "image" and a.origin == "upload":
             upload_images.append(a)
         elif a.media_kind == "image":
@@ -67,6 +70,10 @@ def build_member_sources(db: Session, dataset_id: UUID) -> list[dict[str, Any]]:
     if upload_images:
         sources.append(
             {"kind": "upload", "imageCount": len(upload_images)}
+        )
+    if ingest_images:
+        sources.append(
+            {"kind": "ingest", "imageCount": len(ingest_images)}
         )
     for iid, imgs in import_groups.items():
         pkg = None
