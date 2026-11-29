@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import type {
@@ -134,6 +135,9 @@ function LibraryInner() {
     })
   }
 
+  const navSeqRef = useRef(0)
+  const folderRef = useRef<Folder | null>(null)
+
   const loadChildren = useCallback(
     async (parentId: string | null) => {
       const q = parentId ? `?parent_id=${parentId}` : ''
@@ -143,7 +147,12 @@ function LibraryInner() {
   )
 
   const loadAssetsPage = useCallback(
-    async (folderId: string, kind: BrowseKind, pageIndex: number) => {
+    async (
+      folderId: string,
+      kind: BrowseKind,
+      pageIndex: number,
+      seq?: number,
+    ) => {
       const offset = pageIndex * PAGE_SIZE
       const other: BrowseKind = kind === 'video' ? 'image' : 'video'
       const [data, otherPage] = await Promise.all([
@@ -154,6 +163,7 @@ function LibraryInner() {
           `/v1/folders/${folderId}/assets?media_kind=${other}&limit=1&offset=0`,
         ),
       ])
+      if (seq != null && seq !== navSeqRef.current) return
       setAssets(data.items)
       setTotal(data.total)
       setPage(pageIndex)
@@ -242,6 +252,8 @@ function LibraryInner() {
     [loadVideoJobs, openExtractJob, projectId],
   )
 
+  folderRef.current = folder
+
   const enterFolder = useCallback(
     async (
       next: Folder | null,
@@ -253,47 +265,62 @@ function LibraryInner() {
         appToast.error('该目录不属于当前项目')
         return
       }
-      setFolder(next)
-      setTrail(nextTrail)
-      setVideoCount(0)
-      setImageCount(0)
-      setSelectedVideo(null)
-      setSelectedImage(null)
-      setAssets([])
-      setTotal(0)
-      setPage(0)
-      setExtractJob(null)
-      setFrames([])
-      setVideoJobs([])
-      if (next) {
-        setStoredFolder({ id: next.id, name: next.name }, { projectId })
-        const [kids] = await Promise.all([
-          loadChildren(next.id),
-          loadAssetsPage(next.id, browseKind, 0),
-        ])
-        setChildFolders(kids)
-        if (opts?.restoreVideo) {
-          const hint = getStoredLibraryVideo()
-          if (hint?.id) {
-            try {
-              const video = await api<Asset>(`/v1/assets/${hint.id}`)
-              if (
-                video.project_id === projectId &&
-                video.folder_id === next.id &&
-                video.media_kind === 'video'
-              ) {
-                await selectVideo(video)
-                return
+      const seq = ++navSeqRef.current
+      // 先同步提交导航态，避免异步加载返回后仍停留在旧面包屑
+      flushSync(() => {
+        setFolder(next)
+        setTrail(nextTrail)
+        setVideoCount(0)
+        setImageCount(0)
+        setSelectedVideo(null)
+        setSelectedImage(null)
+        setAssets([])
+        setTotal(0)
+        setPage(0)
+        setExtractJob(null)
+        setFrames([])
+        setVideoJobs([])
+        if (!next) setChildFolders([])
+      })
+      try {
+        if (next) {
+          setStoredFolder({ id: next.id, name: next.name }, { projectId })
+          const [kids] = await Promise.all([
+            loadChildren(next.id),
+            loadAssetsPage(next.id, browseKind, 0, seq),
+          ])
+          if (seq !== navSeqRef.current) return
+          setChildFolders(kids)
+          if (opts?.restoreVideo) {
+            const hint = getStoredLibraryVideo()
+            if (hint?.id) {
+              try {
+                const video = await api<Asset>(`/v1/assets/${hint.id}`)
+                if (seq !== navSeqRef.current) return
+                if (
+                  video.project_id === projectId &&
+                  video.folder_id === next.id &&
+                  video.media_kind === 'video'
+                ) {
+                  await selectVideo(video)
+                  return
+                }
+              } catch {
+                /* 失效则清空 */
               }
-            } catch {
-              /* 失效则清空 */
+              if (seq !== navSeqRef.current) return
+              setStoredLibraryVideo(null, { projectId })
             }
-            setStoredLibraryVideo(null, { projectId })
           }
+        } else {
+          setStoredFolder(null, { projectId })
+          const kids = await loadChildren(null)
+          if (seq !== navSeqRef.current) return
+          setChildFolders(kids)
         }
-      } else {
-        setStoredFolder(null, { projectId })
-        setChildFolders(await loadChildren(null))
+      } catch (e) {
+        if (seq !== navSeqRef.current) return
+        appToast.error(formatError(e))
       }
     },
     [browseKind, loadAssetsPage, loadChildren, projectId, selectVideo],
@@ -355,20 +382,27 @@ function LibraryInner() {
   }, [projectId])
 
   const refreshAfterIngest = useCallback(async () => {
+    const at = folderRef.current
+    const seq = navSeqRef.current
     try {
-      if (folder) {
+      if (at) {
         const [kids] = await Promise.all([
-          loadChildren(folder.id),
-          loadAssetsPage(folder.id, browseKind, page),
+          loadChildren(at.id),
+          loadAssetsPage(at.id, browseKind, page, seq),
         ])
+        // 用户已切走目录则丢弃过期刷新，避免写回旧列表
+        if (seq !== navSeqRef.current || folderRef.current?.id !== at.id) return
         setChildFolders(kids)
       } else {
-        setChildFolders(await loadChildren(null))
+        const kids = await loadChildren(null)
+        if (seq !== navSeqRef.current || folderRef.current != null) return
+        setChildFolders(kids)
       }
     } catch (e) {
+      if (seq !== navSeqRef.current) return
       appToast.error(formatError(e))
     }
-  }, [browseKind, folder, loadAssetsPage, loadChildren, page])
+  }, [browseKind, loadAssetsPage, loadChildren, page])
 
   const switchBrowseKind = async (kind: BrowseKind) => {
     setBrowseKind(kind)
@@ -835,9 +869,14 @@ function LibraryInner() {
           <button
             type="button"
             className="lt-btn lt-btn-ghost"
-            onClick={() => void enterFolder(null, [])}
+            disabled={is('nav-root')}
+            onClick={() =>
+              void run('nav-root', async () => {
+                await enterFolder(null, [])
+              })
+            }
           >
-            根目录
+            {is('nav-root') ? '返回中…' : '根目录'}
           </button>
           {trail.map((f, i) => (
             <span
