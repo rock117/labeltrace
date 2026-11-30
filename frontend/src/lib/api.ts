@@ -98,6 +98,10 @@ export class ApiError extends Error {
   }
 }
 
+function isAuthCredentialPath(path: string): boolean {
+  return path.startsWith('/v1/auth/login') || path.startsWith('/v1/auth/register')
+}
+
 export async function api<T = unknown>(
   path: string,
   init: RequestInit = {},
@@ -125,7 +129,14 @@ export async function api<T = unknown>(
       code?: string
       details?: unknown
     } | null
-    throw new ApiError(res.status, obj?.detail ?? data, obj?.code, obj?.details)
+    const detail = obj?.detail ?? data
+    if (res.status === 401 && token && !isAuthCredentialPath(path)) {
+      const { notifySessionExpired } = await import('./sessionExpired')
+      notifySessionExpired()
+      // 由会话失效弹框处理，页面勿再 toast / 内嵌错误条
+      throw new ApiError(res.status, detail, 'session_expired', obj?.details)
+    }
+    throw new ApiError(res.status, detail, obj?.code, obj?.details)
   }
   return data as T
 }

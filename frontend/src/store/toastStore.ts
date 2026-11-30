@@ -70,6 +70,7 @@ export const useToastStore = create<ToastState>((set) => ({
 
 export const appToast = {
   error(message: string, opts?: ToastOpts) {
+    if (!message.trim()) return ''
     return useToastStore.getState().show('error', message, opts)
   },
   success(message: string, opts?: ToastOpts) {

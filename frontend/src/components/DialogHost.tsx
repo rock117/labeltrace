@@ -75,6 +75,31 @@ export function DialogHost() {
     )
   }
 
+  if (current.kind === 'alert') {
+    const acknowledge = () => {
+      current.resolve()
+      useDialogStore.setState({ current: null })
+    }
+    return (
+      <Modal
+        open
+        title={current.title}
+        onClose={acknowledge}
+        footer={
+          <button type="button" className="lt-btn lt-btn-primary" onClick={acknowledge}>
+            {current.confirmLabel ?? '确定'}
+          </button>
+        }
+      >
+        {current.description ? (
+          <p style={{ margin: 0, whiteSpace: 'pre-wrap', color: 'var(--lt-fg-muted)' }}>
+            {current.description}
+          </p>
+        ) : null}
+      </Modal>
+    )
+  }
+
   return (
     <Modal
       open

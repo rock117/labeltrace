@@ -18,12 +18,21 @@ type ConfirmReq = {
   resolve: (ok: boolean) => void
 }
 
-type DialogReq = PromptReq | ConfirmReq
+type AlertReq = {
+  kind: 'alert'
+  title: string
+  description?: string
+  confirmLabel?: string
+  resolve: () => void
+}
+
+type DialogReq = PromptReq | ConfirmReq | AlertReq
 
 function dismissCurrent(cur: DialogReq | null) {
   if (!cur) return
   if (cur.kind === 'prompt') cur.resolve(null)
-  else cur.resolve(false)
+  else if (cur.kind === 'confirm') cur.resolve(false)
+  else cur.resolve()
 }
 
 type DialogState = {
@@ -40,6 +49,11 @@ type DialogState = {
     confirmLabel?: string
     danger?: boolean
   }) => Promise<boolean>
+  alert: (opts: {
+    title: string
+    description?: string
+    confirmLabel?: string
+  }) => Promise<void>
   close: () => void
 }
 
@@ -73,6 +87,19 @@ export const useDialogStore = create<DialogState>((set, get) => ({
         },
       })
     }),
+  alert: ({ title, description, confirmLabel }) =>
+    new Promise((resolve) => {
+      dismissCurrent(get().current)
+      set({
+        current: {
+          kind: 'alert',
+          title,
+          description,
+          confirmLabel,
+          resolve,
+        },
+      })
+    }),
   close: () => {
     dismissCurrent(get().current)
     set({ current: null })
@@ -95,4 +122,12 @@ export function appConfirm(opts: {
   danger?: boolean
 }): Promise<boolean> {
   return useDialogStore.getState().confirm(opts)
+}
+
+export function appAlert(opts: {
+  title: string
+  description?: string
+  confirmLabel?: string
+}): Promise<void> {
+  return useDialogStore.getState().alert(opts)
 }
