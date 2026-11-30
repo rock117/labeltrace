@@ -24,6 +24,7 @@ from app.db.session import get_db
 from app.models.asset import Asset
 from app.models.folder import Folder
 from app.models.membership import Membership
+from app.services.folders import delete_folder
 
 router = APIRouter(tags=["folders"])
 logger = get_logger("labeltrace.folders")
@@ -231,3 +232,20 @@ def rename_folder(
         new_path,
     )
     return folder
+
+
+class FolderDeleteOut(BaseModel):
+    deleted_folders: int
+    deleted_assets: int
+    blob_errors: int = 0
+
+
+@router.delete("/folders/{folder_id}", response_model=FolderDeleteOut)
+def delete_folder_api(
+    folder_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> FolderDeleteOut:
+    """删除目录及子孙目录与其中未引用的库可见素材；硬链只摘 Blob，不碰源文件。"""
+    result = delete_folder(db, folder_id=folder_id, user_id=user.id)
+    return FolderDeleteOut(**result)

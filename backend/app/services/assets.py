@@ -206,28 +206,58 @@ def delete_asset(db: Session, *, asset_id: UUID, user_id: str) -> None:
     from app.auth.deps import WRITE_ROLES, get_membership, has_any_role
     from app.core.errors import ConflictError, ForbiddenError as _Forbidden
     from app.services.asset_refs import asset_has_references
+    from app.services.folders import _blob_targets_for_asset, delete_blobs_best_effort
 
     asset = get_asset_for_member(db, asset_id, user_id)
     m = get_membership(db, asset.project_id, user_id)
     if m is None or not has_any_role(m, WRITE_ROLES):
         raise _Forbidden("权限不足")
+    if asset.media_kind == "video":
+        # 有 frame 时 parent_video RESTRICT，不可直接删视频
+        frames = list(
+            db.scalars(
+                select(Asset).where(
+                    Asset.parent_video_id == asset.id,
+                    Asset.media_kind == "frame",
+                )
+            ).all()
+        )
+        blocked = [f for f in frames if asset_has_references(db, f.id)]
+        if blocked or asset_has_references(db, asset.id):
+            raise ConflictError("素材或其抽帧仍被数据集或版本引用，禁止硬删")
+        targets: list[tuple[str, str]] = []
+        for f in frames:
+            targets.extend(_blob_targets_for_asset(f))
+            db.delete(f)
+        db.flush()
+        targets.extend(_blob_targets_for_asset(asset))
+        key = asset.storage_key
+        db.delete(asset)
+        db.commit()
+        errors = delete_blobs_best_effort(targets)
+        if errors:
+            logger.error(
+                "asset_deleted_with_blob_errors asset_id=%s errors=%s",
+                asset_id,
+                errors,
+            )
+        logger.info("asset_deleted asset_id=%s key=%s", asset_id, key)
+        return
+
     if asset_has_references(db, asset.id):
         raise ConflictError("素材仍被数据集或版本引用，禁止硬删")
 
-    store = get_blob_store(asset.storage_backend)
+    targets = _blob_targets_for_asset(asset)
     key = asset.storage_key
-    backend = asset.storage_backend
     db.delete(asset)
     db.commit()
-    try:
-        store.delete(key)
-    except Exception:
-        logger.exception(
-            "blob_delete_failed asset_id=%s backend=%s key=%s",
+    errors = delete_blobs_best_effort(targets)
+    if errors:
+        logger.error(
+            "blob_delete_failed asset_id=%s key=%s errors=%s",
             asset_id,
-            backend,
             key,
+            errors,
         )
-        # 元数据已删；二进制残留可运维 GC，不向客户端伪装成功后的静默
-        raise
+        raise RuntimeError(f"对象存储删除失败（{errors}）")
     logger.info("asset_deleted asset_id=%s key=%s", asset_id, key)

@@ -1,8 +1,11 @@
-"""目录树：嵌套创建、同级重名 409。"""
+"""目录树：嵌套创建、同级重名 409、递归删除。"""
+
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.storage.local import LocalFsBlobStore
 
 
 def _h(user: str) -> dict[str, str]:
@@ -93,3 +96,185 @@ def test_child_folder_list_includes_direct_media_counts() -> None:
         assert body[0]["name"] == "B"
         assert body[0]["image_count"] == 1
         assert body[0]["video_count"] == 0
+
+
+def test_delete_empty_folder() -> None:
+    with TestClient(app) as client:
+        proj = client.post(
+            "/api/v1/projects", json={"name": "删空目录"}, headers=_h("del0")
+        )
+        pid = proj.json()["id"]
+        root = client.post(
+            f"/api/v1/projects/{pid}/folders",
+            json={"name": "空"},
+            headers=_h("del0"),
+        )
+        fid = root.json()["id"]
+        deleted = client.delete(f"/api/v1/folders/{fid}", headers=_h("del0"))
+        assert deleted.status_code == 200, deleted.text
+        assert deleted.json()["deleted_folders"] == 1
+        assert deleted.json()["deleted_assets"] == 0
+        listed = client.get(
+            f"/api/v1/projects/{pid}/folders", headers=_h("del0")
+        )
+        assert listed.json() == []
+
+
+def test_delete_folder_subtree_and_assets(tmp_path: Path, monkeypatch) -> None:
+    from app.core.config import get_settings
+    from app.storage.factory import clear_blob_store_cache
+
+    monkeypatch.setenv("BLOB_LOCAL_ROOT", str(tmp_path / "blobs"))
+    get_settings.cache_clear()
+    clear_blob_store_cache()
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+        b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        b"\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05"
+        b"\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    with TestClient(app) as client:
+        proj = client.post(
+            "/api/v1/projects", json={"name": "删子树"}, headers=_h("del1")
+        )
+        pid = proj.json()["id"]
+        root = client.post(
+            f"/api/v1/projects/{pid}/folders",
+            json={"name": "根"},
+            headers=_h("del1"),
+        ).json()
+        child = client.post(
+            f"/api/v1/projects/{pid}/folders",
+            json={"name": "子", "parent_id": root["id"]},
+            headers=_h("del1"),
+        ).json()
+        up = client.post(
+            f"/api/v1/folders/{child['id']}/assets",
+            headers=_h("del1"),
+            files={"file": ("a.png", png, "image/png")},
+        )
+        assert up.status_code == 201, up.text
+        key = up.json()["storage_key"]
+
+        deleted = client.delete(
+            f"/api/v1/folders/{root['id']}", headers=_h("del1")
+        )
+        assert deleted.status_code == 200, deleted.text
+        body = deleted.json()
+        assert body["deleted_folders"] == 2
+        assert body["deleted_assets"] == 1
+        assert (
+            client.get(
+                f"/api/v1/projects/{pid}/folders", headers=_h("del1")
+            ).json()
+            == []
+        )
+        store = LocalFsBlobStore(tmp_path / "blobs")
+        assert not store.exists(key)
+    get_settings.cache_clear()
+    clear_blob_store_cache()
+
+
+def test_delete_folder_rejects_when_asset_referenced(monkeypatch) -> None:
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+        b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        b"\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05"
+        b"\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    with TestClient(app) as client:
+        proj = client.post(
+            "/api/v1/projects", json={"name": "删拒"}, headers=_h("del2")
+        )
+        pid = proj.json()["id"]
+        folder = client.post(
+            f"/api/v1/projects/{pid}/folders",
+            json={"name": "有引用"},
+            headers=_h("del2"),
+        ).json()
+        up = client.post(
+            f"/api/v1/folders/{folder['id']}/assets",
+            headers=_h("del2"),
+            files={"file": ("a.png", png, "image/png")},
+        )
+        assert up.status_code == 201
+        monkeypatch.setattr(
+            "app.services.folders.asset_has_references",
+            lambda db, asset_id: True,
+        )
+        blocked = client.delete(
+            f"/api/v1/folders/{folder['id']}", headers=_h("del2")
+        )
+        assert blocked.status_code == 409
+        still = client.get(
+            f"/api/v1/folders/{folder['id']}", headers=_h("del2")
+        )
+        assert still.status_code == 200
+
+
+def test_delete_folder_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> None:
+    from uuid import UUID, uuid4
+
+    from app.core.config import get_settings
+    from app.db.session import SessionLocal
+    from app.models.asset import Asset
+    from app.services.assets import sha256_file
+    from app.storage.factory import clear_blob_store_cache
+
+    blob_root = tmp_path / "blobs"
+    src = tmp_path / "src" / "pic.png"
+    src.parent.mkdir(parents=True)
+    src.write_bytes(
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+        b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        b"\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05"
+        b"\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    monkeypatch.setenv("BLOB_LOCAL_ROOT", str(blob_root))
+    get_settings.cache_clear()
+    clear_blob_store_cache()
+    store = LocalFsBlobStore(blob_root)
+
+    with TestClient(app) as client:
+        proj = client.post(
+            "/api/v1/projects", json={"name": "硬链删目录"}, headers=_h("del3")
+        )
+        pid = proj.json()["id"]
+        folder = client.post(
+            f"/api/v1/projects/{pid}/folders",
+            json={"name": "链"},
+            headers=_h("del3"),
+        ).json()
+        digest = sha256_file(str(src))
+        key = f"proj/{pid}/assets/{digest}.png"
+        store.hardlink_from(key, str(src))
+        db = SessionLocal()
+        try:
+            asset = Asset(
+                id=uuid4(),
+                project_id=UUID(pid),
+                media_kind="image",
+                folder_id=UUID(folder["id"]),
+                library_visible=True,
+                origin="ingest",
+                content_hash=digest,
+                storage_backend="local",
+                storage_key=key,
+                filename="pic.png",
+                source_abspath=str(src.resolve()),
+                mime="image/png",
+            )
+            db.add(asset)
+            db.commit()
+        finally:
+            db.close()
+
+        deleted = client.delete(
+            f"/api/v1/folders/{folder['id']}", headers=_h("del3")
+        )
+        assert deleted.status_code == 200, deleted.text
+        assert src.is_file()
+        assert src.read_bytes().startswith(b"\x89PNG")
+        assert not store.exists(key)
+    get_settings.cache_clear()
+    clear_blob_store_cache()

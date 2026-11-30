@@ -487,6 +487,45 @@ function LibraryInner() {
     })
   }
 
+  const deleteFolder = async (target: Folder) => {
+    const ok = await appConfirm({
+      title: '删除目录',
+      description: `删除「${target.path}」及其全部子目录与其中的素材？仍被数据集或版本引用的素材会导致整次失败。服务器硬链接入库的源文件不会删除。`,
+      confirmLabel: '删除目录',
+      danger: true,
+    })
+    if (!ok) return
+    await run(`delete-folder:${target.id}`, async () => {
+      try {
+        const result = await api<{
+          deleted_folders: number
+          deleted_assets: number
+        }>(`/v1/folders/${target.id}`, { method: 'DELETE' })
+        const inDeletedSubtree =
+          folder?.id === target.id ||
+          Boolean(folder?.path.startsWith(`${target.path}/`))
+        if (inDeletedSubtree) {
+          const parentTrail = trail.filter(
+            (f) => f.id !== target.id && !f.path.startsWith(`${target.path}/`),
+          )
+          const parent = parentTrail.length
+            ? parentTrail[parentTrail.length - 1]
+            : null
+          await enterFolder(parent, parentTrail)
+        } else if (folder) {
+          setChildFolders(await loadChildren(folder.id))
+        } else {
+          setChildFolders(await loadChildren(null))
+        }
+        appToast.success(
+          `已删除 ${result.deleted_folders} 个目录、${result.deleted_assets} 个素材`,
+        )
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
   const renameAsset = async (asset: Asset) => {
     const next = await appPrompt({
       title: '重命名素材',
@@ -913,14 +952,26 @@ function LibraryInner() {
               新建目录
             </button>
             {folder ? (
-              <button
-                type="button"
-                className="lt-btn"
-                disabled={is('rename-folder')}
-                onClick={() => void renameFolder(folder)}
-              >
-                重命名当前目录
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="lt-btn"
+                  disabled={is('rename-folder')}
+                  onClick={() => void renameFolder(folder)}
+                >
+                  重命名当前目录
+                </button>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-danger"
+                  disabled={is(`delete-folder:${folder.id}`)}
+                  onClick={() => void deleteFolder(folder)}
+                >
+                  {is(`delete-folder:${folder.id}`)
+                    ? '删除中…'
+                    : '删除当前目录'}
+                </button>
+              </>
             ) : null}
           </>
         ) : null}
@@ -955,7 +1006,7 @@ function LibraryInner() {
                       ),
                       y: Math.max(
                         8,
-                        Math.min(e.clientY, window.innerHeight - 44 - 8),
+                        Math.min(e.clientY, window.innerHeight - 88 - 8),
                       ),
                     })
                   }}
@@ -1613,6 +1664,20 @@ function LibraryInner() {
             }}
           >
             重命名
+          </button>
+          <button
+            type="button"
+            className="danger"
+            disabled={is(`delete-folder:${folderMenu.folder.id}`)}
+            onClick={() => {
+              const target = folderMenu.folder
+              setFolderMenu(null)
+              void deleteFolder(target)
+            }}
+          >
+            {is(`delete-folder:${folderMenu.folder.id}`)
+              ? '删除中…'
+              : '删除目录'}
           </button>
         </div>
       ) : null}
