@@ -1,0 +1,23 @@
+# 服务器离线友好覆盖：只用本机已有镜像，禁止再 pull。
+# 用法：
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
+#
+# 服务器上已确认可用：python:3.12-slim、node:22-alpine
+# 仍必须本地已有：postgres:16-alpine（当前机器若没有，compose 会立刻失败，而不会卡在拉镜像）
+name: labeltrace
+
+services:
+  postgres:
+    pull_policy: never
+
+  api:
+    pull_policy: never
+    build:
+      pull: false
+
+  web:
+    pull_policy: never
+    build:
+      pull: false
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}

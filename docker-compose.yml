@@ -65,8 +65,8 @@ services:
       dockerfile: Dockerfile
       pull: false
     ports:
-      # 绑本机回环，避开 Windows 上 0.0.0.0 偶发 “port already allocated”
-      - "127.0.0.1:38471:80"
+      # 宿主机 38471；服务器部署时局域网可访问（本机冲突可改左侧端口）
+      - "38471:80"
     depends_on:
       api:
         condition: service_healthy

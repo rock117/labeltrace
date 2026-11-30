@@ -1,5 +1,7 @@
-# 优先用本地已有短名镜像；缺失时先跑 scripts/ensure-base-images.*
-FROM node:22-bookworm-slim AS build
+# 默认官方短名；离线/服务器可用已有镜像覆盖：
+#   docker compose build --build-arg NODE_IMAGE=node:22-alpine web
+ARG NODE_IMAGE=node:22-bookworm-slim
+FROM ${NODE_IMAGE} AS build
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -23,9 +25,18 @@ RUN npm config set fetch-retries 5 \
 COPY . .
 RUN npm run build
 
-FROM nginx:1.27-alpine
+# 运行期同样用 Node（不依赖 nginx 镜像；内置 docker-serve.mjs 反代 /api）
+FROM ${NODE_IMAGE}
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=80 \
+    STATIC_ROOT=/app/dist \
+    API_HOST=api \
+    API_PORT=8000
+
+COPY --from=build /app/dist /app/dist
+COPY docker-serve.mjs /app/docker-serve.mjs
 
 EXPOSE 80
+CMD ["node", "docker-serve.mjs"]

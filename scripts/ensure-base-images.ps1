@@ -1,8 +1,12 @@
-# Prefer local base images; if missing, pull via China mirrors and retag to short names.
+﻿# Prefer local base images; if missing, pull via China mirrors and retag to short names.
 # Usage: powershell -File scripts/ensure-base-images.ps1
 # Optional: $env:DOCKER_MIRRORS = "m.daocloud.io/docker.io/library,dockerproxy.net/library"
+# Optional: $env:LOCAL_ONLY = "1"  (never pull; fail if required missing)
+# Optional: $env:NODE_IMAGE = "node:22-alpine"
 
 $ErrorActionPreference = "Continue"
+$LocalOnly = ($env:LOCAL_ONLY -eq "1")
+$NodeImage = if ($env:NODE_IMAGE) { $env:NODE_IMAGE } else { "node:22-bookworm-slim" }
 
 # Prefer DaoCloud m.daocloud.io/docker.io/... (more reliable than docker.m.daocloud.io alias)
 $DefaultMirrors = @(
@@ -21,11 +25,11 @@ if ($env:DOCKER_MIRRORS) {
     $Mirrors = $DefaultMirrors
 }
 
+# nginx 已改为 Node 静态服务，不再要求 nginx 镜像
 $Images = @(
     "python:3.12-slim",
     "postgres:16-alpine",
-    "node:22-bookworm-slim",
-    "nginx:1.27-alpine"
+    $NodeImage
 )
 
 function Test-LocalImage([string]$Name) {
@@ -33,10 +37,21 @@ function Test-LocalImage([string]$Name) {
     return ($LASTEXITCODE -eq 0)
 }
 
-Write-Host "Docker mirrors: $($Mirrors -join ', ')"
+Write-Host "Docker mirrors: $($Mirrors -join ', ')  LOCAL_ONLY=$LocalOnly  NODE_IMAGE=$NodeImage"
+$missing = $false
 foreach ($img in $Images) {
     if (Test-LocalImage $img) {
         Write-Host "[local] $img"
+        continue
+    }
+    if ($img -eq "node:22-bookworm-slim" -and (Test-LocalImage "node:22-alpine")) {
+        Write-Host "[local] node:22-alpine (set NODE_IMAGE=node:22-alpine for web build)"
+        continue
+    }
+
+    if ($LocalOnly) {
+        Write-Host "[missing] $img (LOCAL_ONLY=1, will not pull)"
+        $missing = $true
         continue
     }
 
@@ -64,6 +79,10 @@ foreach ($img in $Images) {
             throw "Failed to pull $img (all mirrors and docker.io)"
         }
     }
+}
+
+if ($missing) {
+    throw "Required base images missing. Need python:3.12-slim, postgres:16-alpine, and Node 22 ($NodeImage or node:22-alpine)."
 }
 
 Write-Host "Base images ready."
