@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError, ValidationAppError
 from app.core.logging import get_logger
+from app.db.session import SessionLocal
 from app.media.ffmpeg import extract_poster_frame, probe_video, write_bytes_to_temp
 from app.models.asset import Asset
 from app.models.folder import Folder
@@ -43,10 +44,12 @@ def upload_video_to_folder(
     if ext not in VIDEO_EXTS and not (mime or "").startswith("video/"):
         raise ValidationAppError("仅支持视频上传")
 
+    project_id = folder.project_id
+    folder_pk = folder.id
     digest = _sha256(data)
     existing = db.scalar(
         select(Asset).where(
-            Asset.project_id == folder.project_id,
+            Asset.project_id == project_id,
             Asset.content_hash == digest,
         )
     )
@@ -57,6 +60,10 @@ def upload_video_to_folder(
             digest,
         )
         return existing
+
+    # 归还请求会话连接后再 probe/ffmpeg；Depends(get_db) finally 对已 close 会话安全
+    db.commit()
+    db.close()
 
     tmp: Path | None = None
     poster_tmp: Path | None = None
@@ -86,50 +93,63 @@ def upload_video_to_folder(
                     logger.warning("temp_video_cleanup_failed path=%s", p)
 
     backend = get_default_write_backend()
-    key = _storage_key(folder.project_id, digest, ext or ".mp4")
+    key = _storage_key(project_id, digest, ext or ".mp4")
     store = get_blob_store(backend)
     store.put(key, data, content_type=mime)
     if poster_bytes:
         store.put(poster_key_for(key), poster_bytes, content_type="image/jpeg")
 
-    asset = Asset(
-        project_id=folder.project_id,
-        media_kind="video",
-        folder_id=folder.id,
-        library_visible=True,
-        origin="upload",
-        content_hash=digest,
-        storage_backend=backend,
-        storage_key=key,
-        filename=name,
-        mime=mime,
-        width=meta.width,
-        height=meta.height,
-        duration_ms=meta.duration_ms,
-        fps=meta.fps,
-    )
-    db.add(asset)
+    write_db = SessionLocal()
     try:
-        db.commit()
-    except Exception:
-        db.rollback()
-        logger.exception("video_create_failed content_hash=%s", digest)
-        existing = db.scalar(
+        existing = write_db.scalar(
             select(Asset).where(
-                Asset.project_id == folder.project_id,
+                Asset.project_id == project_id,
                 Asset.content_hash == digest,
             )
         )
         if existing is not None:
             return existing
-        raise
-    db.refresh(asset)
-    logger.info(
-        "video_uploaded asset_id=%s duration_ms=%s fps=%s %sx%s",
-        asset.id,
-        asset.duration_ms,
-        asset.fps,
-        asset.width,
-        asset.height,
-    )
-    return asset
+        asset = Asset(
+            project_id=project_id,
+            media_kind="video",
+            folder_id=folder_pk,
+            library_visible=True,
+            origin="upload",
+            content_hash=digest,
+            storage_backend=backend,
+            storage_key=key,
+            filename=name,
+            mime=mime,
+            width=meta.width,
+            height=meta.height,
+            duration_ms=meta.duration_ms,
+            fps=meta.fps,
+        )
+        write_db.add(asset)
+        try:
+            write_db.commit()
+        except Exception:
+            write_db.rollback()
+            logger.exception("video_create_failed content_hash=%s", digest)
+            existing = write_db.scalar(
+                select(Asset).where(
+                    Asset.project_id == project_id,
+                    Asset.content_hash == digest,
+                )
+            )
+            if existing is not None:
+                return existing
+            raise
+        write_db.refresh(asset)
+        write_db.expunge(asset)
+        logger.info(
+            "video_uploaded asset_id=%s duration_ms=%s fps=%s %sx%s",
+            asset.id,
+            asset.duration_ms,
+            asset.fps,
+            asset.width,
+            asset.height,
+        )
+        return asset
+    finally:
+        write_db.close()

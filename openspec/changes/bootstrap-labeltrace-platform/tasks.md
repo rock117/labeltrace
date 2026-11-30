@@ -15,6 +15,8 @@
 - [x] 1.7 定义 `JobBackend` + `PgJobBackend`（`jobs` 表队列 + SKIP LOCKED/租约）；抽帧/导出只经 `JobService`，并验证创建任务立即返回 job_id、可轮询状态
 - [x] 1.8 提供 `JOB_BACKEND` 配置扩展点（P0 仅 `pg`）；文档注明日后独立 worker / 可选 `redis` 的接入方式
 - [x] 1.9 落地错误处理与日志规范（D11）：统一异常映射、禁止静默吞错、结构化日志含 request_id/job_id
+- [x] 1.10 DB 会话生命周期（D11）：claim 后立刻还连接再跑 handler；封面等慢 IO 前 close Session；显式 pool_size/max_overflow；rule `db-session-no-long-io`
+- [x] 1.11 HTTP 慢路径不堵事件循环：上传改为同步 `def`；`GET …/poster` 用 `run_in_threadpool(fetch_poster_jpeg)`；上传/入库预写封面；视频上传 ffmpeg 前还连接
 
 ## 2. 项目与成员（project-workspace）
 

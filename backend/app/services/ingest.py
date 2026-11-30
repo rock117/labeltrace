@@ -330,6 +330,13 @@ def _hardlink_asset(
     )
     db.add(asset)
     db.flush()
+    # 视频入库即预写封面，避免列表冷启动 N 次 ffmpeg 打满 API 线程池
+    if media_kind == "video":
+        from app.services.poster import try_write_poster_from_path
+
+        try_write_poster_from_path(
+            path, storage_key=key, storage_backend=backend
+        )
     return asset, "linked"
 
 

@@ -608,7 +608,7 @@ services:
 - **[取舍] P0 api 与 worker 同容器、PG 队列消费** → 无 Redis；重负载时拆独立 worker 容器即可，抽象不变。  
 - **[风险] running 任务随进程崩溃卡住** → 靠 `lease_until` 回收 + 启动时扫描过期租约；失败写入 `error_message` 并打错误日志（见 D11）。  
 
-### D11. 错误处理与日志（实现硬规范）
+### D11. 错误处理、日志与 DB 会话生命周期（实现硬规范）
 
 **错误处理（禁止静默）：**
 
@@ -616,7 +616,7 @@ services:
 |------|------|
 | 禁止 | 空的 `except:` / `except Exception: pass`；吞掉后无日志、无状态变更 |
 | 边界 | HTTP 层统一异常映射（领域错误 → 4xx；未预期 → 500 + 日志）；任务 handler 失败 → `jobs.status=failed` + `error_message` |
-| 对外 | 客户端可见 `detail`/`code`；内部堆栈只进日志 |
+| 对外 | 客户端可见 `detail`/`code`；内部堆栈只进日志；内网可将异常类型/摘要放入 `details` 便于排障 |
 | 可恢复 | IO/外部依赖失败显式重试或失败终态，不假装成功 |
 
 **日志（须能快速排错）：**
@@ -628,7 +628,22 @@ services:
 | 任务 | enqueue / claim / succeed / fail 必须打日志；失败带 `exc_info` |
 | 级别 | 业务拒绝用 warning；系统故障用 error；禁止用 print 代替 logger |
 | 敏感 | 不记密码、完整对象存储密钥；文件路径可记 storage_key |
-- **[风险] 赶功能导致 UI 简陋** → P0 验收含 D10 质量标准；先 tokens/壳层再堆页；审查与标注台优先投入视觉。
+
+**DB 会话 / 连接池（禁止用连接陪跑长任务）：**
+
+| 规则 | 说明 |
+|------|------|
+| 原则 | SQLAlchemy 连接**只服务短查询/短事务**；禁止在持有 `Session`/连接期间做分钟级工作（ffmpeg、整目录硬链接、大文件读入内存、远程下载等） |
+| Job claim | `PgJobBackend` claim（`FOR UPDATE SKIP LOCKED`）**MUST** 在 `commit` 后立刻 `close` 会话，再调用 handler；禁止 claim 会话跨越整个 job 执行 |
+| HTTP 请求 | FastAPI `Depends(get_db)` 若随后有慢 IO/CPU：先读出所需字段、`expunge`/`commit`/`close`，再跑慢逻辑（如视频封面 ffmpeg）；或自管短会话（`fetch_poster_jpeg`） |
+| 事件循环 | **禁止**在 `async def` 路由里直接跑同步慢 IO（整文件读盘、ffmpeg、大块 `store.put`）。二选一：① 整段用同步 `def`（Starlette 丢线程池）；② `await run_in_threadpool(...)`，且**勿把 Session 跨线程传递** |
+| 封面 | 上传/入库路径应预写 `.poster.jpg`；`GET …/poster` 冷路径仅作兜底，并在线程池执行 |
+| Handler 内 | 长任务可使用**单独** `SessionLocal()` 做进度 `commit`，但仍应避免无必要的超长未提交事务；进度更新可阶段性 commit |
+| 池配置 | `create_engine` 使用显式 `pool_size` / `max_overflow`（P0 建议不少于 10+20）；`pool_pre_ping=True`；池耗尽表现为 `QueuePool ... connection timed out` → 其它接口（如 `/members`）500，须按泄漏排查而非只加大池 |
+| 自检 | 新增「打开 Session → 慢操作 → close」路径时，问：慢操作期间连接是否已归还？若否 = 未完成。`async def` 内是否仍有同步慢调用？有 = 未完成 |
+
+- **[风险] 赶功能导致 UI 简陋** → P0 验收含 D10 质量标准；先 tokens/壳层再堆页；审查与标注台优先投入视觉。  
+- **[风险] 连接池耗尽** → 列表封面并发 ffmpeg + job claim 握连接会导致全站 API 超时；靠上表生命周期规则 + 封面缓存；见 rule `db-session-no-long-io`。
 
 ### D12. 按归属嵌套（设计与实现默认原则）
 

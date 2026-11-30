@@ -1,0 +1,32 @@
+---
+description: DB Session 不得陪跑长 IO/CPU；避免 QueuePool 耗尽
+globs: backend/**/*.py
+alwaysApply: true
+---
+
+# DB 会话不绑长任务
+
+SQLAlchemy 连接**只做短查询/短事务**。禁止在持有 `Session`（或未归还的连接）期间跑分钟级工作：ffmpeg、整目录硬链接、大文件整包读入、远程下载等。
+
+池耗尽典型症状：`QueuePool limit ... connection timed out` → 无关接口（如 `/members`）也 500。加大 `pool_size` 只能缓冲，**不能**代替本规则。权威约定见 `design.md` D11「DB 会话 / 连接池」。
+
+## 必须
+
+- **Job claim**：`FOR UPDATE SKIP LOCKED` / claim 成功并 `commit` 后 **立刻 `db.close()`**，再执行 handler（`PgJobBackend._claim_and_run_one`）。
+- **HTTP + 慢活**：`Depends(get_db)` 读完元数据后，对实体 `expunge`（或拷贝纯数据），`commit` + `close`，再 ffmpeg / 读盘；见 `fetch_poster_jpeg` / `get_poster_bytes`。
+- **事件循环**：含同步慢 IO 的路由用同步 `def`，或 `await run_in_threadpool(...)`；**禁止** `async def` 里直接 `file.read` 同步写法 / ffmpeg / 大块写盘。线程池内自管 `SessionLocal()`，**勿把 Depends 的 Session 传入其它线程**。
+- **封面预生成**：视频上传与入库（ingest）写旁路 `.poster.jpg`；`GET …/poster` 仅兜底。
+- **Handler 内**：可用单独 `SessionLocal()` 做进度更新，阶段性 `commit`；不要叠多条「开着不用」的会话。
+- **引擎**：`pool_pre_ping=True`；显式 `pool_size` / `max_overflow`（P0 不少于约 10+20）。
+
+## 禁止
+
+- claim 会话跨越整个 `server_ingest` / 抽帧 / 导出执行。
+- 在 `with Session` / `get_db` 未结束时对每个列表项同步跑 ffmpeg。
+- `async def` 路由内嵌同步慢 IO（会堵整个事件循环）。
+- 空 `except` 吞掉池超时后假装成功。
+
+## 自检
+
+1. **慢操作进行期间，连接是否已归还到池？** 否 = 未完成。  
+2. **`async def` 里是否还有同步慢调用？** 有 = 未完成。

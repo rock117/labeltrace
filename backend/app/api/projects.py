@@ -172,17 +172,12 @@ def list_members(
             .order_by(Membership.user_id)
         ).all()
     )
-    out: list[MemberOut] = []
-    for m in members:
-        uname = m.user_id
-        try:
-            u = db.get(User, UUID(m.user_id))
-            if u is not None:
-                uname = u.username
-        except ValueError:
-            pass
-        out.append(_member_out(m, uname))
-    return out
+    from app.services.assignment import usernames_for_ids
+
+    name_map = usernames_for_ids(db, [m.user_id for m in members])
+    return [
+        _member_out(m, name_map.get(m.user_id) or m.user_id) for m in members
+    ]
 
 
 @router.post(

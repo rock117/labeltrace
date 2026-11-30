@@ -87,12 +87,14 @@ export class ApiError extends Error {
   status: number
   code?: string
   detail: unknown
+  details?: unknown
 
-  constructor(status: number, detail: unknown, code?: string) {
+  constructor(status: number, detail: unknown, code?: string, details?: unknown) {
     super(typeof detail === 'string' ? detail : JSON.stringify(detail))
     this.status = status
     this.detail = detail
     this.code = code
+    this.details = details
   }
 }
 
@@ -118,8 +120,12 @@ export async function api<T = unknown>(
     }
   }
   if (!res.ok) {
-    const obj = data as { detail?: unknown; code?: string } | null
-    throw new ApiError(res.status, obj?.detail ?? data, obj?.code)
+    const obj = data as {
+      detail?: unknown
+      code?: string
+      details?: unknown
+    } | null
+    throw new ApiError(res.status, obj?.detail ?? data, obj?.code, obj?.details)
   }
   return data as T
 }

@@ -59,7 +59,7 @@ def _out(row: DatasetImport) -> ImportOut:
     response_model=ImportOut,
     status_code=202,
 )
-async def start_dataset_import(
+def start_dataset_import(
     project_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
@@ -69,8 +69,11 @@ async def start_dataset_import(
     datasetId: UUID | None = Form(None),
     profile: str | None = Form(None),
 ) -> ImportOut:
-    """multipart：YOLO zip + datasetName（新建）或 datasetId（空集）+ 可选 profile。仅 owner。"""
-    raw = await file.read()
+    """multipart：YOLO zip + datasetName（新建）或 datasetId（空集）+ 可选 profile。仅 owner。
+
+    同步路由：整包读入 + 落盘勿放在 async def 内同步执行。
+    """
+    raw = file.file.read()
     name = file.filename or "package.zip"
     if not name.lower().endswith(".zip"):
         raise ValidationAppError("请上传 .zip 格式的 YOLO 数据包")

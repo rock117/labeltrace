@@ -7,6 +7,14 @@ export function formatError(err: unknown): string {
     if (err.status === 401) return '未登录或缺少用户标识'
     if (err.status === 404) return '资源不存在'
     if (err.status === 409) return typeof err.detail === 'string' ? err.detail : '资源冲突'
+    if (err.status >= 500) {
+      const d = err.details as { type?: string; message?: string } | null | undefined
+      if (d && (d.type || d.message)) {
+        return `服务器内部错误${d.type ? ` (${d.type})` : ''}${
+          d.message ? `: ${d.message}` : ''
+        }`
+      }
+    }
     if (typeof err.detail === 'string') return err.detail
     return err.message
   }

@@ -150,15 +150,20 @@ class PgJobBackend(JobBackend):
                 attempt,
                 self._worker_id,
             )
+            # 必须先归还 claim 连接，再跑长任务；否则入库/抽帧会占满 QueuePool
+            db.close()
+            db = None  # type: ignore[assignment]
             self._execute(job_id, job_type, payload)
             return True
         except Exception:
-            db.rollback()
+            if db is not None:
+                db.rollback()
             logger.exception("job_claim_failed worker_id=%s", self._worker_id)
             raise
         finally:
             reset_context(tokens)
-            db.close()
+            if db is not None:
+                db.close()
 
     def _execute(
         self, job_id: UUID, job_type: str, payload: dict[str, Any]

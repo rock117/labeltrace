@@ -131,9 +131,17 @@ async def unhandled_error_handler(
     _request: Request, exc: Exception
 ) -> JSONResponse:
     logger.exception("unhandled_exception type=%s", type(exc).__name__)
+    # 内网排障：把异常类型与摘要放进 details（detail 仍用固定文案）
     return JSONResponse(
         status_code=500,
-        content={"detail": "服务器内部错误", "code": "internal_error"},
+        content={
+            "detail": "服务器内部错误",
+            "code": "internal_error",
+            "details": {
+                "type": type(exc).__name__,
+                "message": str(exc)[:500],
+            },
+        },
     )
 
 

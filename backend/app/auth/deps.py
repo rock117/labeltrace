@@ -33,7 +33,12 @@ class CurrentUser:
 
 
 def membership_roles(m: Membership) -> frozenset[str]:
-    raw = m.roles if isinstance(m.roles, list) else []
+    raw = m.roles
+    if isinstance(raw, str):
+        # 容错：历史脏数据把单个角色存成 JSON 字符串
+        raw = [raw] if raw.strip() else []
+    elif not isinstance(raw, list):
+        raw = []
     return frozenset(str(r) for r in raw if r)
 
 

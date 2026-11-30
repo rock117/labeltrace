@@ -94,23 +94,23 @@ def _ensure_folder_write(
     response_model=AssetOut,
     status_code=201,
 )
-async def upload_folder_asset(
+def upload_folder_asset(
     folder_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     file: UploadFile = File(...),
 ) -> Asset:
+    """同步路由：整文件读盘 + 视频 probe/封面 ffmpeg 会占 worker 线程，勿改成 async def 内同步 IO。"""
     _ensure_folder_write(db, folder_id, user.id)
-    data = await file.read()
+    # UploadFile.read() 是 async；同步路由用底层 SpooledTemporaryFile
+    data = file.file.read()
     if not data:
-        from app.core.errors import ValidationAppError
-
         raise ValidationAppError("空文件")
     name = file.filename or "upload.bin"
     ext = PurePosixPath(name.replace("\\", "/")).suffix.lower()
     ctype = file.content_type or ""
     if ext in VIDEO_EXTS or ctype.startswith("video/"):
-        asset = upload_video_to_folder(
+        return upload_video_to_folder(
             db,
             folder_id=folder_id,
             filename=name,
@@ -118,16 +118,14 @@ async def upload_folder_asset(
             content_type=file.content_type,
             user_id=user.id,
         )
-    else:
-        asset = upload_image_to_folder(
-            db,
-            folder_id=folder_id,
-            filename=name,
-            data=data,
-            content_type=file.content_type,
-            user_id=user.id,
-        )
-    return asset
+    return upload_image_to_folder(
+        db,
+        folder_id=folder_id,
+        filename=name,
+        data=data,
+        content_type=file.content_type,
+        user_id=user.id,
+    )
 
 
 @router.get("/folders/{folder_id}/assets", response_model=FolderAssetsPage)
@@ -272,14 +270,16 @@ def get_asset_content(
 
 
 @router.get("/assets/{asset_id}/poster")
-def get_asset_poster(
-    asset_id: UUID,
-    db: Annotated[Session, Depends(get_db)],
-) -> Response:
-    """视频列表封面：小 JPEG；缺失时服务端用 ffmpeg 生成并缓存。内网免登录。"""
-    from app.services.poster import get_poster_bytes
+async def get_asset_poster(asset_id: UUID) -> Response:
+    """视频列表封面：小 JPEG；缺失时 ffmpeg 生成并缓存。内网免登录。
 
-    body = get_poster_bytes(db, asset_id)
+    整段（短 DB + 可能的 ffmpeg）进线程池；不在此 Depends(get_db)，避免 Session 跨线程。
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.poster import fetch_poster_jpeg
+
+    body = await run_in_threadpool(fetch_poster_jpeg, asset_id)
     return Response(
         content=body,
         media_type="image/jpeg",
