@@ -12,6 +12,7 @@
 - [x] 1.4 实现 `local` 后端（根目录 + 逻辑 key），并用集成测试验证上传后可按 key 读回
 - [x] 1.5 实现 `s3` 兼容后端（可对接 MinIO），并用集成测试（或 testcontainers/本地 MinIO）验证读写与 `local` 行为一致
 - [x] 1.6 实现按配置选择默认写入后端，读时按 Asset 的 `storage_backend` 路由，并验证切换默认写入后端后旧文件仍可读
+- [x] 1.6b BlobStore 能力探测：`supports_hardlink` / `same_filesystem` / `try_local_path` / `local_file`；领域去掉 `isinstance(LocalFs…)`；rule `blobstore-abstraction`
 - [x] 1.7 定义 `JobBackend` + `PgJobBackend`（`jobs` 表队列 + SKIP LOCKED/租约）；抽帧/导出只经 `JobService`，并验证创建任务立即返回 job_id、可轮询状态
 - [x] 1.8 提供 `JOB_BACKEND` 配置扩展点（P0 仅 `pg`）；文档注明日后独立 worker / 可选 `redis` 的接入方式
 - [x] 1.9 落地错误处理与日志规范（D11）：统一异常映射、禁止静默吞错、结构化日志含 request_id/job_id

@@ -13,7 +13,7 @@ alwaysApply: true
 4. **禁止静默创建用户域对象**：不得为凑外键/必填字段在前后端偷偷创建 Folder、Dataset、Tag、Project 等。缺则空态 + 显式创建/选择入口；用户须能完成 spec 里的 WHEN。自检：「用户能否在 UI 上完成该 Scenario？」不能则功能未完成，禁止用后台魔法顶上。
 5. **范围**：只做 tasks/P0；不做未启用的标注类型、视频时间轴 track、独立 Redis worker。`JOB_BACKEND=pg`。
 6. **优先级**：主体路径（标注/发版/血缘/UI）优先；**YOLO 导入与 zip 导出延后**，不阻塞主体验收。
-7. **硬约束摘要**：frame/image 可标、video 不可直接标框；抽帧落盘→时间序审查→入集；版本不可变；JobBackend/BlobStore 抽象；UI 产品级、默认 light 可切 dark。
+7. **硬约束摘要**：frame/image 可标、video 不可直接标框；抽帧落盘→时间序审查→入集；版本不可变；JobBackend/BlobStore 抽象（禁止领域 `isinstance` 具体存储，见 rule `blobstore-abstraction`）；UI 产品级、默认 light 可切 dark。
 8. **工程规范**：禁止静默吞错；结构化日志（request_id/job_id）须能快速排错（design D11）。**DB 会话不绑长 IO/CPU**（job claim 后立刻还连接；HTTP 慢活前 close Session），见 rule `db-session-no-long-io`，避免 QueuePool 耗尽拖垮全站 API。
 9. **按归属嵌套（D12）**：配置 / 客户端持久化 / 域表达默认按父子归属嵌套（见 rule `ownership-nested-structure`）；禁止无必要扁平并列；换父级清空子树；localStorage 仅提示，须 API 校验。
 10. **文档**：用户可见流程见 `docs/guides/`；勿把操作手册写进 spec。

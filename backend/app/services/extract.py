@@ -14,15 +14,11 @@ from sqlalchemy.orm import Session
 from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import bind_context, get_logger, reset_context
 from app.db.session import SessionLocal
-from app.media.ffmpeg import (
-    extract_frames_interval_ms,
-    extract_frames_stride,
-    write_bytes_to_temp,
-)
+from app.media.ffmpeg import extract_frames_interval_ms, extract_frames_stride
 from app.models.asset import Asset
 from app.models.frame_extract_job import FrameExtractJob
 from app.services.asset_refs import asset_has_references
-from app.services.assets import _sha256, _storage_key, read_asset_bytes
+from app.services.assets import _sha256, _storage_key
 from app.storage.factory import get_blob_store, get_default_write_backend
 
 logger = get_logger("labeltrace.extract")
@@ -86,7 +82,6 @@ def run_frame_extract(extract_job_id: UUID) -> dict[str, Any]:
     """Job handler：物化帧并写入 Asset(frame)。"""
     tokens = bind_context(job_id=str(extract_job_id))
     db = SessionLocal()
-    tmp_video: Path | None = None
     work_dir: Path | None = None
     try:
         extract = db.get(FrameExtractJob, extract_job_id)
@@ -99,26 +94,26 @@ def run_frame_extract(extract_job_id: UUID) -> dict[str, Any]:
         if video is None:
             raise RuntimeError("源视频已删除")
 
-        data = read_asset_bytes(video)
+        video_store = get_blob_store(video.storage_backend)
         ext = Path(video.filename).suffix or ".mp4"
-        tmp_video = write_bytes_to_temp(data, ext)
         work_dir = Path(tempfile.mkdtemp(prefix="lt-frames-"))
 
         max_frames = (extract.options or {}).get("max_frames")
-        if extract.mode == "stride_frames":
-            frames = extract_frames_stride(
-                tmp_video,
-                stride=int(extract.stride or 1),
-                out_dir=work_dir,
-                max_frames=max_frames,
-            )
-        else:
-            frames = extract_frames_interval_ms(
-                tmp_video,
-                interval_ms=int(extract.interval_ms or 1000),
-                out_dir=work_dir,
-                max_frames=max_frames,
-            )
+        with video_store.local_file(video.storage_key, suffix=ext) as video_path:
+            if extract.mode == "stride_frames":
+                frames = extract_frames_stride(
+                    video_path,
+                    stride=int(extract.stride or 1),
+                    out_dir=work_dir,
+                    max_frames=max_frames,
+                )
+            else:
+                frames = extract_frames_interval_ms(
+                    video_path,
+                    interval_ms=int(extract.interval_ms or 1000),
+                    out_dir=work_dir,
+                    max_frames=max_frames,
+                )
 
         backend = get_default_write_backend()
         store = get_blob_store(backend)
@@ -177,11 +172,6 @@ def run_frame_extract(extract_job_id: UUID) -> dict[str, Any]:
         raise
     finally:
         reset_context(tokens)
-        if tmp_video is not None:
-            try:
-                tmp_video.unlink(missing_ok=True)
-            except OSError:
-                logger.warning("temp_cleanup_failed path=%s", tmp_video)
         if work_dir is not None and work_dir.exists():
             shutil.rmtree(work_dir, ignore_errors=True)
         db.close()

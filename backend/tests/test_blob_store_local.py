@@ -53,3 +53,49 @@ def test_local_rejects_path_traversal(tmp_path: Path) -> None:
     except ValueError:
         raised = True
     assert raised
+
+
+def test_local_capability_surface(tmp_path: Path) -> None:
+    store = LocalFsBlobStore(tmp_path / "blobs")
+    assert store.supports_hardlink() is True
+    assert store.same_filesystem(tmp_path / "blobs") is True
+    key = "proj/x/assets/cap.bin"
+    assert store.try_local_path(key) is None
+    store.put(key, b"data")
+    path = store.try_local_path(key)
+    assert path is not None and path.is_file()
+    with store.local_file(key, suffix=".bin") as opened:
+        assert opened == path
+        assert opened.read_bytes() == b"data"
+
+
+def test_base_local_file_downloads_when_no_native_path(tmp_path: Path) -> None:
+    """无 try_local_path 的后端走默认 local_file 下载。"""
+    from app.storage.base import BlobStore
+
+    class MemStore(BlobStore):
+        backend_id = "mem"
+
+        def __init__(self) -> None:
+            self._data: dict[str, bytes] = {}
+
+        def put(self, key, body, content_type=None) -> None:
+            self._data[key] = bytes(body)
+
+        def get(self, key):
+            yield self._data[key]
+
+        def delete(self, key) -> None:
+            self._data.pop(key, None)
+
+        def exists(self, key) -> bool:
+            return key in self._data
+
+    store = MemStore()
+    store.put("a.bin", b"remote-bytes")
+    assert store.supports_hardlink() is False
+    assert store.try_local_path("a.bin") is None
+    with store.local_file("a.bin", suffix=".bin") as path:
+        assert path.is_file()
+        assert path.read_bytes() == b"remote-bytes"
+    assert not path.exists()

@@ -34,7 +34,6 @@ from app.services.assets import (
 )
 from app.services.video import VIDEO_EXTS, upload_video_to_folder
 from app.storage.factory import get_blob_store
-from app.storage.local import LocalFsBlobStore
 from pathlib import PurePosixPath
 
 router = APIRouter(tags=["assets"])
@@ -243,21 +242,22 @@ def get_asset_content(
         "X-Storage-Key": asset.storage_key,
         "Cache-Control": "private, max-age=3600",
     }
-    if isinstance(store, LocalFsBlobStore):
-        path = store.local_path(asset.storage_key)
-        if not path.is_file():
-            logger.error(
-                "blob_missing asset_id=%s key=%s", asset_id, asset.storage_key
-            )
-            raise NotFoundError("素材文件缺失")
-        # FileResponse 支持 Range → 206，浏览器可边下边播/拖进度
+    # 能力探测，勿 isinstance 具体后端；本地路径可走 Range / FileResponse
+    local = store.try_local_path(asset.storage_key)
+    if local is not None:
         return FileResponse(
-            path,
+            local,
             media_type=media,
             filename=asset.filename,
             content_disposition_type="inline",
             headers=extra,
         )
+    if not store.exists(asset.storage_key):
+        logger.error(
+            "blob_missing asset_id=%s key=%s", asset_id, asset.storage_key
+        )
+        raise NotFoundError("素材文件缺失")
+    # 远程对象：整包读回（日后可改为预签名 / 流式 Range）
     body = read_asset_bytes(asset)
     return Response(
         content=body,

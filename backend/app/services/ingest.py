@@ -41,8 +41,8 @@ from app.services.import_yolo import (
     resolve_import_profile,
 )
 from app.services.video import VIDEO_EXTS
+from app.storage.base import BlobStore
 from app.storage.factory import get_blob_store, get_default_write_backend
-from app.storage.local import LocalFsBlobStore
 
 logger = get_logger("labeltrace.ingest")
 
@@ -96,13 +96,6 @@ def resolve_allowed_dir(raw: str, *, allow_roots: list[Path] | None = None) -> P
         except ValueError:
             continue
     raise ValidationAppError("路径不在允许的根目录内")
-
-
-def _same_filesystem(a: Path, b: Path) -> bool:
-    try:
-        return os.stat(a).st_dev == os.stat(b).st_dev
-    except OSError:
-        return False
 
 
 def _rel_posix(root: Path, file: Path) -> str:
@@ -270,7 +263,7 @@ def _hardlink_asset(
     folder: Folder | None,
     library_visible: bool,
     media_kind: str,
-    store: LocalFsBlobStore,
+    store: BlobStore,
     backend: str,
 ) -> tuple[Asset, str]:
     """返回 (asset, 'created'|'linked'|'reused')。"""
@@ -394,8 +387,11 @@ def create_ingest_run(
     if m is None or not has_any_role(m, OWNER_ROLES):
         raise ForbiddenError("仅负责人可从服务器目录加载")
 
-    if get_default_write_backend() != "local":
-        raise ValidationAppError("硬链接入库仅支持本地文件存储（BLOB_BACKEND=local）")
+    store = get_blob_store()
+    if not store.supports_hardlink():
+        raise ValidationAppError(
+            f"当前存储后端（{store.backend_id}）不支持硬链接入库；请使用 BLOB_BACKEND=local"
+        )
 
     media = (media_root or "").strip() or None
     yolo = (yolo_root or "").strip() or None
@@ -415,14 +411,11 @@ def create_ingest_run(
     media_resolved = resolve_allowed_dir(media, allow_roots=allow) if media else None
     yolo_resolved = resolve_allowed_dir(yolo, allow_roots=allow) if yolo else None
 
-    store = get_blob_store("local")
-    if not isinstance(store, LocalFsBlobStore):
-        raise ValidationAppError("硬链接入库仅支持本地文件存储")
     check_src = media_resolved or yolo_resolved
     assert check_src is not None
-    if not _same_filesystem(check_src, store.root()):
+    if not store.same_filesystem(check_src):
         raise ValidationAppError(
-            "源目录与 BLOB_LOCAL_ROOT 不在同一文件系统，无法硬链接"
+            "源目录与对象存储根不在同一文件系统，无法硬链接"
         )
 
     ds: Dataset | None = None
@@ -502,10 +495,12 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
         db.commit()
         job = db.get(Job, run.job_id) if run.job_id else None
 
-        store = get_blob_store("local")
-        if not isinstance(store, LocalFsBlobStore):
-            raise ValidationAppError("硬链接入库仅支持本地文件存储")
-        backend = get_default_write_backend()
+        store = get_blob_store()
+        if not store.supports_hardlink():
+            raise ValidationAppError(
+                f"当前存储后端（{store.backend_id}）不支持硬链接入库"
+            )
+        backend = store.backend_id
 
         stats: dict[str, Any] = {
             "created": 0,

@@ -24,9 +24,19 @@ class LocalFsBlobStore(BlobStore):
             raise ValueError(f"非法 storage key: {key}")
         return path
 
-    def local_path(self, key: str) -> Path:
-        """供 FileResponse / ffmpeg 直接打开本地文件（含硬链接）。"""
-        return self._path_for(key)
+    def supports_hardlink(self) -> bool:
+        return True
+
+    def same_filesystem(self, path: str | Path) -> bool:
+        other = Path(path).resolve()
+        try:
+            return other.stat().st_dev == self._root.stat().st_dev
+        except OSError:
+            return False
+
+    def try_local_path(self, key: str) -> Path | None:
+        path = self._path_for(key)
+        return path if path.is_file() else None
 
     def _unlink_blob_only(self, path: Path) -> None:
         """只摘掉 Blob 根下的目录项。硬链接时不得改写/删除源文件 inode。"""
@@ -70,9 +80,6 @@ class LocalFsBlobStore(BlobStore):
 
     def exists(self, key: str) -> bool:
         return self._path_for(key).is_file()
-
-    def root(self) -> Path:
-        return self._root
 
     def hardlink_from(self, key: str, source_path: str) -> None:
         src = Path(source_path).resolve()

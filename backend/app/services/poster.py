@@ -11,11 +11,10 @@ from sqlalchemy.orm import Session
 from app.core.errors import NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import SessionLocal
-from app.media.ffmpeg import extract_poster_frame, write_bytes_to_temp
+from app.media.ffmpeg import extract_poster_frame
 from app.models.asset import Asset
-from app.services.assets import get_asset_for_member, read_asset_bytes
+from app.services.assets import get_asset_for_member
 from app.storage.factory import get_blob_store
-from app.storage.local import LocalFsBlobStore
 
 logger = get_logger("labeltrace.poster")
 
@@ -43,29 +42,20 @@ def ensure_video_poster(asset: Asset, *, at_sec: float | None = None) -> bytes:
         else:
             seek = 0.1
 
-    tmp_v: Path | None = None
     tmp_p: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as f:
             tmp_p = Path(f.name)
-
-        if isinstance(store, LocalFsBlobStore):
-            video_path = store.local_path(asset.storage_key)
+        ext = Path(asset.filename or "video.mp4").suffix or ".mp4"
+        with store.local_file(asset.storage_key, suffix=ext) as video_path:
             extract_poster_frame(video_path, tmp_p, at_sec=seek)
-        else:
-            video_bytes = read_asset_bytes(asset)
-            ext = Path(asset.filename or "video.mp4").suffix or ".mp4"
-            tmp_v = write_bytes_to_temp(video_bytes, ext)
-            extract_poster_frame(tmp_v, tmp_p, at_sec=seek)
-
         data = tmp_p.read_bytes()
     finally:
-        for p in (tmp_v, tmp_p):
-            if p is not None:
-                try:
-                    p.unlink(missing_ok=True)
-                except OSError:
-                    pass
+        if tmp_p is not None:
+            try:
+                tmp_p.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     store.put(key, data, content_type="image/jpeg")
     logger.info(

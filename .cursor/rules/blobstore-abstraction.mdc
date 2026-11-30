@@ -1,0 +1,28 @@
+---
+description: 领域层只依赖 BlobStore 抽象，禁止绑死 local/MinIO
+globs: backend/**/*.py
+alwaysApply: true
+---
+
+# BlobStore 抽象
+
+二进制只经 `app.storage.base.BlobStore` + `get_blob_store(storage_backend)`。权威约定见 design **D3**。
+
+## 必须
+
+- 读写删：`put` / `get` / `delete` / `exists`
+- 能力探测用接口方法，**禁止** `isinstance(store, LocalFsBlobStore)` / 直接 import 云 SDK 进领域层
+  - 硬链：`supports_hardlink()`、`hardlink_from`、`same_filesystem(path)`
+  - 本地打开：`try_local_path(key)`（FileResponse / Range）
+  - ffmpeg 等：`with store.local_file(key, suffix=…) as path`
+- Asset 记下 `storage_backend` + `storage_key`；读时按记录选后端，写时用默认写入后端
+
+## 禁止
+
+- 领域服务 / API 写死 `BLOB_LOCAL_ROOT` 路径拼接或 boto3 调用
+- 把用户中文目录路径当作 storage_key
+- 新增后端时改表结构（除非新增 backend id 校验）
+
+## 自检
+
+换 `BLOB_BACKEND=s3`（MinIO）后，除「硬链接入库」等明确声明依赖 `supports_hardlink` 的功能外，上传/读内容/封面/导出是否仍只走抽象？否 = 未完成。

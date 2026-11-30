@@ -242,22 +242,30 @@ proj/{project_id}/exports/{version_id}.zip
 
 ```text
 BlobStore
+  # 必选
   put(key, bytes|stream, content_type) -> void
   get(key) -> stream
   delete(key) -> void
   exists(key) -> bool
-  # 可选：presign_get / presign_put（对象存储直传）
+  # 能力探测（禁止领域层 isinstance 具体后端）
+  supports_hardlink() -> bool
+  hardlink_from(key, source_path) -> void      # 默认 NotImplemented
+  same_filesystem(path) -> bool                # 硬链前置
+  try_local_path(key) -> Path | None           # 可 FileResponse/Range 则返回路径
+  local_file(key) -> context[Path]             # ffmpeg 等；远程则下载临时文件
+  # 可选演进：presign_get / presign_put / ranged_get
 ```
 
 | 后端 ID | 说明 | 典型配置 |
 |---------|------|----------|
-| `local` | 根目录下按 key 落文件 | `BLOB_BACKEND=local`, `BLOB_LOCAL_ROOT=./data` |
-| `s3` | S3 API（AWS S3、MinIO、OSS 兼容模式等） | `BLOB_BACKEND=s3`, endpoint/bucket/ak/sk/region |
+| `local` | 根目录下按 key 落文件；支持硬链与 `try_local_path` | `BLOB_BACKEND=local`, `BLOB_LOCAL_ROOT=./data` |
+| `s3` | S3 API（AWS S3、MinIO、OSS 兼容模式等）；硬链 false，`local_file` 落临时文件 | `BLOB_BACKEND=s3`, endpoint/bucket/ak/sk/region |
 
-- 领域层只依赖 `BlobStore` + DB 中的 `storage_backend` + `storage_key`。  
+- 领域层只依赖 `BlobStore` + DB 中的 `storage_backend` + `storage_key`；见 rule `blobstore-abstraction`。  
 - **P0**：进程级默认一个「写入后端」；读时按 Asset 上记录的 `storage_backend` 选择实现（便于日后换后端而不丢旧文件）。  
 - 缩略图、导出包与原图走同一套抽象。  
-- 版本快照仍**不复制**原图，靠 hash + BlobStore 取文件；引用禁止硬删仍成立。
+- 版本快照仍**不复制**原图，靠 hash + BlobStore 取文件；引用禁止硬删仍成立。  
+- 切 MinIO：改配置即可写新对象；硬链接入库仍要求 `supports_hardlink()`；大视频 Range 可后续用预签名补齐。
 
 ### D3.1 展示路径 vs 存储定位（中文 / 空格 / 多层）
 
@@ -302,8 +310,8 @@ storage_key:      proj/3f2c…/assets/a1b2c3d4e5….jpg
 |----|------|
 | 触发 | 产品 UI（仅 owner）`POST /projects/{id}/ingests`；无 CLI |
 | 执行 | Job `server_ingest`；记录表 `ingest_runs`（关页后再开仍可查） |
-| 二进制 | `LocalFsBlobStore.hardlink_from`；`storage_key` 仍为 hash |
-| 前置 | `BLOB_BACKEND=local`；源路径 ∈ `INGEST_ALLOW_ROOTS`；与 `BLOB_LOCAL_ROOT` 同 `st_dev` |
+| 二进制 | `BlobStore.hardlink_from`（仅 `supports_hardlink()` 的后端，P0=`local`）；`storage_key` 仍为 hash |
+| 前置 | 写入后端 `supports_hardlink()`；源路径 ∈ `INGEST_ALLOW_ROOTS`；`same_filesystem(源)` |
 | 删除 | `BlobStore.delete` 只去掉 Blob 硬链，源文件不动 |
 | 增量 | 同一路径可重跑：hash 命中复用；新文件链接；YOLO 标签覆盖工作区；不改已发版本；不因源文件消失而自动摘除 |
 
