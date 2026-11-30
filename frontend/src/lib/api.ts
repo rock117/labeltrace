@@ -127,3 +127,7 @@ export async function api<T = unknown>(
 export function assetContentUrl(assetId: string): string {
   return `/api/v1/assets/${assetId}/content`
 }
+
+export function assetPosterUrl(assetId: string): string {
+  return `/api/v1/assets/${assetId}/poster`
+}

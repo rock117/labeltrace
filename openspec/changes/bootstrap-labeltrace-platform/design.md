@@ -381,7 +381,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | POST | `/folders/{folderId}/assets` | 上传；新 asset：`origin=upload`, `library_visible=true` |
 | DELETE | `/assets/{assetId}` | 硬删；若被数据集或版本引用 → **409** |
 | GET | `/assets/{assetId}` | 含 `libraryVisible`, `origin`, `folderId` |
-| GET | `/assets/{assetId}/content` | 按 assetId 读字节（含非库可见）；下载时用 `Content-Disposition` + RFC 5987 带上 `filename` |
+| GET | `/assets/{assetId}/content` | 按 assetId 读字节（含非库可见）；**P0 内网免登录**；本地存储支持 `Range`/`206`；`Content-Disposition: inline` + filename |
 
 #### 数据集 / 标注 / 版本（增量要点）
 

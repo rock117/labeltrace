@@ -914,6 +914,19 @@
   border-radius: var(--lt-radius);
 }
 
+.lt-lightbox-video-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--lt-fg-muted);
+  font-size: 13px;
+  background: #0a0a0a;
+  border-radius: var(--lt-radius);
+  pointer-events: none;
+  z-index: 1;
+}
+
 .lt-lightbox-play {
   position: absolute;
   left: 50%;

@@ -1,4 +1,5 @@
-import { useAuthBlobUrl } from '../hooks/useAuthBlobUrl'
+import { useState } from 'react'
+import { assetContentUrl } from '../lib/api'
 
 type Props = {
   assetId: string
@@ -6,10 +7,9 @@ type Props = {
   className?: string
 }
 
-/** 带鉴权拉取素材内容，供 <img> 使用。 */
+/** 内网免 Token：<img> 直链 content（支持浏览器缓存）。 */
 export function AuthImage({ assetId, alt = '', className }: Props) {
-  const { url, error } = useAuthBlobUrl(assetId)
-
+  const [error, setError] = useState(false)
   if (error) {
     return (
       <div
@@ -23,18 +23,12 @@ export function AuthImage({ assetId, alt = '', className }: Props) {
       />
     )
   }
-  if (!url) {
-    return (
-      <div
-        className={className}
-        style={{
-          width: '100%',
-          height: '100%',
-          minHeight: 120,
-          background: 'var(--lt-bg-canvas)',
-        }}
-      />
-    )
-  }
-  return <img src={url} alt={alt} className={className} />
+  return (
+    <img
+      src={assetContentUrl(assetId)}
+      alt={alt}
+      className={className}
+      onError={() => setError(true)}
+    />
+  )
 }

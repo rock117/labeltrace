@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useAuthBlobUrl } from '../hooks/useAuthBlobUrl'
+import { assetContentUrl } from '../lib/api'
 
 type Props = {
   assetId: string
@@ -16,23 +16,27 @@ function formatTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-/** 带鉴权拉取视频并本地播放；可看进度条上某一时刻的画面。 */
+/** 内网免 Token：<video src> 直链，后端 Range 支持边下边播/拖进度。 */
 export function AuthVideo({
   assetId,
   className,
   maxHeight = 360,
   playerOnly = false,
 }: Props) {
-  const { url, error, loading } = useAuthBlobUrl(assetId)
+  const url = assetContentUrl(assetId)
   const videoRef = useRef<HTMLVideoElement>(null)
   const [frameUrl, setFrameUrl] = useState<string | null>(null)
   const [t, setT] = useState(0)
   const [paused, setPaused] = useState(true)
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState(false)
 
   useEffect(() => {
     setFrameUrl(null)
     setT(0)
     setPaused(true)
+    setReady(false)
+    setError(false)
   }, [url])
 
   const grabFrame = () => {
@@ -72,26 +76,6 @@ export function AuthVideo({
       </div>
     )
   }
-  if (loading || !url) {
-    return (
-      <div
-        className={className}
-        style={{
-          background: '#0a0a0a',
-          width: playerOnly ? '100%' : undefined,
-          height: playerOnly ? '100%' : undefined,
-          minHeight: 160,
-          display: 'grid',
-          placeItems: 'center',
-          color: 'var(--lt-fg-muted)',
-          fontSize: 13,
-          borderRadius: 'var(--lt-radius)',
-        }}
-      >
-        加载视频中…
-      </div>
-    )
-  }
 
   const togglePlay = () => {
     const video = videoRef.current
@@ -100,23 +84,52 @@ export function AuthVideo({
     else video.pause()
   }
 
+  const videoEl = (
+    <video
+      ref={videoRef}
+      key={assetId}
+      src={url}
+      controls
+      playsInline
+      preload="metadata"
+      onLoadedData={() => setReady(true)}
+      onError={() => setError(true)}
+      onPlay={() => setPaused(false)}
+      onPause={() => setPaused(true)}
+      onSeeked={playerOnly ? undefined : grabFrame}
+      onClick={
+        playerOnly
+          ? (e) => {
+              if (e.target === videoRef.current) togglePlay()
+            }
+          : undefined
+      }
+      style={
+        playerOnly
+          ? undefined
+          : {
+              display: 'block',
+              width: '100%',
+              maxWidth: '100%',
+              height: 'auto',
+              maxHeight,
+              objectFit: 'contain',
+              background: '#000',
+              borderRadius: 'var(--lt-radius)',
+            }
+      }
+    />
+  )
+
   if (playerOnly) {
     return (
       <div className={className}>
         <div className="lt-lightbox-video-inner">
-          <video
-            ref={videoRef}
-            src={url}
-            controls
-            playsInline
-            preload="auto"
-            onPlay={() => setPaused(false)}
-            onPause={() => setPaused(true)}
-            onClick={(e) => {
-              if (e.target === videoRef.current) togglePlay()
-            }}
-          />
-          {paused ? (
+          {videoEl}
+          {!ready ? (
+            <div className="lt-lightbox-video-loading">加载视频中…</div>
+          ) : null}
+          {ready && paused ? (
             <button
               type="button"
               className="lt-lightbox-play"
@@ -142,29 +155,7 @@ export function AuthVideo({
         overflow: 'hidden',
       }}
     >
-      <video
-        ref={videoRef}
-        src={url}
-        controls
-        playsInline
-        preload="metadata"
-        onSeeked={grabFrame}
-        onPlay={() => setPaused(false)}
-        onPause={() => {
-          setPaused(true)
-          grabFrame()
-        }}
-        style={{
-          display: 'block',
-          width: '100%',
-          maxWidth: '100%',
-          height: 'auto',
-          maxHeight,
-          objectFit: 'contain',
-          background: '#000',
-          borderRadius: 'var(--lt-radius)',
-        }}
-      />
+      {videoEl}
       <div
         style={{
           display: 'flex',

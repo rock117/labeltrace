@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, getToken } from '../lib/api'
+import { api, assetContentUrl, getToken } from '../lib/api'
 import type {
   Annotation,
   Asset,
@@ -303,16 +303,8 @@ function AnnotateInner() {
   }, [tools, activeTool])
 
   const loadContent = useCallback(async (assetId: string) => {
-    const token = getToken()
-    const headers: HeadersInit = {}
-    if (token) headers.Authorization = `Bearer ${token}`
-    const res = await fetch(`/api/v1/assets/${assetId}/content`, { headers })
-    if (!res.ok) throw new Error('无法加载图片')
-    const blob = await res.blob()
-    setImageUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev)
-      return URL.createObjectURL(blob)
-    })
+    // 内网 content 免 Token，直链即可（勿再整包 blob）
+    setImageUrl(assetContentUrl(assetId))
   }, [])
 
   const showMember = useCallback(
@@ -527,12 +519,6 @@ function AnnotateInner() {
     isOwner,
     rolesLoading,
   ])
-
-  useEffect(() => {
-    return () => {
-      if (imageUrl) URL.revokeObjectURL(imageUrl)
-    }
-  }, [imageUrl])
 
   const save = async (
     status: 'draft' | 'submitted' = 'draft',

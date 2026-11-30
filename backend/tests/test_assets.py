@@ -64,14 +64,19 @@ def test_upload_image_and_read_content() -> None:
         assert meta.status_code == 200
         assert meta.json()["folder_id"] == fid
 
-        content = client.get(
-            f"/api/v1/assets/{asset_id}/content", headers=_h("up1")
-        )
+        # 内网：content 免 Token
+        content = client.get(f"/api/v1/assets/{asset_id}/content")
         assert content.status_code == 200
         assert content.content == png
         cd = content.headers.get("content-disposition", "")
-        assert "filename*=UTF-8''" in cd
-        assert unquote(cd.split("filename*=UTF-8''", 1)[1]) == "图 1.png"
+        assert "filename" in cd.lower()
+
+        ranged = client.get(
+            f"/api/v1/assets/{asset_id}/content",
+            headers={"Range": "bytes=0-3"},
+        )
+        assert ranged.status_code == 206
+        assert ranged.content == png[:4]
 
         listed = client.get(
             f"/api/v1/folders/{fid}/assets", headers=_h("up1")

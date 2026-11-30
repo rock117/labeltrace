@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -33,6 +33,8 @@ from app.services.assets import (
     upload_image_to_folder,
 )
 from app.services.video import VIDEO_EXTS, upload_video_to_folder
+from app.storage.factory import get_blob_store
+from app.storage.local import LocalFsBlobStore
 from pathlib import PurePosixPath
 
 router = APIRouter(tags=["assets"])
@@ -227,33 +229,57 @@ def rename_asset(
 @router.get("/assets/{asset_id}/content")
 def get_asset_content(
     asset_id: UUID,
-    user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
-    asset = get_asset_for_member(db, asset_id, user.id)
-    body = read_asset_bytes(asset)
-    headers = {
-        "Content-Disposition": content_disposition_attachment(asset.filename),
+    """素材二进制（内网 P0：免登录，便于 <video>/<img> 原生 Range 播放）。
+
+    列表与写操作仍须鉴权；知道 assetId 即可读内容。
+    """
+    asset = db.get(Asset, asset_id)
+    if asset is None:
+        raise NotFoundError("素材不存在")
+    store = get_blob_store(asset.storage_backend)
+    media = asset.mime or "application/octet-stream"
+    extra = {
         "X-Content-Hash": asset.content_hash,
         "X-Storage-Key": asset.storage_key,
+        "Cache-Control": "private, max-age=3600",
     }
+    if isinstance(store, LocalFsBlobStore):
+        path = store.local_path(asset.storage_key)
+        if not path.is_file():
+            logger.error(
+                "blob_missing asset_id=%s key=%s", asset_id, asset.storage_key
+            )
+            raise NotFoundError("素材文件缺失")
+        # FileResponse 支持 Range → 206，浏览器可边下边播/拖进度
+        return FileResponse(
+            path,
+            media_type=media,
+            filename=asset.filename,
+            content_disposition_type="inline",
+            headers=extra,
+        )
+    body = read_asset_bytes(asset)
     return Response(
         content=body,
-        media_type=asset.mime or "application/octet-stream",
-        headers=headers,
+        media_type=media,
+        headers={
+            **extra,
+            "Content-Disposition": content_disposition_attachment(asset.filename),
+        },
     )
 
 
 @router.get("/assets/{asset_id}/poster")
 def get_asset_poster(
     asset_id: UUID,
-    user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
-    """视频列表封面：小 JPEG；缺失时服务端用 ffmpeg 生成并缓存。"""
-    from app.services.poster import get_poster_for_member
+    """视频列表封面：小 JPEG；缺失时服务端用 ffmpeg 生成并缓存。内网免登录。"""
+    from app.services.poster import get_poster_bytes
 
-    _, body = get_poster_for_member(db, asset_id, user.id)
+    body = get_poster_bytes(db, asset_id)
     return Response(
         content=body,
         media_type="image/jpeg",

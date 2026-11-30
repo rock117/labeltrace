@@ -14,6 +14,7 @@ from app.media.ffmpeg import extract_poster_frame, write_bytes_to_temp
 from app.models.asset import Asset
 from app.services.assets import get_asset_for_member, read_asset_bytes
 from app.storage.factory import get_blob_store
+from app.storage.local import LocalFsBlobStore
 
 logger = get_logger("labeltrace.poster")
 
@@ -34,21 +35,28 @@ def ensure_video_poster(asset: Asset, *, at_sec: float | None = None) -> bytes:
     if not store.exists(asset.storage_key):
         raise NotFoundError("素材文件缺失")
 
-    video_bytes = read_asset_bytes(asset)
-    ext = Path(asset.filename or "video.mp4").suffix or ".mp4"
+    seek = at_sec
+    if seek is None:
+        if asset.duration_ms and asset.duration_ms > 2000:
+            seek = min(1.0, asset.duration_ms / 1000.0 * 0.05)
+        else:
+            seek = 0.1
+
     tmp_v: Path | None = None
     tmp_p: Path | None = None
     try:
-        tmp_v = write_bytes_to_temp(video_bytes, ext)
         with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as f:
             tmp_p = Path(f.name)
-        seek = at_sec
-        if seek is None:
-            if asset.duration_ms and asset.duration_ms > 2000:
-                seek = min(1.0, asset.duration_ms / 1000.0 * 0.05)
-            else:
-                seek = 0.1
-        extract_poster_frame(tmp_v, tmp_p, at_sec=seek)
+
+        if isinstance(store, LocalFsBlobStore):
+            video_path = store.local_path(asset.storage_key)
+            extract_poster_frame(video_path, tmp_p, at_sec=seek)
+        else:
+            video_bytes = read_asset_bytes(asset)
+            ext = Path(asset.filename or "video.mp4").suffix or ".mp4"
+            tmp_v = write_bytes_to_temp(video_bytes, ext)
+            extract_poster_frame(tmp_v, tmp_p, at_sec=seek)
+
         data = tmp_p.read_bytes()
     finally:
         for p in (tmp_v, tmp_p):
@@ -66,6 +74,16 @@ def ensure_video_poster(asset: Asset, *, at_sec: float | None = None) -> bytes:
         len(data),
     )
     return data
+
+
+def get_poster_bytes(db: Session, asset_id: UUID) -> bytes:
+    """内网免登录读封面。"""
+    asset = db.get(Asset, asset_id)
+    if asset is None:
+        raise NotFoundError("素材不存在")
+    if asset.media_kind != "video":
+        raise ValidationAppError("仅视频有封面")
+    return ensure_video_poster(asset)
 
 
 def get_poster_for_member(

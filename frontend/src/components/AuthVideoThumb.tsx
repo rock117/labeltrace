@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { getToken } from '../lib/api'
+import { useState } from 'react'
+import { assetPosterUrl } from '../lib/api'
 
 type Props = {
   assetId: string
@@ -8,43 +8,15 @@ type Props = {
   height?: number
 }
 
-/** 列表封面：请求 /poster（服务端缓存的小图），不下载整段视频。 */
+/** 列表封面：直链 /poster（内网免 Token）。 */
 export function AuthVideoThumb({
   assetId,
   className,
   width = 72,
   height = 48,
 }: Props) {
-  const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState(false)
   const fill = Boolean(className?.includes('lt-media-card-thumb-fill'))
-
-  useEffect(() => {
-    let revoked: string | null = null
-    let cancelled = false
-    setError(false)
-    setUrl(null)
-    ;(async () => {
-      try {
-        const token = getToken()
-        const headers: HeadersInit = {}
-        if (token) headers.Authorization = `Bearer ${token}`
-        const res = await fetch(`/api/v1/assets/${assetId}/poster`, { headers })
-        if (!res.ok) throw new Error(String(res.status))
-        const blob = await res.blob()
-        if (cancelled) return
-        const objectUrl = URL.createObjectURL(blob)
-        revoked = objectUrl
-        setUrl(objectUrl)
-      } catch {
-        if (!cancelled) setError(true)
-      }
-    })()
-    return () => {
-      cancelled = true
-      if (revoked) URL.revokeObjectURL(revoked)
-    }
-  }, [assetId])
 
   const box = fill
     ? {
@@ -80,21 +52,14 @@ export function AuthVideoThumb({
       </div>
     )
   }
-  if (!url) {
-    return (
-      <div
-        className={className}
-        style={{ ...box, background: 'var(--lt-bg-canvas)' }}
-      />
-    )
-  }
   return (
     <img
       className={className}
-      src={url}
+      src={assetPosterUrl(assetId)}
       alt=""
       style={box}
       draggable={false}
+      onError={() => setError(true)}
     />
   )
 }

@@ -80,11 +80,19 @@
 - **THEN** 系统保存可读的目录名与文件名供展示，且 storage key 仍基于内容哈希而不包含该中文路径
 
 ### Requirement: 通过素材标识读取内容
-系统 SHALL 通过素材标识提供内容读取（而非通过用户目录路径拼 URL）；需要下载原始文件名时，SHALL 在响应中以适当方式携带原始 `filename`（支持非 ASCII）。
+系统 SHALL 通过素材标识提供内容读取（而非通过用户目录路径拼 URL）；需要下载原始文件名时，SHALL 在响应中以适当方式携带原始 `filename`（支持非 ASCII）。**P0 内网部署**：素材 `content` 与视频 `poster` 接口 MUST NOT 要求登录令牌，以便浏览器原生 `<video>` / `<img>` 播放，并 SHALL 支持 HTTP `Range`（本地存储时返回 206），便于大视频边下边播与拖拽进度；列表与写操作仍须鉴权。知道 `assetId` 即可读内容（内网信任模型）。
 
 #### Scenario: 用 assetId 读图
 - **WHEN** 客户端请求某素材的内容接口（路径含 assetId）
 - **THEN** 系统返回对应二进制，且不依赖 URL 中的中文或空格路径段
+
+#### Scenario: 无 Token 读内容（内网）
+- **WHEN** 客户端不带 Authorization 请求已存在素材的 `/content`
+- **THEN** 系统返回对应二进制（本地存储且带 Range 时可返回 206）
+
+#### Scenario: 视频 Range 拖拽
+- **WHEN** 客户端对视频 content 发起带 `Range` 的请求
+- **THEN** 系统返回 206 与请求字节范围（本地 BlobStore）
 
 ### Requirement: 按目录列出库可见素材
 系统 SHALL 支持列出某目录下直接包含的、且为素材库可见的素材；默认列表 MUST NOT 包含 `library_visible = false` 的素材。目录列表的主键展示范围 MUST 仅含 `media_kind` 为 `image` 或 `video` 的库可见素材（`frame` MUST NOT 作为目录主列表条目）。系统 SHALL 支持按 `media_kind` 筛选，并支持分页（limit/offset）及总数，以便目录内有成百上千条时按页浏览。
