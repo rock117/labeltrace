@@ -24,6 +24,7 @@ import {
 } from '../components/ImageLightbox'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
+import { Modal } from '../components/Modal'
 import { ServerIngestPanel } from '../components/ServerIngestPanel'
 import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
@@ -49,7 +50,7 @@ function formatCreatedAt(iso?: string | null): string {
 
 function LibraryInner() {
   const projectId = useAppStore((s) => s.projectId)!
-  const { canWrite } = useProjectRoles(projectId)
+  const { canWrite, isOwner } = useProjectRoles(projectId)
   const [trail, setTrail] = useState<Library[]>([])
   const [childLibraries, setChildLibraries] = useState<Library[]>([])
   const [library, setLibrary] = useState<Library | null>(null)
@@ -66,7 +67,6 @@ function LibraryInner() {
   const [frames, setFrames] = useState<FrameCandidate[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [stride, setStride] = useState(30)
-  const [newLibraryName, setNewLibraryName] = useState('')
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [projectTags, setProjectTags] = useState<Tag[]>([])
   const [targetDatasetId, setTargetDatasetId] = useState('')
@@ -96,9 +96,23 @@ function LibraryInner() {
     index: number
     mode: 'library' | 'frames'
   } | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
+  const [addView, setAddView] = useState<'choose' | 'server'>('choose')
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const currentParentId = library?.id ?? null
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const canAddAssets = canWrite || isOwner
+
+  const openAddModal = () => {
+    setAddView('choose')
+    setAddOpen(true)
+  }
+
+  const closeAddModal = () => {
+    setAddOpen(false)
+    setAddView('choose')
+  }
 
   const openLibraryLightbox = (assetId: string) => {
     const target = assets.find((a) => a.id === assetId)
@@ -439,17 +453,14 @@ function LibraryInner() {
     })
   }
 
-  const createLibrary = async (opts?: { prompt?: boolean }) => {
-    let name = newLibraryName.trim()
-    if (opts?.prompt || !name) {
-      const next = await appPrompt({
-        title: library ? '新建子素材库' : '创建素材库',
-        label: '素材库名称',
-        confirmLabel: '创建',
-      })
-      if (next == null) return
-      name = next.trim()
-    }
+  const createLibrary = async () => {
+    const next = await appPrompt({
+      title: library ? '新建子素材库' : '创建素材库',
+      label: '素材库名称',
+      confirmLabel: '创建',
+    })
+    if (next == null) return
+    const name = next.trim()
     if (!name) return
     await run('create-library', async () => {
       try {
@@ -463,7 +474,6 @@ function LibraryInner() {
             }),
           },
         )
-        setNewLibraryName('')
         appToast.success(`已创建素材库：${created.path}`)
         await enterLibrary(created, [...trail, created])
       } catch (e) {
@@ -677,32 +687,32 @@ function LibraryInner() {
           method: 'POST',
           body: fd,
         })
+        if (asset.library_id !== library.id) {
+          appToast.error(
+            `「${asset.filename}」未能挂到当前素材库（仍在其它库）`,
+          )
+          continue
+        }
         if (asset.media_kind === 'video') {
           nVid += 1
           lastVideo = asset
-        } else {
+        } else if (asset.media_kind === 'image') {
           nImg += 1
         }
       }
       const prefer: BrowseKind =
-        nVid > 0 && nImg === 0
-          ? 'video'
-          : nImg > 0 && nVid === 0
-            ? 'image'
-            : browseKind
+        nVid > 0 ? 'video' : nImg > 0 ? 'image' : browseKind
       setBrowseKind(prefer)
       setStoredBrowseKind(prefer, { projectId })
       await loadAssetsPage(library.id, prefer, 0)
       if (lastVideo) {
-        setBrowseKind('video')
-        setStoredBrowseKind('video', { projectId })
-        await loadAssetsPage(library.id, 'video', 0)
         await selectVideo(lastVideo)
       }
       const parts: string[] = []
       if (nImg) parts.push(`${nImg} 张图片`)
       if (nVid) parts.push(`${nVid} 个视频`)
-      appToast.success(`已上传 ${parts.join('、')}`)
+      if (parts.length) appToast.success(`已上传 ${parts.join('、')}`)
+      else appToast.error('没有素材成功进入当前素材库')
     } catch (e) {
       appToast.error(formatError(e))
     } finally {
@@ -843,50 +853,170 @@ function LibraryInner() {
 
   return (
     <div>
-      <div className="lt-page-head">
-        <div>
-          <h1>素材库</h1>
-          <p>
-            用素材库归档源素材（视频 / 上传图，分页浏览）。抽帧图只在所选视频的任务下审查，不进素材库列表。
-          </p>
-        </div>
-        {canWrite ? (
-          <label
-            className="lt-btn lt-btn-primary"
-            style={{
-              cursor: library && !uploadProgress ? 'pointer' : 'not-allowed',
-              opacity: library && !uploadProgress ? 1 : 0.65,
-              pointerEvents: uploadProgress ? 'none' : undefined,
-            }}
-            title={
-              uploadProgress
-                ? `正在上传 ${uploadProgress.name}`
-                : library
-                  ? '上传到当前素材库'
-                  : '请先选择素材库'
-            }
-          >
-            {uploadProgress
-              ? `上传中 ${uploadProgress.index}/${uploadProgress.total}…`
-              : '上传到当前素材库'}
-            <input
-              type="file"
-              accept="video/*,image/*"
-              multiple
-              hidden
-              disabled={!library || uploadProgress != null}
-              onChange={(e) => {
-                if (e.target.files?.length) void upload(e.target.files)
-                e.target.value = ''
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="video/*,image/*"
+        multiple
+        hidden
+        disabled={!library || uploadProgress != null}
+        onChange={(e) => {
+          if (e.target.files?.length) {
+            closeAddModal()
+            void upload(e.target.files)
+          }
+          e.target.value = ''
+        }}
+      />
+
+      <div
+        className="lt-page-head"
+        style={library ? { alignItems: 'center' } : undefined}
+      >
+        {!library ? (
+          <>
+            <div>
+              <h1>素材库</h1>
+              <p>
+                用素材库归档源素材（视频 / 上传图）。抽帧图只在所选视频的任务下审查，不进素材库列表。
+              </p>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                alignItems: 'center',
+                flexShrink: 0,
               }}
-            />
-          </label>
+            >
+              {canWrite ? (
+                <button
+                  type="button"
+                  className="lt-btn"
+                  disabled={is('create-library')}
+                  onClick={() => void createLibrary()}
+                >
+                  {is('create-library') ? '创建中…' : '创建素材库'}
+                </button>
+              ) : null}
+              {canAddAssets ? (
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-primary"
+                  disabled={uploadProgress != null}
+                  onClick={openAddModal}
+                >
+                  {uploadProgress
+                    ? `上传中 ${uploadProgress.index}/${uploadProgress.total}…`
+                    : '添加素材'}
+                </button>
+              ) : (
+                <span
+                  style={{
+                    fontSize: 13,
+                    color: 'var(--lt-fg-muted)',
+                    alignSelf: 'center',
+                  }}
+                >
+                  只读：可浏览素材
+                </span>
+              )}
+            </div>
+          </>
         ) : (
-          <span
-            style={{ fontSize: 13, color: 'var(--lt-fg-muted)', alignSelf: 'center' }}
-          >
-            只读：可浏览素材
-          </span>
+          <>
+            <nav
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 4,
+                alignItems: 'center',
+                minWidth: 0,
+              }}
+            >
+              <button
+                type="button"
+                className="lt-btn lt-btn-ghost"
+                disabled={is('nav-root')}
+                onClick={() =>
+                  void run('nav-root', async () => {
+                    await enterLibrary(null, [])
+                  })
+                }
+              >
+                {is('nav-root') ? '返回中…' : '全部'}
+              </button>
+              {trail.map((f, i) => (
+                <span
+                  key={f.id}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <span className="lt-muted">/</span>
+                  <button
+                    type="button"
+                    className="lt-btn lt-btn-ghost"
+                    onClick={() => void enterLibrary(f, trail.slice(0, i + 1))}
+                  >
+                    {f.name}
+                  </button>
+                </span>
+              ))}
+            </nav>
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                alignItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              {canWrite ? (
+                <>
+                  <button
+                    type="button"
+                    className="lt-btn"
+                    disabled={is('create-library')}
+                    onClick={() => void createLibrary()}
+                  >
+                    {is('create-library') ? '创建中…' : '新建子素材库'}
+                  </button>
+                  <button
+                    type="button"
+                    className="lt-btn"
+                    disabled={is('rename-library')}
+                    onClick={() => void renameLibrary(library)}
+                  >
+                    重命名
+                  </button>
+                  <button
+                    type="button"
+                    className="lt-btn lt-btn-danger"
+                    disabled={is(`delete-library:${library.id}`)}
+                    onClick={() => void deleteLibrary(library)}
+                  >
+                    {is(`delete-library:${library.id}`) ? '删除中…' : '删除'}
+                  </button>
+                </>
+              ) : null}
+              {canAddAssets ? (
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-primary"
+                  disabled={uploadProgress != null}
+                  onClick={openAddModal}
+                  title="本地上传或从服务器加载"
+                >
+                  {uploadProgress
+                    ? `上传中 ${uploadProgress.index}/${uploadProgress.total}…`
+                    : '添加素材'}
+                </button>
+              ) : null}
+            </div>
+          </>
         )}
       </div>
 
@@ -897,38 +1027,70 @@ function LibraryInner() {
         </p>
       ) : null}
 
-      <ServerIngestPanel
-        projectId={projectId}
-        mode="library"
-        onSucceeded={() => void refreshAfterIngest()}
-      />
+      <Modal
+        open={addOpen}
+        title={addView === 'server' ? '从服务器加载' : '添加素材'}
+        wide={addView === 'server'}
+        onClose={closeAddModal}
+        footer={
+          addView === 'server' ? (
+            <button
+              type="button"
+              className="lt-btn"
+              onClick={() => setAddView('choose')}
+            >
+              返回
+            </button>
+          ) : null
+        }
+      >
+        {addView === 'choose' ? (
+          <div className="lt-add-choice">
+            <button
+              type="button"
+              className="lt-add-choice-btn"
+              disabled={!canWrite || !library || uploadProgress != null}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <strong>本地上传</strong>
+              <span>
+                {!library
+                  ? '请先进入某个素材库后再上传文件'
+                  : !canWrite
+                    ? '当前角色不可上传'
+                    : '从本机选择视频或图片，上传到当前素材库'}
+              </span>
+            </button>
+            {isOwner ? (
+              <button
+                type="button"
+                className="lt-add-choice-btn"
+                onClick={() => setAddView('server')}
+              >
+                <strong>从服务器加载</strong>
+                <span>
+                  填写服务器可访问路径，硬链接进库（不上传文件）；可在任意层级执行
+                </span>
+              </button>
+            ) : null}
+            {!isOwner && !canWrite ? (
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                当前为只读，无法添加素材。
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <ServerIngestPanel
+            projectId={projectId}
+            mode="library"
+            embedded
+            onSucceeded={() => void refreshAfterIngest()}
+          />
+        )}
+      </Modal>
 
       {!library ? (
         <section className="lt-panel" style={{ padding: '0.85rem' }}>
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 8,
-              alignItems: 'center',
-              marginBottom: '0.85rem',
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600 }}>
-              全部素材库
-            </h2>
-            <span style={{ flex: 1 }} />
-            {canWrite ? (
-              <button
-                type="button"
-                className="lt-btn lt-btn-primary"
-                disabled={is('create-library')}
-                onClick={() => void createLibrary({ prompt: true })}
-              >
-                {is('create-library') ? '创建中…' : '创建素材库'}
-              </button>
-            ) : null}
-          </div>
           {childLibraries.length === 0 ? (
             <StateBlock
               title="还没有素材库"
@@ -1019,98 +1181,6 @@ function LibraryInner() {
         </section>
       ) : (
         <>
-          <div
-            className="lt-panel"
-            style={{
-              padding: '0.85rem',
-              marginBottom: '1rem',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 8,
-              alignItems: 'center',
-            }}
-          >
-            <nav
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 4,
-                alignItems: 'center',
-              }}
-            >
-              <button
-                type="button"
-                className="lt-btn lt-btn-ghost"
-                disabled={is('nav-root')}
-                onClick={() =>
-                  void run('nav-root', async () => {
-                    await enterLibrary(null, [])
-                  })
-                }
-              >
-                {is('nav-root') ? '返回中…' : '全部'}
-              </button>
-              {trail.map((f, i) => (
-                <span
-                  key={f.id}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  <span className="lt-muted">/</span>
-                  <button
-                    type="button"
-                    className="lt-btn lt-btn-ghost"
-                    onClick={() => void enterLibrary(f, trail.slice(0, i + 1))}
-                  >
-                    {f.name}
-                  </button>
-                </span>
-              ))}
-            </nav>
-            <span style={{ flex: 1 }} />
-            {canWrite ? (
-              <>
-                <input
-                  className="lt-input"
-                  placeholder="在此下新建子素材库"
-                  value={newLibraryName}
-                  onChange={(e) => setNewLibraryName(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && void createLibrary()}
-                  style={{ maxWidth: 220 }}
-                />
-                <button
-                  type="button"
-                  className="lt-btn"
-                  disabled={is('create-library') || !newLibraryName.trim()}
-                  onClick={() => void createLibrary()}
-                >
-                  新建子素材库
-                </button>
-                <button
-                  type="button"
-                  className="lt-btn"
-                  disabled={is('rename-library')}
-                  onClick={() => void renameLibrary(library)}
-                >
-                  重命名当前素材库
-                </button>
-                <button
-                  type="button"
-                  className="lt-btn lt-btn-danger"
-                  disabled={is(`delete-library:${library.id}`)}
-                  onClick={() => void deleteLibrary(library)}
-                >
-                  {is(`delete-library:${library.id}`)
-                    ? '删除中…'
-                    : '删除当前素材库'}
-                </button>
-              </>
-            ) : null}
-          </div>
-
           <div className="lt-library-layout">
             <div className="lt-library-main">
             <section className="lt-panel lt-library-dirs">

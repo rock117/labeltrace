@@ -16,7 +16,12 @@ from app.db.session import SessionLocal
 from app.media.ffmpeg import extract_poster_frame, probe_video, write_bytes_to_temp
 from app.models.asset import Asset
 from app.models.library import Library
-from app.services.assets import _ext_from_filename, _sha256, _storage_key
+from app.services.assets import (
+    _ext_from_filename,
+    _sha256,
+    _storage_key,
+    attach_existing_to_library,
+)
 from app.services.poster import poster_key_for
 from app.storage.factory import get_blob_store, get_default_write_backend
 
@@ -59,7 +64,9 @@ def upload_video_to_library(
             existing.id,
             digest,
         )
-        return existing
+        return attach_existing_to_library(
+            db, existing, library_id=library_pk, filename=name
+        )
 
     # 归还请求会话连接后再 probe/ffmpeg；Depends(get_db) finally 对已 close 会话安全
     db.commit()
@@ -108,7 +115,9 @@ def upload_video_to_library(
             )
         )
         if existing is not None:
-            return existing
+            return attach_existing_to_library(
+                write_db, existing, library_id=library_pk, filename=name
+            )
         asset = Asset(
             project_id=project_id,
             media_kind="video",
@@ -138,7 +147,9 @@ def upload_video_to_library(
                 )
             )
             if existing is not None:
-                return existing
+                return attach_existing_to_library(
+                    write_db, existing, library_id=library_pk, filename=name
+                )
             raise
         write_db.refresh(asset)
         write_db.expunge(asset)

@@ -189,6 +189,31 @@
   margin-bottom: 1rem;
 }
 
+.lt-page-head.lt-library-toolbar {
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.lt-library-toolbar-crumb {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.lt-library-toolbar-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .lt-page-head h1 {
   margin: 0;
   font-size: 1.35rem;

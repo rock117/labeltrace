@@ -49,18 +49,21 @@ function statsLine(stats: Record<string, unknown>): string {
 /**
  * library：只加载素材库（素材根）
  * dataset：只加载 YOLO 进数据集
+ * embedded：无外层 panel/标题（嵌入弹层等）
  */
 export function ServerIngestPanel({
   projectId,
   mode = 'library',
   defaultDatasetId,
   onSucceeded,
+  embedded = false,
 }: {
   projectId: string
   mode?: 'library' | 'dataset'
   defaultDatasetId?: string | null
   /** 某次加载从进行中变为成功时回调（用于刷新素材库/数据集列表） */
   onSucceeded?: (run: IngestRun) => void
+  embedded?: boolean
 }) {
   const { isOwner } = useProjectRoles(projectId)
   const { is, run } = useActionPending()
@@ -147,17 +150,27 @@ export function ServerIngestPanel({
 
   if (!isOwner) return null
 
-  return (
-    <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-      <h2 style={{ margin: '0 0 0.35rem', fontSize: '0.95rem' }}>
-        {isLibrary ? '从服务器加载到素材库' : '从服务器加载 YOLO 数据集'}
-      </h2>
-      <p style={{ margin: '0 0 0.75rem', fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+  const body = (
+    <>
+      {!embedded ? (
+        <h2 style={{ margin: '0 0 0.35rem', fontSize: '0.95rem' }}>
+          {isLibrary ? '从服务器加载到素材库' : '从服务器加载 YOLO 数据集'}
+        </h2>
+      ) : null}
+      <p
+        style={{
+          margin: embedded ? '0 0 0.75rem' : '0 0 0.75rem',
+          fontSize: 13,
+          color: 'var(--lt-fg-muted)',
+        }}
+      >
         {isLibrary
           ? '填写 API 能访问的素材根目录（不上传）。源目录只读；同盘硬链接进库。更新后用同一路径再跑一次。关闭页面后再打开仍可看进度。'
           : '填写含 data.yaml 的 YOLO 根目录，写入数据集工作区标注。源目录只读。关页后再开仍可看进度。'}
       </p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div
+        style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+      >
         {isLibrary ? (
           <input
             className="lt-input"
@@ -236,11 +249,25 @@ export function ServerIngestPanel({
           ))}
         </ul>
       ) : (
-        <p style={{ margin: '0.75rem 0 0', fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
+        <p
+          style={{
+            margin: '0.75rem 0 0',
+            fontSize: 12,
+            color: 'var(--lt-fg-subtle)',
+          }}
+        >
           还没有加载任务。路径须在服务器 INGEST_ALLOW_ROOTS 白名单内，并与
           BLOB_LOCAL_ROOT 同一文件系统。
         </p>
       )}
+    </>
+  )
+
+  if (embedded) return <div>{body}</div>
+
+  return (
+    <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
+      {body}
     </div>
   )
 }

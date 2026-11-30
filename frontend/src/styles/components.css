@@ -456,6 +456,51 @@
   max-height: min(80vh, 560px);
 }
 
+.lt-modal.lt-modal-wide {
+  width: min(640px, 100%);
+  max-height: min(85vh, 720px);
+}
+
+.lt-add-choice {
+  display: grid;
+  gap: 10px;
+}
+
+.lt-add-choice-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--lt-border);
+  border-radius: var(--lt-radius);
+  background: var(--lt-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lt-add-choice-btn:hover:not(:disabled) {
+  border-color: var(--lt-accent);
+  background: var(--lt-accent-soft, rgba(0 0% 50% / 0.06));
+}
+
+.lt-add-choice-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lt-add-choice-btn strong {
+  display: block;
+  font-size: 0.95rem;
+  margin-bottom: 0.25rem;
+}
+
+.lt-add-choice-btn span {
+  display: block;
+  font-size: 13px;
+  color: var(--lt-fg-muted);
+}
+
 .lt-modal-head {
   display: flex;
   align-items: center;

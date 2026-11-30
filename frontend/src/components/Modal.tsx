@@ -8,9 +8,11 @@ type Props = {
   onClose: () => void
   /** 底部操作区 */
   footer?: ReactNode
+  /** 更宽的弹层（表单 + 历史列表） */
+  wide?: boolean
 }
 
-export function Modal({ open, title, children, onClose, footer }: Props) {
+export function Modal({ open, title, children, onClose, footer, wide }: Props) {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -31,7 +33,7 @@ export function Modal({ open, title, children, onClose, footer }: Props) {
         onClick={onClose}
       />
       <div
-        className="lt-modal"
+        className={wide ? 'lt-modal lt-modal-wide' : 'lt-modal'}
         role="dialog"
         aria-modal="true"
         aria-labelledby="lt-modal-title"

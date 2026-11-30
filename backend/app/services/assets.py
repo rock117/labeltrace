@@ -60,6 +60,36 @@ def sha256_file(path: str, *, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+def attach_existing_to_library(
+    db: Session,
+    asset: Asset,
+    *,
+    library_id: UUID,
+    filename: str | None = None,
+) -> Asset:
+    """内容去重命中时，确保素材挂到本次上传目标素材库（项目内同 hash 仅一份）。"""
+    changed = False
+    if asset.library_id != library_id:
+        asset.library_id = library_id
+        changed = True
+    if not asset.library_visible:
+        asset.library_visible = True
+        changed = True
+    if filename and asset.filename != filename:
+        asset.filename = filename
+        changed = True
+    if changed:
+        db.commit()
+        db.refresh(asset)
+        logger.info(
+            "asset_reattached asset_id=%s library_id=%s media_kind=%s",
+            asset.id,
+            library_id,
+            asset.media_kind,
+        )
+    return asset
+
+
 def upload_image_to_library(
     db: Session,
     *,
@@ -94,7 +124,9 @@ def upload_image_to_library(
             digest,
             user_id,
         )
-        return existing
+        return attach_existing_to_library(
+            db, existing, library_id=library.id, filename=name
+        )
 
     backend = get_default_write_backend()
     key = _storage_key(library.project_id, digest, ext)
@@ -131,7 +163,9 @@ def upload_image_to_library(
             )
         )
         if existing is not None:
-            return existing
+            return attach_existing_to_library(
+                db, existing, library_id=library.id, filename=name
+            )
         raise
     db.refresh(asset)
     logger.info(
