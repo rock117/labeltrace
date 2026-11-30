@@ -22,6 +22,10 @@ export type Asset = {
   storage_backend: string
   storage_key: string
   filename: string
+  /** 相对入库根或导入包内路径；上传/抽帧通常为空 */
+  source_path?: string | null
+  /** 服务端硬链接入库时的源文件绝对路径 */
+  source_abspath?: string | null
   mime: string | null
   width: number | null
   height: number | null

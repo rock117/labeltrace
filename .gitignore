@@ -29,3 +29,4 @@ Thumbs.db
 data/
 *.zip
 !docs/**/*.zip
+.env.server

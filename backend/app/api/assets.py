@@ -50,6 +50,8 @@ class AssetOut(BaseModel):
     storage_backend: str
     storage_key: str
     filename: str
+    source_path: str | None = None
+    source_abspath: str | None = None
     mime: str | None
     width: int | None = None
     height: int | None = None

@@ -96,6 +96,8 @@ def test_ingest_library_hardlink_and_rerun(tmp_path: Path, monkeypatch) -> None:
         assert len(items) == 1
         assert items[0]["filename"] == "图1.png"
         assert items[0]["origin"] == "ingest"
+        assert items[0]["source_path"] == "产线A/图1.png"
+        assert items[0]["source_abspath"] == str(src.resolve())
         assert src.is_file()
         assert src.read_bytes() == PNG
 

@@ -145,7 +145,14 @@ class Asset(Base):
         String(512), nullable=False, comment="原始文件名，用于下载展示"
     )
     source_path: Mapped[str | None] = mapped_column(
-        String(2048), nullable=True, comment="服务端入库时的源路径，可空"
+        String(2048),
+        nullable=True,
+        comment="相对路径：入库根下或导入包内；可空。不当 Blob 定位键",
+    )
+    source_abspath: Mapped[str | None] = mapped_column(
+        String(4096),
+        nullable=True,
+        comment="服务端硬链接入库时的源文件绝对路径；仅 origin=ingest 写入，可空。无索引、无外键",
     )
     width: Mapped[int | None] = mapped_column(
         Integer, nullable=True, comment="像素宽，可空"

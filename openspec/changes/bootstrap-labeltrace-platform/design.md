@@ -267,7 +267,8 @@ BlobStore
 |------|-------------|------|
 | 多层目录（可中文、空格） | `folders.name`、`folders.path`（冗余面包屑） | UTF-8 文本；同级 `name` 唯一；深度由树表达，不拼进 storage_key |
 | 展示用文件名 | `assets.filename` | 保留上传/导入时的原始文件名（可含中文、空格） |
-| 可选追溯相对路径 | `assets.source_path` | 如导入包内 `train/产线 A/图 1.jpg`；仅血缘/展示，**不当**存储路径 |
+| 可选追溯相对路径 | `assets.source_path` | 如导入包内 `train/产线 A/图 1.jpg`，或硬链接入库根下的相对路径；仅血缘/展示，**不当**存储路径 |
+| 硬链接源文件绝对路径 | `assets.source_abspath` | 仅服务端硬链接入库写入，值为当时源文件绝对路径；可空。无外键、无索引。**不当** Blob 定位键 |
 | 二进制定位 | `storage_backend` + `storage_key` | key 形如 `proj/{id}/assets/{hash}{ext}`，**禁止**把用户路径、中文、空格写入 key |
 | 网页读图 / 下载 | `GET /assets/{assetId}/content` | URL 使用 UUID，不拼接用户目录路径 |
 

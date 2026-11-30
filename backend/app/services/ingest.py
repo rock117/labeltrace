@@ -287,6 +287,9 @@ def _hardlink_asset(
         if not existing.source_path:
             existing.source_path = source_path
             changed = True
+        if not existing.source_abspath:
+            existing.source_abspath = str(path.resolve())
+            changed = True
         if changed:
             db.flush()
         return existing, "reused"
@@ -310,6 +313,7 @@ def _hardlink_asset(
         storage_key=key,
         filename=filename,
         source_path=source_path,
+        source_abspath=str(path.resolve()),
         width=w,
         height=h,
         mime=mime,
