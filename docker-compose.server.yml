@@ -14,6 +14,16 @@ services:
     pull_policy: never
     build:
       pull: false
+      # 宿主机常有 HTTP_PROXY=127.0.0.1:…，进构建容器会失效；显式清空
+      args:
+        HTTP_PROXY: ""
+        HTTPS_PROXY: ""
+        http_proxy: ""
+        https_proxy: ""
+        ALL_PROXY: ""
+        all_proxy: ""
+        NO_PROXY: "*"
+        no_proxy: "*"
 
   web:
     pull_policy: never
@@ -21,3 +31,11 @@ services:
       pull: false
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        HTTP_PROXY: ""
+        HTTPS_PROXY: ""
+        http_proxy: ""
+        https_proxy: ""
+        ALL_PROXY: ""
+        all_proxy: ""
+        NO_PROXY: "*"
+        no_proxy: "*"

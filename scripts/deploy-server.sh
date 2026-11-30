@@ -113,6 +113,8 @@ echo "docker compose (server/local-only) up -d --build"
 remote "set -euo pipefail
 cd '$REMOTE_DIR'
 command -v docker >/dev/null || { echo 'docker not found on server' >&2; exit 1; }
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy || true
+export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= all_proxy=
 export LOCAL_ONLY=1
 export NODE_IMAGE=node:22-alpine
 if [ -f scripts/ensure-base-images.sh ]; then

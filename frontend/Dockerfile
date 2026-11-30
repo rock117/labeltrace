@@ -6,8 +6,11 @@ FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 
-# 国内 npm 源 + 重试；失败则依次换源
-RUN npm config set fetch-retries 5 \
+# 国内 npm 源 + 重试；清掉宿主机注入的 127.0.0.1 代理
+RUN set -eux; \
+    unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy || true; \
+    export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY=; \
+    npm config set fetch-retries 5 \
     && npm config set fetch-retry-mintimeout 20000 \
     && npm config set fetch-retry-maxtimeout 120000 \
     && npm config set fetch-timeout 300000 \

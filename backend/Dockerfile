@@ -8,25 +8,36 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
     PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn
 
-# apt 多镜像回退（当前 slim 可能是 trixie；单源易 Ign/超时）
+# apt 多镜像回退。宿主机若设了 HTTP_PROXY=127.0.0.1:…，构建容器内必须清掉，否则全失败。
 RUN set -eux; \
-    if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
-      SRC=/etc/apt/sources.list.d/debian.sources; \
-    elif [ -f /etc/apt/sources.list ]; then \
-      SRC=/etc/apt/sources.list; \
-    else \
-      SRC=; \
-    fi; \
-    if [ -n "$SRC" ]; then cp "$SRC" /tmp/apt-sources.bak; fi; \
+    unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy || true; \
+    export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= all_proxy=; \
+    KEY=/usr/share/keyrings/debian-archive-keyring.pgp; \
+    write_sources() { \
+      host="$1"; \
+      printf '%s\n' \
+        'Types: deb' \
+        "URIs: http://${host}/debian" \
+        'Suites: trixie trixie-updates' \
+        'Components: main' \
+        "Signed-By: ${KEY}" \
+        '' \
+        'Types: deb' \
+        "URIs: http://${host}/debian-security" \
+        'Suites: trixie-security' \
+        'Components: main' \
+        "Signed-By: ${KEY}" \
+        > /etc/apt/sources.list.d/debian.sources; \
+    }; \
+    rm -f /etc/apt/sources.list; \
     ok=0; \
-    for host in mirrors.tuna.tsinghua.edu.cn mirrors.ustc.edu.cn mirrors.aliyun.com deb.debian.org; do \
+    for host in mirrors.aliyun.com mirrors.tuna.tsinghua.edu.cn mirrors.ustc.edu.cn deb.debian.org; do \
       echo "apt via $host"; \
-      if [ -n "$SRC" ]; then \
-        cp /tmp/apt-sources.bak "$SRC"; \
-        sed -i "s|deb.debian.org|${host}|g; s|security.debian.org|${host}|g" "$SRC"; \
-      fi; \
-      if apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update \
-         && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg; then \
+      write_sources "$host"; \
+      if apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 \
+            -o Acquire::https::Timeout=30 update \
+         && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 \
+            install -y --no-install-recommends ffmpeg; then \
         ok=1; \
         break; \
       fi; \
@@ -38,7 +49,10 @@ RUN set -eux; \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt \
+RUN set -eux; \
+    unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy || true; \
+    export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY=; \
+    pip install -r requirements.txt \
     || pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com \
     || pip install -r requirements.txt -i https://pypi.org/simple/
 

@@ -229,6 +229,9 @@ if ! command -v docker >/dev/null 2>&1; then
   echo 'docker not found on server' >&2
   exit 1
 fi
+# 宿主机 HTTP_PROXY=127.0.0.1 进不了构建容器；部署时清掉
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy || true
+export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= all_proxy=
 export LOCAL_ONLY=1
 export NODE_IMAGE=node:22-alpine
 if [ -f scripts/ensure-base-images.sh ]; then
