@@ -29,7 +29,6 @@ import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import {
   getStoredBrowseKind,
-  getStoredExtractJobId,
   getStoredFolderId,
   getStoredLibraryVideo,
   setStoredBrowseKind,

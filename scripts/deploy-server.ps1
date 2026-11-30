@@ -69,24 +69,57 @@ if ($password) {
 }
 
 $sshTarget = "${user}@${hostName}"
+# 密码登录时关掉公钥探测，少一轮往返；频繁连同一机会触发 sshd MaxStartups → banner timeout
 $sshOpts = @(
     "-p", $port,
     "-o", "StrictHostKeyChecking=accept-new",
-    "-o", "ServerAliveInterval=30"
+    "-o", "ConnectTimeout=20",
+    "-o", "ServerAliveInterval=30",
+    "-o", "ServerAliveCountMax=6"
 )
 $scpOpts = @(
     "-P", $port,
-    "-o", "StrictHostKeyChecking=accept-new"
+    "-o", "StrictHostKeyChecking=accept-new",
+    "-o", "ConnectTimeout=20",
+    "-o", "ServerAliveInterval=30"
 )
+if ($password) {
+    $authOpts = @(
+        "-o", "PreferredAuthentications=password",
+        "-o", "PubkeyAuthentication=no",
+        "-o", "NumberOfPasswordPrompts=1"
+    )
+    $sshOpts += $authOpts
+    $scpOpts += $authOpts
+}
+
+function Invoke-WithRetry {
+    param(
+        [scriptblock]$Action,
+        [string]$Label,
+        [int]$Attempts = 3,
+        [int]$DelaySec = 15
+    )
+    $last = 0
+    for ($i = 1; $i -le $Attempts; $i++) {
+        & $Action
+        $last = $LASTEXITCODE
+        if ($last -eq 0) { return }
+        if ($i -eq $Attempts) { break }
+        Write-Host "$Label failed (exit $last). Often sshd rate-limit (banner timeout) while interactive ssh still works. Retry $i/$Attempts after ${DelaySec}s..."
+        Start-Sleep -Seconds $DelaySec
+        $DelaySec = [Math]::Min(90, [int]($DelaySec * 1.5))
+    }
+    throw "$Label failed after $Attempts attempts (exit $last). Wait 1–2 min (sshd MaxStartups), then re-run. Manual ssh can work while scripted connections are throttled."
+}
 
 function Invoke-Remote([string]$RemoteBash) {
-    if ($password) {
-        & sshpass -e ssh @sshOpts $sshTarget $RemoteBash
-    } else {
-        & ssh @sshOpts $sshTarget $RemoteBash
-    }
-    if ($LASTEXITCODE -ne 0) {
-        throw "Remote command failed (exit $LASTEXITCODE)"
+    Invoke-WithRetry -Label "ssh" -Action {
+        if ($password) {
+            & sshpass -e ssh @sshOpts $sshTarget $RemoteBash
+        } else {
+            & ssh @sshOpts $sshTarget $RemoteBash
+        }
     }
 }
 
@@ -100,13 +133,12 @@ function Invoke-RemoteCapture([string]$RemoteBash) {
 }
 
 function Send-File([string]$Local, [string]$RemotePath) {
-    if ($password) {
-        & sshpass -e scp @scpOpts $Local "${sshTarget}:${RemotePath}"
-    } else {
-        & scp @scpOpts $Local "${sshTarget}:${RemotePath}"
-    }
-    if ($LASTEXITCODE -ne 0) {
-        throw "scp failed (exit $LASTEXITCODE)"
+    Invoke-WithRetry -Label "scp" -Action {
+        if ($password) {
+            & sshpass -e scp @scpOpts $Local "${sshTarget}:${RemotePath}"
+        } else {
+            & scp @scpOpts $Local "${sshTarget}:${RemotePath}"
+        }
     }
 }
 
@@ -207,29 +239,32 @@ try {
         Send-File $archive $remoteArchive
 
         $remoteDirQ = $remoteDir.Replace("'", "'\''")
-        $extract = @"
+        # 解压 + compose 合并成一次 ssh，少占 MaxStartups 名额
+        if ($SyncOnly) {
+            Write-Host "Extract on server (SyncOnly)"
+            Invoke-Remote @"
 set -euo pipefail
 mkdir -p '$remoteDirQ'
 tar -xzf '$remoteArchive' -C '$remoteDirQ'
 rm -f '$remoteArchive'
 mkdir -p '$remoteDirQ/backend/data/blobs' '$remoteDirQ/backend/data/ingest'
 "@
-        Write-Host "Extract on server"
-        Invoke-Remote $extract
-
-        if ($SyncOnly) {
             Write-Host "SyncOnly: skip docker compose."
             return
         }
 
-        $up = @"
+        Write-Host "Extract + docker compose up -d --build (one ssh)"
+        Invoke-Remote @"
 set -euo pipefail
+mkdir -p '$remoteDirQ'
+tar -xzf '$remoteArchive' -C '$remoteDirQ'
+rm -f '$remoteArchive'
+mkdir -p '$remoteDirQ/backend/data/blobs' '$remoteDirQ/backend/data/ingest'
 cd '$remoteDirQ'
 if ! command -v docker >/dev/null 2>&1; then
   echo 'docker not found on server' >&2
   exit 1
 fi
-# 宿主机 HTTP_PROXY=127.0.0.1 进不了构建容器；部署时清掉
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy || true
 export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= all_proxy=
 export LOCAL_ONLY=1
@@ -243,8 +278,6 @@ echo
 echo "Web:  http://$($hostName):38471"
 echo "API:  http://$($hostName):8001/docs"
 "@
-        Write-Host "docker compose (server/local-only) up -d --build"
-        Invoke-Remote $up
         Write-Host "Done."
     } finally {
         Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue

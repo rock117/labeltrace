@@ -35,6 +35,7 @@ services:
       JOB_LEASE_SEC: "300"
       LOG_LEVEL: INFO
       # 页面「从服务器目录加载」白名单；容器内路径，需同时挂卷
+      # 多个根用 ; 分隔（Linux 也可用 :）；须与下方 volumes 一致
       INGEST_ALLOW_ROOTS: /data/ingest
     volumes:
       # 与宿主机开发共用目录，避免「库在 Docker、API 在本机」读不到文件

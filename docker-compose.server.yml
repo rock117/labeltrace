@@ -2,8 +2,10 @@
 # 用法：
 #   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
 #
-# 服务器上已确认可用：python:3.12-slim、node:22-alpine
-# 仍必须本地已有：postgres:16-alpine（当前机器若没有，compose 会立刻失败，而不会卡在拉镜像）
+# 硬链接说明：
+#   素材在 /home/cygy、blobs 在 /home/jrx/... 时，若分成两次 bind mount
+#  （/home/cygy 与 /data/blobs），容器内 os.link 会 EXDEV，即使宿主机同盘。
+#   因此这里用「整棵 /home 挂一次」，BLOB 也走 /home/jrx/... 下的真实路径。
 name: labeltrace
 
 services:
@@ -12,6 +14,13 @@ services:
 
   api:
     pull_policy: never
+    environment:
+      # 与 volumes 同一棵挂载树，硬链接才能成功
+      BLOB_LOCAL_ROOT: /home/jrx/hzk/labeltrace/backend/data/blobs
+      INGEST_ALLOW_ROOTS: /home/cygy;/home/jrx/hzk/labeltrace/backend/data/ingest
+    # 覆盖主 compose 里分散的 blobs/ingest 挂卷，避免二次 bind 导致 EXDEV
+    volumes: !override
+      - /home:/home
     build:
       pull: false
       # 宿主机常有 HTTP_PROXY=127.0.0.1:…，进构建容器会失效；显式清空

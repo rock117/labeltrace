@@ -31,8 +31,8 @@ class Settings(BaseSettings):
     jwt_expire_hours: int = 72
     # 测试/过渡：允许 X-User-Id 自动建号；生产应设为 false
     auth_allow_dev_header: bool = True
-    # 服务端硬链接入库：分号分隔的绝对路径白名单；空则拒绝页面加载。
-    # 可用环境变量 INGEST_ALLOW_ROOTS 覆盖（Compose 常设 /data/ingest）
+    # 服务端硬链接入库：白名单根目录；`;` / 换行分隔，Linux 也可用 `:`。
+    # 空则拒绝页面加载。可用环境变量 INGEST_ALLOW_ROOTS 覆盖。
     ingest_allow_roots: str = "/home/cygy"
 
 

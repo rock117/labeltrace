@@ -134,6 +134,8 @@ export type DatasetAsset = {
   assignee_username?: string | null
 }
 
+import type { AnnotationShapesPayload as AnnotationShapes } from './annotationShapes'
+
 export type ProjectMember = {
   user_id: string
   username: string

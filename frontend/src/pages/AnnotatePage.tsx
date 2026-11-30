@@ -46,7 +46,7 @@ type MemberAnnStatus = 'submitted' | 'draft' | 'none'
 function normalizeClasses(raw: unknown): DatasetClass[] {
   if (!Array.isArray(raw)) return []
   return raw
-    .map((item, i) => {
+    .map((item, i): DatasetClass | null => {
       if (typeof item === 'string') {
         return { id: `legacy-${i}`, name: item, idx: i, color: null }
       }
@@ -63,7 +63,7 @@ function normalizeClasses(raw: unknown): DatasetClass[] {
       }
       return null
     })
-    .filter((c): c is DatasetClass => c != null)
+    .filter((c): c is DatasetClass => c !== null)
 }
 
 function statusLabel(s: MemberAnnStatus, pending = false): string {

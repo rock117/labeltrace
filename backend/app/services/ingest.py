@@ -50,14 +50,24 @@ _SKIP_DIR_NAMES = {".git", "__pycache__", ".cache", "Thumbs.db"}
 
 
 def parse_allow_roots(raw: str | None = None) -> list[Path]:
+    """解析 INGEST_ALLOW_ROOTS。支持 `;` / 换行，以及 Linux 上 PATH 风格的 `:`。
+
+    注意：`/home/cygy:/data/ingest` 是两个根，不是「挂载到」关系。
+    Windows 仅按 `;` 分割，避免拆开 `C:\\data`。
+    """
     text = raw if raw is not None else get_settings().ingest_allow_roots
-    out: list[Path] = []
-    for part in (text or "").replace("\n", ";").split(";"):
-        s = part.strip()
-        if not s:
+    normalized = (text or "").replace("\n", ";")
+    chunks: list[str] = []
+    for piece in normalized.split(";"):
+        piece = piece.strip()
+        if not piece:
             continue
-        out.append(Path(s).expanduser())
-    return out
+        if os.name == "nt":
+            chunks.append(piece)
+        else:
+            # Unix：允许冒号分隔多个根
+            chunks.extend(p.strip() for p in piece.split(":") if p.strip())
+    return [Path(s).expanduser() for s in chunks]
 
 
 def resolve_allowed_dir(raw: str, *, allow_roots: list[Path] | None = None) -> Path:
