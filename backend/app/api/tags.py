@@ -153,7 +153,7 @@ def filter_assets_by_tags(
             "id": a.id,
             "filename": a.filename,
             "media_kind": a.media_kind,
-            "folder_id": a.folder_id,
+            "library_id": a.library_id,
         }
         for a in assets
     ]

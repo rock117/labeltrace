@@ -19,19 +19,19 @@ def test_split_cross_project_and_hidden_only_dataset() -> None:
             "/api/v1/projects", json={"name": "P2"}, headers=_h("b")
         ).json()["id"]
         f1 = client.post(
-            f"/api/v1/projects/{p1}/folders", json={"name": "F"}, headers=_h("a")
+            f"/api/v1/projects/{p1}/libraries", json={"name": "F"}, headers=_h("a")
         ).json()["id"]
         f2 = client.post(
-            f"/api/v1/projects/{p2}/folders", json={"name": "F"}, headers=_h("b")
+            f"/api/v1/projects/{p2}/libraries", json={"name": "F"}, headers=_h("b")
         ).json()["id"]
 
         img1 = client.post(
-            f"/api/v1/folders/{f1}/assets",
+            f"/api/v1/libraries/{f1}/assets",
             headers=_h("a"),
             files={"file": ("1.png", png, "image/png")},
         ).json()["id"]
         img2 = client.post(
-            f"/api/v1/folders/{f2}/assets",
+            f"/api/v1/libraries/{f2}/assets",
             headers=_h("b"),
             files={"file": ("2.png", png + b"x", "image/png")},
         ).json()["id"]

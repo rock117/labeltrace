@@ -587,7 +587,7 @@ def run_dataset_import(import_id: UUID) -> dict[str, Any]:
                 asset = Asset(
                     project_id=imp.project_id,
                     media_kind="image",
-                    folder_id=None,
+                    library_id=None,
                     library_visible=False,
                     origin="import",
                     import_id=imp.id,

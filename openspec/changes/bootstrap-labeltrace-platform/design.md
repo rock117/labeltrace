@@ -106,7 +106,7 @@ FastAPI（鉴权、领域用例）
 |------|------|
 | Project | 租户边界 |
 | Membership | 角色集合：`owner` / `annotator` / `viewer`（一人一项目一条记录，可多角色；跨项目独立） |
-| Folder | 项目内目录树（面向库可见素材） |
+| Library | 项目内可嵌套素材库（面向库可见素材；无产品「根目录」；见 change `rename-folder-to-library`） |
 | Asset | 媒体素材；`media_kind`：`image` \| `video` \| `frame`；存储与可见性字段同前；frame 另含 `parent_video_id`、`frame_index` |
 | Tag / AssetTag | 扁平标签 |
 | Dataset | 数据集；按 `DatasetClassRef` 有序启用项目类别；**`enabled_annotation_types`** |
@@ -120,11 +120,11 @@ FastAPI（鉴权、领域用例）
 
 **不变式：**
 
-1. Folder / Asset / Tag / Dataset / DatasetImport 均属同一 Project。  
+1. Library / Asset / Tag / Dataset / DatasetImport 均属同一 Project。  
 2. Annotation 的 asset 必须已在 DatasetAsset 中。  
 3. DatasetVersion 发布后只读。  
-4. `library_visible = true` 的 Asset 必须有且仅有一个 `folder_id`。  
-5. `library_visible = false` 的 Asset 可以 `folder_id` 为空（典型：导入产生）。  
+4. `library_visible = true` 的 Asset 必须有且仅有一个 `library_id`。  
+5. `library_visible = false` 的 Asset 可以 `library_id` 为空（典型：导入产生）。  
 6. 存在 DatasetAsset 或任一 Version manifest 引用时，禁止硬删 Asset 与其对象文件。  
 7. Annotation 中每条 shape 的 `type` 必须属于该 Dataset 的 `enabled_annotation_types`，且服务端已注册该 type 的校验器。  
 8. 可标注并作为 Dataset 成员的 P0 单位为 `image` 或 `frame`；`video` 不直接作为检测框标注对象。  
@@ -196,7 +196,7 @@ FastAPI（鉴权、领域用例）
 1. **逐成员（权威）** — 不另造平行来源表；看 Asset：  
    - `media_kind`、`origin`  
    - frame：`parent_video_id`、`frame_index`、`extract_job_id` → 抽帧设置  
-   - upload：`folder_id`、`filename` / `source_path`  
+   - upload：`library_id`、`filename` / `source_path`  
    - import：`import_id`  
 
 2. **数据集级摘要（展示用，可聚合）** — `GET /datasets/{id}` 返回例如：
@@ -273,7 +273,7 @@ BlobStore
 
 | 用途 | 字段 / 接口 | 约定 |
 |------|-------------|------|
-| 多层目录（可中文、空格） | `folders.name`、`folders.path`（冗余面包屑） | UTF-8 文本；同级 `name` 唯一；深度由树表达，不拼进 storage_key |
+| 多层素材库（可中文、空格） | `libraries.name`、`libraries.path`（冗余面包屑） | UTF-8 文本；同级 `name` 唯一；深度由树表达，不拼进 storage_key |
 | 展示用文件名 | `assets.filename` | 保留上传/导入时的原始文件名（可含中文、空格） |
 | 可选追溯相对路径 | `assets.source_path` | 如导入包内 `train/产线 A/图 1.jpg`，或硬链接入库根下的相对路径；仅血缘/展示，**不当**存储路径 |
 | 硬链接源文件绝对路径 | `assets.source_abspath` | 仅服务端硬链接入库写入，值为当时源文件绝对路径；可空。无外键、无索引。**不当** Blob 定位键 |
@@ -284,7 +284,7 @@ BlobStore
 
 ```text
 用户看到的路径：  缺陷样本 / 产线 A / 夜班采样 / 图 1.jpg
-folders:          name=缺陷样本 → 产线 A → 夜班采样（Unicode，允许空格）
+libraries:        name=缺陷样本 → 产线 A → 夜班采样（Unicode，允许空格）
 assets.filename:  图 1.jpg
 assets.source_path: （可选）缺陷样本/产线 A/夜班采样/图 1.jpg
 storage_backend:  local
@@ -300,7 +300,7 @@ storage_key:      proj/3f2c…/assets/a1b2c3d4e5….jpg
 - 使用 `/files/缺陷样本/产线 A/图 1.jpg` 这类用户路径作为内容 URL 或 storage_key。  
 - 在 `local` 后端把 `BLOB_LOCAL_ROOT` 下的相对路径建成与用户中文目录镜像（除非运维另有备份策略；产品默认不这么做）。
 
-**导入：** 包内相对路径写入 `source_path` / `filename`；像素仍按 hash 入库；P0 默认不按包内中文目录自动生成库可见 Folder 树。
+**导入：** 包内相对路径写入 `source_path` / `filename`；像素仍按 hash 入库；P0 默认不按包内中文目录自动生成库可见 Library 树。
 
 ### D3.2 服务端硬链接入库（方案 B）
 
@@ -326,7 +326,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | `user.py` | `users` |
 | `project.py` | `projects` |
 | `membership.py` | `memberships` |
-| `folder.py` | `folders` |
+| `library.py` | `libraries` |
 | `asset.py` | `assets` |
 | `tag.py` | `tags` |
 | `asset_tag.py` | `asset_tags` |
@@ -366,7 +366,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
   → 创建 DatasetImport(pending)；stats 记 profile
   → 解析 names → 项目词表按名字复用或新建，并按该顺序启用到目标数据集（不删除词表中其它类别）
   → 确保 enabled_annotation_types 含剖面对应 type
-  → 对每张图：hash → 复用或新建 Asset(origin=import, library_visible=false, folder_id=null, import_id=...)
+  → 对每张图：hash → 复用或新建 Asset(origin=import, library_visible=false, library_id=null, import_id=...)
   → DatasetAsset + Annotation（按剖面 codec 将 txt 转内部 shapes）+ split
   → Import succeeded + stats（含 profile）
 ```
@@ -379,16 +379,16 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 
 约定：Base `/api/v1`；`401/403/404/409/422`；UUID；ISO-8601 UTC。
 
-#### 项目 / 目录与素材 / 标签 / 数据集 / 标注 / 版本
+#### 项目 / 素材库与素材 / 标签 / 数据集 / 标注 / 版本
 
-（路径同前一版；素材相关增量如下。）
+（路径同前一版；素材相关增量如下。Folder→Library 见 `rename-folder-to-library`。）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/folders/{folderId}/assets` | **仅** `library_visible=true`；`tagIds` 可选交集 |
-| POST | `/folders/{folderId}/assets` | 上传；新 asset：`origin=upload`, `library_visible=true` |
+| GET | `/libraries/{libraryId}/assets` | **仅** `library_visible=true`；`tagIds` 可选交集 |
+| POST | `/libraries/{libraryId}/assets` | 上传；新 asset：`origin=upload`, `library_visible=true` |
 | DELETE | `/assets/{assetId}` | 硬删；若被数据集或版本引用 → **409** |
-| GET | `/assets/{assetId}` | 含 `libraryVisible`, `origin`, `folderId` |
+| GET | `/assets/{assetId}` | 含 `libraryVisible`, `origin`, `libraryId` |
 | GET | `/assets/{assetId}/content` | 按 assetId 读字节（含非库可见）；**P0 内网免登录**；本地存储支持 `Range`/`206`；`Content-Disposition: inline` + filename |
 
 #### 数据集 / 标注 / 版本（增量要点）
@@ -670,15 +670,15 @@ services:
 ```text
 Project
 ├── library
-│     └── folder → Project
-│           └── video → folder 浏览上下文
+│     └── current → Project（当前选中的素材库节点）
+│           └── video → current 浏览上下文
 │                 └── extractJobId → video
 └── dataset → Project
       ├── assetId（标注上次成员）
       └── versionId → Dataset
 ```
 
-**级联：** 更换父级 id 时清空/替换其子树（换项目清 library+dataset；换目录清 video；换数据集清 assetId/versionId）。
+**级联：** 更换父级 id 时清空/替换其子树（换项目清 library+dataset；换素材库清 video；换数据集清 assetId/versionId）。
 
 **提示非真相：** localStorage 仅恢复提示；页面加载 MUST 经 API 校验 `project_id`（及必要的父子归属），不符则清空对应字段。深链以 URL 为准（如版本只读 `?version=`），storage 不强制自动进入只读态。
 
@@ -690,7 +690,7 @@ Project
 ## Migration Plan
 
 - 绿库按表草案创建。  
-- 日后「提升进素材库」：设 `library_visible=true` 并指定 `folder_id`。  
+- 日后「提升进素材库」：设 `library_visible=true` 并指定 `library_id`。  
 - 标签分组：`tags.group_id` 可空升级。  
 - 新增存储后端：实现 `BlobStore` 并注册 backend id，无需改领域表结构（除非新增 id 枚举校验）。
 
@@ -712,7 +712,7 @@ Project
 | 区域 | 结论 |
 |------|------|
 | 项目/成员 | `POST/GET /projects`、`GET/POST .../members`、`PATCH .../members/{userId}`；viewer 写操作 403；发版/管成员仅 owner |
-| 目录/素材 | folders CRUD；`POST/GET .../assets`；content RFC5987；硬删引用 409 |
+| 素材库/素材 | libraries CRUD；`POST/GET .../assets`；content RFC5987；硬删引用 409 |
 | 抽帧 | `POST .../extract-jobs`；frames 时间升序；batch-delete → `discarded_count` |
 | 数据集 | `POST/GET .../datasets`（含列表）；成员/from-extract；不可直接加 video |
 | 标注 | PUT/GET shapes+`type`；空 draft 200；未启用类型 422 |

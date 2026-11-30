@@ -26,13 +26,13 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
             headers=_h("main"),
         ).json()["id"]
         folder = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "素材"},
             headers=_h("main"),
         ).json()["id"]
 
         video = client.post(
-            f"/api/v1/folders/{folder}/assets",
+            f"/api/v1/libraries/{folder}/assets",
             headers=_h("main"),
             files={"file": ("验收.mp4", raw, "video/mp4")},
         ).json()
@@ -164,7 +164,7 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
 
         # 发版后追加不影响已发版本
         up_img = client.post(
-            f"/api/v1/folders/{folder}/assets",
+            f"/api/v1/libraries/{folder}/assets",
             headers=_h("main"),
             files={"file": ("extra.png", png, "image/png")},
         )
@@ -186,7 +186,7 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
             json={"user_id": "viewer1", "roles": ["viewer"]},
         )
         forbidden = client.post(
-            f"/api/v1/folders/{folder}/assets",
+            f"/api/v1/libraries/{folder}/assets",
             headers=_h("viewer1"),
             files={"file": ("no.png", png, "image/png")},
         )

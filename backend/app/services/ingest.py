@@ -1,4 +1,4 @@
-"""服务端硬链接入库：扫盘 → 同 FS 硬链 → 写 Folder/Asset（可重跑增量）。"""
+"""服务端硬链接入库：扫盘 → 同 FS 硬链 → 写 Library/Asset（可重跑增量）。"""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from app.models.annotation import Annotation
 from app.models.asset import Asset
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
-from app.models.folder import Folder
+from app.models.library import Library
 from app.models.ingest_run import IngestRun
 from app.models.job import Job
 from app.models.project import Project
@@ -195,17 +195,19 @@ def _iter_yolo_images(root: Path) -> tuple[list[str], str | None, int | None, li
     return classes, task_hint, kpt_count, rows
 
 
-def _ensure_folder_chain(
+def _ensure_library_chain(
     db: Session,
     *,
     project_id: UUID,
     rel_dir: str,
-    cache: dict[str, Folder],
-) -> Folder | None:
+    cache: dict[str, Library],
+    created_by: str | None = None,
+) -> Library | None:
+    """按相对路径段创建/复用嵌套素材库（rel_dir 来自 OS 目录树，产品侧为素材库）。"""
     parts = [p for p in rel_dir.replace("\\", "/").split("/") if p and p != "."]
     if not parts:
         return None
-    parent: Folder | None = None
+    parent: Library | None = None
     acc: list[str] = []
     for name in parts:
         acc.append(name)
@@ -215,32 +217,33 @@ def _ensure_folder_chain(
             continue
         parent_id = parent.id if parent else None
         existing = db.scalar(
-            select(Folder).where(
-                Folder.project_id == project_id,
-                Folder.parent_id == parent_id if parent_id is not None else Folder.parent_id.is_(None),
-                Folder.name == name,
+            select(Library).where(
+                Library.project_id == project_id,
+                Library.parent_id == parent_id if parent_id is not None else Library.parent_id.is_(None),
+                Library.name == name,
             )
         )
         if existing is not None:
             cache[key] = existing
             parent = existing
             continue
-        folder = Folder(
+        library = Library(
             project_id=project_id,
             parent_id=parent_id,
             name=name,
             path=key,
+            created_by=created_by,
         )
         try:
             with db.begin_nested():
-                db.add(folder)
+                db.add(library)
                 db.flush()
         except IntegrityError:
             existing = db.scalar(
-                select(Folder).where(
-                    Folder.project_id == project_id,
-                    Folder.parent_id == parent_id if parent_id is not None else Folder.parent_id.is_(None),
-                    Folder.name == name,
+                select(Library).where(
+                    Library.project_id == project_id,
+                    Library.parent_id == parent_id if parent_id is not None else Library.parent_id.is_(None),
+                    Library.name == name,
                 )
             )
             if existing is None:
@@ -248,8 +251,8 @@ def _ensure_folder_chain(
             cache[key] = existing
             parent = existing
             continue
-        cache[key] = folder
-        parent = folder
+        cache[key] = library
+        parent = library
     return parent
 
 
@@ -260,7 +263,7 @@ def _hardlink_asset(
     path: Path,
     filename: str,
     source_path: str,
-    folder: Folder | None,
+    library: Library | None,
     library_visible: bool,
     media_kind: str,
     store: BlobStore,
@@ -279,12 +282,12 @@ def _hardlink_asset(
     mime = mimetypes.guess_type(filename)[0]
     if existing is not None:
         changed = False
-        if library_visible and existing.folder_id is None and folder is not None:
-            existing.folder_id = folder.id
+        if library_visible and existing.library_id is None and library is not None:
+            existing.library_id = library.id
             existing.library_visible = True
             changed = True
-        elif library_visible and folder is not None and existing.folder_id != folder.id:
-            existing.folder_id = folder.id
+        elif library_visible and library is not None and existing.library_id != library.id:
+            existing.library_id = library.id
             existing.library_visible = True
             changed = True
         if not existing.source_path:
@@ -308,7 +311,7 @@ def _hardlink_asset(
     asset = Asset(
         project_id=project_id,
         media_kind=media_kind,
-        folder_id=folder.id if folder else None,
+        library_id=library.id if library else None,
         library_visible=library_visible,
         origin="ingest",
         content_hash=digest,
@@ -511,7 +514,7 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
             "annotated": 0,
             "membersAdded": 0,
         }
-        folder_cache: dict[str, Folder] = {}
+        library_cache: dict[str, Library] = {}
         media_files: list[Path] = []
         yolo_rows: list[dict[str, Any]] = []
         classes: list[str] = []
@@ -534,12 +537,20 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
             parent_rel = str(PurePosixPath(rel).parent)
             if parent_rel in (".", ""):
                 parent_rel = media_root.name if media_root else "ingest"
-                folder = _ensure_folder_chain(
-                    db, project_id=run.project_id, rel_dir=parent_rel, cache=folder_cache
+                library = _ensure_library_chain(
+                    db,
+                    project_id=run.project_id,
+                    rel_dir=parent_rel,
+                    cache=library_cache,
+                    created_by=run.created_by,
                 )
             else:
-                folder = _ensure_folder_chain(
-                    db, project_id=run.project_id, rel_dir=parent_rel, cache=folder_cache
+                library = _ensure_library_chain(
+                    db,
+                    project_id=run.project_id,
+                    rel_dir=parent_rel,
+                    cache=library_cache,
+                    created_by=run.created_by,
                 )
             ext = path.suffix.lower()
             kind = "video" if ext in VIDEO_EXTS else "image"
@@ -549,7 +560,7 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                 path=path,
                 filename=path.name,
                 source_path=rel,
-                folder=folder,
+                library=library,
                 library_visible=True,
                 media_kind=kind,
                 store=store,
@@ -580,7 +591,7 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                     path=path,
                     filename=row["filename"],
                     source_path=rel,
-                    folder=None,
+                    library=None,
                     library_visible=False,
                     media_kind="image",
                     store=store,

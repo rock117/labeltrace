@@ -15,7 +15,7 @@ _TABLE = (
     "项目，租户边界。"
     "主键：id。"
     "索引：无额外索引。"
-    "关系：被 memberships、folders、assets、tags、project_classes、datasets、"
+    "关系：被 memberships、libraries、assets、tags、project_classes、datasets、"
     "frame_extract_jobs、dataset_imports、ingest_runs 以 project_id 引用，"
     "ON DELETE CASCADE。"
 )

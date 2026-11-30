@@ -22,7 +22,7 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
             "/api/v1/projects", json={"name": "入集"}, headers=_h("d1")
         ).json()["id"]
         fid = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "根"},
             headers=_h("d1"),
         ).json()["id"]
@@ -45,7 +45,7 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
 
         img = b"\x89PNG\r\n\x1a\n" + b"\x01" * 32
         image = client.post(
-            f"/api/v1/folders/{fid}/assets",
+            f"/api/v1/libraries/{fid}/assets",
             headers=_h("d1"),
             files={"file": ("a.png", img, "image/png")},
         ).json()
@@ -66,7 +66,7 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
         assert any(a["id"] == image["id"] for a in filtered.json())
 
         vid = client.post(
-            f"/api/v1/folders/{fid}/assets",
+            f"/api/v1/libraries/{fid}/assets",
             headers=_h("d1"),
             files={"file": ("v.mp4", raw, "video/mp4")},
         ).json()["id"]

@@ -24,14 +24,14 @@ from app.db.base import Base
 _TABLE = (
     "素材：image / video / frame，二进制按 content_hash 落 BlobStore。"
     "主键：id。"
-    "索引：project_id、media_kind、parent_video_id、extract_job_id、folder_id、import_id；"
+    "索引：project_id、media_kind、parent_video_id、extract_job_id、library_id、import_id；"
     "部分唯一索引 uq_asset_project_hash_media(project_id, content_hash) "
     "WHERE media_kind IN ('image','video')；"
     "部分唯一索引 uq_frame_extract_frame_index(extract_job_id, frame_index) "
     "WHERE media_kind = 'frame' AND extract_job_id IS NOT NULL。"
     "关系：project_id → projects.id ON DELETE CASCADE；"
     "parent_video_id → assets.id ON DELETE RESTRICT；"
-    "folder_id → folders.id ON DELETE SET NULL；"
+    "library_id → libraries.id ON DELETE SET NULL；"
     "extract_job_id 逻辑对应 frame_extract_jobs.id，无外键；"
     "import_id 逻辑对应 dataset_imports.id，无外键；"
     "被 dataset_assets.asset_id（RESTRICT）、annotations.asset_id（CASCADE）、"
@@ -106,18 +106,18 @@ class Asset(Base):
     fps: Mapped[float | None] = mapped_column(
         Float, nullable=True, comment="视频帧率，video 使用"
     )
-    folder_id: Mapped[uuid.UUID | None] = mapped_column(
+    library_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("folders.id", ondelete="SET NULL"),
+        ForeignKey("libraries.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
-        comment="外键 → folders.id，ON DELETE SET NULL；库可见素材所在目录；索引",
+        comment="外键 → libraries.id，ON DELETE SET NULL；库可见素材所在素材库；索引",
     )
     library_visible: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=True,
-        comment="是否出现在素材库目录列表；抽帧与导入图默认 false",
+        comment="是否出现在素材库浏览列表；抽帧与导入图默认 false",
     )
     origin: Mapped[str] = mapped_column(
         String(32),

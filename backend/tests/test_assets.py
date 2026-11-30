@@ -34,7 +34,7 @@ def test_upload_image_and_read_content() -> None:
         )
         pid = proj.json()["id"]
         folder = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "产线 A"},
             headers=_h("up1"),
         )
@@ -43,7 +43,7 @@ def test_upload_image_and_read_content() -> None:
         fid = folder.json()["id"]
 
         up = client.post(
-            f"/api/v1/folders/{fid}/assets",
+            f"/api/v1/libraries/{fid}/assets",
             headers=_h("up1"),
             files={"file": ("图 1.png", png, "image/png")},
         )
@@ -62,7 +62,7 @@ def test_upload_image_and_read_content() -> None:
 
         meta = client.get(f"/api/v1/assets/{asset_id}", headers=_h("up1"))
         assert meta.status_code == 200
-        assert meta.json()["folder_id"] == fid
+        assert meta.json()["library_id"] == fid
 
         # 内网：content 免 Token
         content = client.get(f"/api/v1/assets/{asset_id}/content")
@@ -79,7 +79,7 @@ def test_upload_image_and_read_content() -> None:
         assert ranged.content == png[:4]
 
         listed = client.get(
-            f"/api/v1/folders/{fid}/assets", headers=_h("up1")
+            f"/api/v1/libraries/{fid}/assets", headers=_h("up1")
         )
         assert listed.status_code == 200
         body = listed.json()
@@ -95,18 +95,18 @@ def test_dedup_move_and_delete_conflict(monkeypatch) -> None:
         )
         pid = proj.json()["id"]
         f1 = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "A"},
             headers=_h("up2"),
         ).json()["id"]
         f2 = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "B"},
             headers=_h("up2"),
         ).json()["id"]
 
         a1 = client.post(
-            f"/api/v1/folders/{f1}/assets",
+            f"/api/v1/libraries/{f1}/assets",
             headers=_h("up2"),
             files={"file": ("x.png", png, "image/png")},
         )
@@ -115,7 +115,7 @@ def test_dedup_move_and_delete_conflict(monkeypatch) -> None:
         key1 = a1.json()["storage_key"]
 
         a2 = client.post(
-            f"/api/v1/folders/{f1}/assets",
+            f"/api/v1/libraries/{f1}/assets",
             headers=_h("up2"),
             files={"file": ("y.png", png, "image/png")},
         )
@@ -125,15 +125,15 @@ def test_dedup_move_and_delete_conflict(monkeypatch) -> None:
 
         moved = client.post(
             f"/api/v1/assets/{id1}/move",
-            json={"folder_id": f2},
+            json={"library_id": f2},
             headers=_h("up2"),
         )
         assert moved.status_code == 200
-        assert moved.json()["folder_id"] == f2
+        assert moved.json()["library_id"] == f2
         assert moved.json()["storage_key"] == key1
 
         assert (
-            client.get(f"/api/v1/folders/{f1}/assets", headers=_h("up2")).json()[
+            client.get(f"/api/v1/libraries/{f1}/assets", headers=_h("up2")).json()[
                 "items"
             ]
             == []
@@ -141,7 +141,7 @@ def test_dedup_move_and_delete_conflict(monkeypatch) -> None:
         assert (
             len(
                 client.get(
-                    f"/api/v1/folders/{f2}/assets", headers=_h("up2")
+                    f"/api/v1/libraries/{f2}/assets", headers=_h("up2")
                 ).json()["items"]
             )
             == 1

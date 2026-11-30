@@ -62,19 +62,19 @@ def test_export_zip_matches_snapshot() -> None:
             "/api/v1/projects", json={"name": "导出测"}, headers=_h("exp-owner")
         ).json()["id"]
         fid = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "图"},
             headers=_h("exp-owner"),
         ).json()["id"]
         # 两张同名图，验证 stem 不冲突
         img1 = client.post(
-            f"/api/v1/folders/{fid}/assets",
+            f"/api/v1/libraries/{fid}/assets",
             headers=_h("exp-owner"),
             files={"file": ("frame_000054.jpg", png, "image/png")},
         ).json()["id"]
         png2 = _png(200, 100) + b"\x01"  # 不同 hash
         img2 = client.post(
-            f"/api/v1/folders/{fid}/assets",
+            f"/api/v1/libraries/{fid}/assets",
             headers=_h("exp-owner"),
             files={"file": ("frame_000054.jpg", png2, "image/png")},
         ).json()["id"]
@@ -233,12 +233,12 @@ def test_export_segment_profile_polygon_only() -> None:
             "/api/v1/projects", json={"name": "分割导出"}, headers=_h("seg-o")
         ).json()["id"]
         fid = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "F"},
             headers=_h("seg-o"),
         ).json()["id"]
         img = client.post(
-            f"/api/v1/folders/{fid}/assets",
+            f"/api/v1/libraries/{fid}/assets",
             headers=_h("seg-o"),
             files={"file": ("a.png", png, "image/png")},
         ).json()["id"]

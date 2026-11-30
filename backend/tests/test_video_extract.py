@@ -23,13 +23,13 @@ def test_video_upload_extract_review_and_batch_delete(tmp_path: Path) -> None:
         )
         pid = proj.json()["id"]
         folder = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "拍摄"},
             headers=_h("v1"),
         ).json()["id"]
 
         up = client.post(
-            f"/api/v1/folders/{folder}/assets",
+            f"/api/v1/libraries/{folder}/assets",
             headers=_h("v1"),
             files={"file": ("样例.mp4", raw, "video/mp4")},
         )
@@ -44,14 +44,14 @@ def test_video_upload_extract_review_and_batch_delete(tmp_path: Path) -> None:
 
         # 去重
         up2 = client.post(
-            f"/api/v1/folders/{folder}/assets",
+            f"/api/v1/libraries/{folder}/assets",
             headers=_h("v1"),
             files={"file": ("again.mp4", raw, "video/mp4")},
         )
         assert up2.json()["id"] == vid
 
         listed = client.get(
-            f"/api/v1/folders/{folder}/assets", headers=_h("v1")
+            f"/api/v1/libraries/{folder}/assets", headers=_h("v1")
         ).json()["items"]
         before = next(a for a in listed if a["id"] == vid)
         assert before["media_kind"] == "video"
@@ -95,7 +95,7 @@ def test_video_upload_extract_review_and_batch_delete(tmp_path: Path) -> None:
 
         # 目录列表不含 frame
         listed2 = client.get(
-            f"/api/v1/folders/{folder}/assets", headers=_h("v1")
+            f"/api/v1/libraries/{folder}/assets", headers=_h("v1")
         ).json()["items"]
         assert all(a["media_kind"] != "frame" for a in listed2)
         after = next(a for a in listed2 if a["id"] == vid)

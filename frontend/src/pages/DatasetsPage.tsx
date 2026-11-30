@@ -5,7 +5,7 @@ import type {
   Asset,
   Dataset,
   DatasetAsset,
-  Folder,
+  Library,
   MemberSource,
   ProjectClass,
   ProjectExtractJob,
@@ -27,14 +27,14 @@ import {
   setStoredDataset,
 } from '../lib/workspaceStorage'
 
-async function listAllFolders(projectId: string): Promise<Folder[]> {
-  const out: Folder[] = []
+async function listAllLibraries(projectId: string): Promise<Library[]> {
+  const out: Library[] = []
   const walk = async (parentId: string | null) => {
     const q = parentId ? `?parent_id=${parentId}` : ''
-    const kids = await api<Folder[]>(`/v1/projects/${projectId}/folders${q}`)
-    for (const f of kids) {
-      out.push(f)
-      await walk(f.id)
+    const kids = await api<Library[]>(`/v1/projects/${projectId}/libraries${q}`)
+    for (const lib of kids) {
+      out.push(lib)
+      await walk(lib.id)
     }
   }
   await walk(null)
@@ -45,8 +45,8 @@ function DatasetsInner() {
   const projectId = useAppStore((s) => s.projectId)!
   const me = useAppStore((s) => s.user)
   const [datasets, setDatasets] = useState<Dataset[]>([])
-  const [folders, setFolders] = useState<Folder[]>([])
-  const [libraryFolderId, setLibraryFolderId] = useState('')
+  const [libraries, setLibraries] = useState<Library[]>([])
+  const [libraryId, setLibraryId] = useState('')
   const [libraryImages, setLibraryImages] = useState<Asset[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [extractJobs, setExtractJobs] = useState<ProjectExtractJob[]>([])
@@ -185,19 +185,19 @@ function DatasetsInner() {
   const reload = useCallback(async () => {
     setLoading(true)
     try {
-      const [list, folderList, vocabulary, roster] = await Promise.all([
+      const [list, libraryList, vocabulary, roster] = await Promise.all([
         api<Dataset[]>(`/v1/projects/${projectId}/datasets`),
-        listAllFolders(projectId),
+        listAllLibraries(projectId),
         api<ProjectClass[]>(`/v1/projects/${projectId}/classes`),
         api<ProjectMember[]>(`/v1/projects/${projectId}/members`),
       ])
       setDatasets(list)
       setProjectClasses(vocabulary)
       setProjectMembers(roster)
-      setFolders(folderList)
-      const firstFolder = folderList[0]?.id || ''
-      setLibraryFolderId((prev) =>
-        prev && folderList.some((f) => f.id === prev) ? prev : firstFolder,
+      setLibraries(libraryList)
+      const firstLibrary = libraryList[0]?.id || ''
+      setLibraryId((prev) =>
+        prev && libraryList.some((lib) => lib.id === prev) ? prev : firstLibrary,
       )
       const hint = getStoredDatasetId()
       const prefer =
@@ -337,28 +337,28 @@ function DatasetsInner() {
     })
   }
 
-  const loadLibraryImages = useCallback(async (folderId: string) => {
-    if (!folderId) {
+  const loadLibraryImages = useCallback(async (id: string) => {
+    if (!id) {
       setLibraryImages([])
       setPicked(new Set())
       return
     }
     const page = await api<{ items: Asset[] }>(
-      `/v1/folders/${folderId}/assets?media_kind=image&limit=200&offset=0`,
+      `/v1/libraries/${id}/assets?media_kind=image&limit=200&offset=0`,
     )
     setLibraryImages(page.items)
     setPicked(new Set())
   }, [])
 
   useEffect(() => {
-    if (!libraryFolderId) {
+    if (!libraryId) {
       setLibraryImages([])
       return
     }
-    void loadLibraryImages(libraryFolderId).catch((e) =>
+    void loadLibraryImages(libraryId).catch((e) =>
       appToast.error(formatError(e)),
     )
-  }, [libraryFolderId, loadLibraryImages])
+  }, [libraryId, loadLibraryImages])
 
   const togglePick = (id: string) => {
     setPicked((prev) => {
@@ -612,7 +612,7 @@ function DatasetsInner() {
                 />
               </label>
               <span style={{ fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
-                需含 data.yaml + train|val|test/images|labels；与导出同剖面；仅负责人；导入图不进素材库目录
+                需含 data.yaml + train|val|test/images|labels；与导出同剖面；仅负责人；导入图不进素材库
               </span>
             </div>
           ) : null}
@@ -849,7 +849,7 @@ function DatasetsInner() {
                         fontSize: 13,
                       }}
                     >
-                      多视频各自审查后，在此勾选任务，将剩余帧批量入集（不进素材库目录列表）。
+                      多视频各自审查后，在此勾选任务，将剩余帧批量入集（不进素材库列表）。
                     </p>
                   </div>
                   {canWrite ? (
@@ -944,22 +944,22 @@ function DatasetsInner() {
                 >
                   <h3 style={{ margin: 0, fontSize: '0.95rem' }}>从素材库加入图片</h3>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    {folders.length === 0 ? (
+                    {libraries.length === 0 ? (
                       <Link to="/library" className="lt-btn">
-                        先去素材库建目录并上传
+                        先去素材库创建并上传
                       </Link>
                     ) : (
                       <>
                         <select
                           className="lt-select"
-                          value={libraryFolderId}
-                          onChange={(e) => setLibraryFolderId(e.target.value)}
+                          value={libraryId}
+                          onChange={(e) => setLibraryId(e.target.value)}
                           style={{ maxWidth: 200 }}
                           disabled={!canWrite}
                         >
-                          {folders.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.path}
+                          {libraries.map((lib) => (
+                            <option key={lib.id} value={lib.id}>
+                              {lib.path}
                             </option>
                           ))}
                         </select>
@@ -977,10 +977,10 @@ function DatasetsInner() {
                     )}
                   </div>
                 </div>
-                {folders.length > 0 && libraryImages.length === 0 ? (
+                {libraries.length > 0 && libraryImages.length === 0 ? (
                   <StateBlock
-                    title="该目录没有图片"
-                    description="到素材库上传图片，或换一个目录；视频请抽帧后再入集。"
+                    title="该素材库没有图片"
+                    description="到素材库上传图片，或换一个素材库；视频请抽帧后再入集。"
                   />
                 ) : null}
                 {libraryImages.length > 0 ? (

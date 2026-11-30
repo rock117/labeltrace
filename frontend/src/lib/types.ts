@@ -1,21 +1,26 @@
 export type Project = { id: string; name: string }
 
-export type Folder = {
+export type Library = {
   id: string
   project_id: string
   parent_id: string | null
   name: string
   path: string
-  /** 该目录内直接存放的库可见视频 / 图片数 */
+  created_at?: string | null
+  created_by?: string | null
+  created_by_username?: string | null
+  /** 该素材库内直接存放的库可见视频 / 图片数 */
   video_count?: number
   image_count?: number
+  /** 直接子素材库数量 */
+  child_count?: number
 }
 
 export type Asset = {
   id: string
   project_id: string
   media_kind: 'image' | 'video' | 'frame'
-  folder_id: string | null
+  library_id: string | null
   library_visible: boolean
   origin: string
   content_hash: string
@@ -34,7 +39,7 @@ export type Asset = {
   parent_video_id: string | null
   frame_index: number | null
   extract_job_id: string | null
-  /** 目录列表：该视频是否已有成功抽帧任务 */
+  /** 素材库列表：该视频是否已有成功抽帧任务 */
   extracted?: boolean
 }
 
@@ -105,7 +110,7 @@ export type TaggedAsset = {
   id: string
   filename: string
   media_kind: 'image' | 'video' | string
-  folder_id: string | null
+  library_id: string | null
 }
 
 export type DatasetClass = {

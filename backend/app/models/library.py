@@ -1,4 +1,4 @@
-"""项目内目录树。"""
+"""项目内可嵌套素材库树。"""
 
 from __future__ import annotations
 
@@ -12,30 +12,31 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 _TABLE = (
-    "素材库目录树，只整理库可见素材。"
+    "项目内可嵌套素材库，只整理库可见素材；顶层 parent_id 为空（非产品「根目录」）。"
     "主键：id。"
     "索引：project_id、parent_id；"
-    "部分唯一索引 uq_folder_root_name(project_id, name) WHERE parent_id IS NULL；"
-    "部分唯一索引 uq_folder_child_name(project_id, parent_id, name) WHERE parent_id IS NOT NULL。"
+    "部分唯一索引 uq_library_root_name(project_id, name) WHERE parent_id IS NULL；"
+    "部分唯一索引 uq_library_child_name(project_id, parent_id, name) WHERE parent_id IS NOT NULL。"
     "关系：project_id → projects.id ON DELETE CASCADE；"
-    "parent_id → folders.id ON DELETE CASCADE（自关联）；"
-    "被 assets.folder_id 引用，ON DELETE SET NULL。"
+    "parent_id → libraries.id ON DELETE CASCADE（自关联）；"
+    "created_by 逻辑对应用户 id（字符串），无数据库外键；"
+    "被 assets.library_id 引用，ON DELETE SET NULL。"
 )
 
 
-class Folder(Base):
-    __tablename__ = "folders"
+class Library(Base):
+    __tablename__ = "libraries"
     __table_args__ = (
-        # PG 中 UNIQUE 对 NULL 不互斥；根目录与子目录分两条部分唯一索引
+        # PG 中 UNIQUE 对 NULL 不互斥；顶层与子库分两条部分唯一索引
         Index(
-            "uq_folder_root_name",
+            "uq_library_root_name",
             "project_id",
             "name",
             unique=True,
             postgresql_where=text("parent_id IS NULL"),
         ),
         Index(
-            "uq_folder_child_name",
+            "uq_library_child_name",
             "project_id",
             "parent_id",
             "name",
@@ -61,18 +62,23 @@ class Folder(Base):
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("folders.id", ondelete="CASCADE"),
+        ForeignKey("libraries.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
-        comment="外键 → folders.id（父目录），ON DELETE CASCADE；根目录为空；索引",
+        comment="外键 → libraries.id（父素材库），ON DELETE CASCADE；顶层为空；索引",
     )
     name: Mapped[str] = mapped_column(
         String(256),
         nullable=False,
-        comment="目录名；同级唯一（根与子目录分别由部分唯一索引保证）",
+        comment="素材库名；同级唯一（顶层与子库分别由部分唯一索引保证）",
     )
     path: Mapped[str] = mapped_column(
         String(2048), nullable=False, comment="面包屑路径，便于展示，非存储定位键"
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        comment="创建者 users.id 字符串；可空（历史行）；无数据库外键",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -81,11 +87,11 @@ class Folder(Base):
         comment="创建时间",
     )
 
-    children: Mapped[list[Folder]] = relationship(
+    children: Mapped[list[Library]] = relationship(
         back_populates="parent",
         cascade="all, delete-orphan",
     )
-    parent: Mapped[Folder | None] = relationship(
+    parent: Mapped[Library | None] = relationship(
         back_populates="children",
-        remote_side="Folder.id",
+        remote_side="Library.id",
     )

@@ -17,7 +17,7 @@ alwaysApply: true
 
 | Key | 形态 | 归属 |
 |-----|------|------|
-| `labeltrace.project` | 单一 JSON，按 Project → library.folder.video / dataset 嵌套 | 当前项目工作区「上次选中」 |
+| `labeltrace.project` | 单一 JSON，按 Project → library.current.video / dataset 嵌套 | 当前项目工作区「上次选中」 |
 | `labeltrace.session` | `{ token, user: { id, username } }` | 登录会话 |
 | `labeltrace.theme` | 独立标量 | 设备 UI 偏好（非项目/会话域） |
 
@@ -28,7 +28,7 @@ labeltrace.project = {
   id, name,
   library: {
     browseKind,
-    folder: { id, name, video: { id, name, extractJobId } | null } | null
+    current: { id, name, video: { id, name, extractJobId } | null } | null
   },
   dataset: { id, name, assetId, versionId } | null
 }
@@ -36,8 +36,8 @@ labeltrace.project = {
 
 ## 硬规则
 
-1. **子随父**：换父级 id（如换项目 / 换目录 / 换数据集）MUST 清空或替换其整棵子树。
-2. **勿平铺兄弟**：`folderId`、`extractJobId`、`datasetId` 等不得作为互不相关的根级 key 并列；应挂在归属父对象下。
+1. **子随父**：换父级 id（如换项目 / 换素材库 / 换数据集）MUST 清空或替换其整棵子树。
+2. **勿平铺兄弟**：`libraryId`、`extractJobId`、`datasetId` 等不得作为互不相关的根级 key 并列；应挂在归属父对象下。
 3. **跨域分离**：Project 工作区、Session、Theme 分 key；禁止把 token 塞进 project，或把 dataset 塞进 session。
 4. **提示非真相**：localStorage 仅「上次选中」提示；打开页面 MUST 用 API 校验归属，不符则清空对应字段。
 5. **实现入口**：项目工作区读写走 `frontend/src/lib/workspaceStorage.ts`；会话走 `api.ts` 的 session helpers；新增偏好先问归属再决定挂哪一层。

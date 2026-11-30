@@ -7,7 +7,7 @@ import type {
   AssetsPage,
   Dataset,
   ExtractJob,
-  Folder,
+  Library,
   FrameCandidate,
   Tag,
 } from '../lib/types'
@@ -29,11 +29,11 @@ import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import {
   getStoredBrowseKind,
-  getStoredFolderId,
+  getStoredLibraryId,
   getStoredLibraryVideo,
   setStoredBrowseKind,
   setStoredExtractJobId,
-  setStoredFolder,
+  setStoredLibrary,
   setStoredLibraryVideo,
 } from '../lib/workspaceStorage'
 
@@ -41,12 +41,18 @@ const PAGE_SIZE = 60
 
 type BrowseKind = 'video' | 'image'
 
+function formatCreatedAt(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString()
+}
+
 function LibraryInner() {
   const projectId = useAppStore((s) => s.projectId)!
   const { canWrite } = useProjectRoles(projectId)
-  const [trail, setTrail] = useState<Folder[]>([])
-  const [childFolders, setChildFolders] = useState<Folder[]>([])
-  const [folder, setFolder] = useState<Folder | null>(null)
+  const [trail, setTrail] = useState<Library[]>([])
+  const [childLibraries, setChildLibraries] = useState<Library[]>([])
+  const [library, setLibrary] = useState<Library | null>(null)
   const [browseKind, setBrowseKind] = useState<BrowseKind>(getStoredBrowseKind())
   const [assets, setAssets] = useState<Asset[]>([])
   const [total, setTotal] = useState(0)
@@ -60,7 +66,7 @@ function LibraryInner() {
   const [frames, setFrames] = useState<FrameCandidate[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [stride, setStride] = useState(30)
-  const [newFolderName, setNewFolderName] = useState('')
+  const [newLibraryName, setNewLibraryName] = useState('')
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [projectTags, setProjectTags] = useState<Tag[]>([])
   const [targetDatasetId, setTargetDatasetId] = useState('')
@@ -76,10 +82,10 @@ function LibraryInner() {
     y: number
     asset: Asset
   } | null>(null)
-  const [folderMenu, setFolderMenu] = useState<{
+  const [libraryMenu, setLibraryMenu] = useState<{
     x: number
     y: number
-    folder: Folder
+    library: Library
   } | null>(null)
   const [tagEditor, setTagEditor] = useState<{
     asset: Asset
@@ -91,7 +97,7 @@ function LibraryInner() {
     mode: 'library' | 'frames'
   } | null>(null)
 
-  const currentParentId = folder?.id ?? null
+  const currentParentId = library?.id ?? null
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const openLibraryLightbox = (assetId: string) => {
@@ -135,19 +141,19 @@ function LibraryInner() {
   }
 
   const navSeqRef = useRef(0)
-  const folderRef = useRef<Folder | null>(null)
+  const libraryRef = useRef<Library | null>(null)
 
   const loadChildren = useCallback(
     async (parentId: string | null) => {
       const q = parentId ? `?parent_id=${parentId}` : ''
-      return api<Folder[]>(`/v1/projects/${projectId}/folders${q}`)
+      return api<Library[]>(`/v1/projects/${projectId}/libraries${q}`)
     },
     [projectId],
   )
 
   const loadAssetsPage = useCallback(
     async (
-      folderId: string,
+      libraryId: string,
       kind: BrowseKind,
       pageIndex: number,
       seq?: number,
@@ -156,10 +162,10 @@ function LibraryInner() {
       const other: BrowseKind = kind === 'video' ? 'image' : 'video'
       const [data, otherPage] = await Promise.all([
         api<AssetsPage>(
-          `/v1/folders/${folderId}/assets?media_kind=${kind}&limit=${PAGE_SIZE}&offset=${offset}`,
+          `/v1/libraries/${libraryId}/assets?media_kind=${kind}&limit=${PAGE_SIZE}&offset=${offset}`,
         ),
         api<AssetsPage>(
-          `/v1/folders/${folderId}/assets?media_kind=${other}&limit=1&offset=0`,
+          `/v1/libraries/${libraryId}/assets?media_kind=${other}&limit=1&offset=0`,
         ),
       ])
       if (seq != null && seq !== navSeqRef.current) return
@@ -251,23 +257,23 @@ function LibraryInner() {
     [loadVideoJobs, openExtractJob, projectId],
   )
 
-  folderRef.current = folder
+  libraryRef.current = library
 
-  const enterFolder = useCallback(
+  const enterLibrary = useCallback(
     async (
-      next: Folder | null,
-      nextTrail: Folder[],
+      next: Library | null,
+      nextTrail: Library[],
       opts?: { restoreVideo?: boolean },
     ) => {
       if (next && next.project_id !== projectId) {
-        setStoredFolder(null, { projectId })
-        appToast.error('该目录不属于当前项目')
+        setStoredLibrary(null, { projectId })
+        appToast.error('该素材库不属于当前项目')
         return
       }
       const seq = ++navSeqRef.current
       // 先同步提交导航态，避免异步加载返回后仍停留在旧面包屑
       flushSync(() => {
-        setFolder(next)
+        setLibrary(next)
         setTrail(nextTrail)
         setVideoCount(0)
         setImageCount(0)
@@ -279,17 +285,17 @@ function LibraryInner() {
         setExtractJob(null)
         setFrames([])
         setVideoJobs([])
-        if (!next) setChildFolders([])
+        if (!next) setChildLibraries([])
       })
       try {
         if (next) {
-          setStoredFolder({ id: next.id, name: next.name }, { projectId })
+          setStoredLibrary({ id: next.id, name: next.name }, { projectId })
           const [kids] = await Promise.all([
             loadChildren(next.id),
             loadAssetsPage(next.id, browseKind, 0, seq),
           ])
           if (seq !== navSeqRef.current) return
-          setChildFolders(kids)
+          setChildLibraries(kids)
           if (opts?.restoreVideo) {
             const hint = getStoredLibraryVideo()
             if (hint?.id) {
@@ -298,7 +304,7 @@ function LibraryInner() {
                 if (seq !== navSeqRef.current) return
                 if (
                   video.project_id === projectId &&
-                  video.folder_id === next.id &&
+                  video.library_id === next.id &&
                   video.media_kind === 'video'
                 ) {
                   await selectVideo(video)
@@ -312,10 +318,10 @@ function LibraryInner() {
             }
           }
         } else {
-          setStoredFolder(null, { projectId })
+          setStoredLibrary(null, { projectId })
           const kids = await loadChildren(null)
           if (seq !== navSeqRef.current) return
-          setChildFolders(kids)
+          setChildLibraries(kids)
         }
       } catch (e) {
         if (seq !== navSeqRef.current) return
@@ -332,8 +338,8 @@ function LibraryInner() {
       try {
         const roots = await loadChildren(null)
         if (cancelled) return
-        setChildFolders(roots)
-        setFolder(null)
+        setChildLibraries(roots)
+        setLibrary(null)
         setTrail([])
         setAssets([])
 
@@ -355,17 +361,17 @@ function LibraryInner() {
           /* 数据集/标签列表失败不阻塞素材库 */
         }
 
-        const savedId = getStoredFolderId()
+        const savedId = getStoredLibraryId()
         if (savedId) {
           try {
-            const f = await api<Folder>(`/v1/folders/${savedId}`)
+            const f = await api<Library>(`/v1/libraries/${savedId}`)
             if (!cancelled && f.project_id === projectId) {
-              await enterFolder(f, [f], { restoreVideo: true })
+              await enterLibrary(f, [f], { restoreVideo: true })
             } else {
-              setStoredFolder(null, { projectId })
+              setStoredLibrary(null, { projectId })
             }
           } catch {
-            setStoredFolder(null, { projectId })
+            setStoredLibrary(null, { projectId })
           }
         }
       } catch (e) {
@@ -381,7 +387,7 @@ function LibraryInner() {
   }, [projectId])
 
   const refreshAfterIngest = useCallback(async () => {
-    const at = folderRef.current
+    const at = libraryRef.current
     const seq = navSeqRef.current
     try {
       if (at) {
@@ -389,13 +395,13 @@ function LibraryInner() {
           loadChildren(at.id),
           loadAssetsPage(at.id, browseKind, page, seq),
         ])
-        // 用户已切走目录则丢弃过期刷新，避免写回旧列表
-        if (seq !== navSeqRef.current || folderRef.current?.id !== at.id) return
-        setChildFolders(kids)
+        // 用户已切走素材库则丢弃过期刷新，避免写回旧列表
+        if (seq !== navSeqRef.current || libraryRef.current?.id !== at.id) return
+        setChildLibraries(kids)
       } else {
         const kids = await loadChildren(null)
-        if (seq !== navSeqRef.current || folderRef.current != null) return
-        setChildFolders(kids)
+        if (seq !== navSeqRef.current || libraryRef.current != null) return
+        setChildLibraries(kids)
       }
     } catch (e) {
       if (seq !== navSeqRef.current) return
@@ -406,7 +412,7 @@ function LibraryInner() {
   const switchBrowseKind = async (kind: BrowseKind) => {
     setBrowseKind(kind)
     setStoredBrowseKind(kind, { projectId })
-    if (kind === browseKind || !folder) return
+    if (kind === browseKind || !library) return
     setSelectedVideo(null)
     setSelectedImage(null)
     setExtractJob(null)
@@ -415,7 +421,7 @@ function LibraryInner() {
     if (kind !== 'video') setStoredLibraryVideo(null, { projectId })
     await run('assets', async () => {
       try {
-        await loadAssetsPage(folder.id, kind, 0)
+        await loadAssetsPage(library.id, kind, 0)
       } catch (e) {
         appToast.error(formatError(e))
       }
@@ -423,63 +429,75 @@ function LibraryInner() {
   }
 
   const goPage = async (nextPage: number) => {
-    if (!folder || nextPage < 0 || nextPage >= pageCount) return
+    if (!library || nextPage < 0 || nextPage >= pageCount) return
     await run('assets', async () => {
       try {
-        await loadAssetsPage(folder.id, browseKind, nextPage)
+        await loadAssetsPage(library.id, browseKind, nextPage)
       } catch (e) {
         appToast.error(formatError(e))
       }
     })
   }
 
-  const createFolder = async () => {
-    const name = newFolderName.trim()
-    if (!name) return
-    await run('create-folder', async () => {
-    try {
-      const created = await api<Folder>(`/v1/projects/${projectId}/folders`, {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          parent_id: currentParentId,
-        }),
+  const createLibrary = async (opts?: { prompt?: boolean }) => {
+    let name = newLibraryName.trim()
+    if (opts?.prompt || !name) {
+      const next = await appPrompt({
+        title: library ? '新建子素材库' : '创建素材库',
+        label: '素材库名称',
+        confirmLabel: '创建',
       })
-      setNewFolderName('')
-      appToast.success(`已创建目录：${created.path}`)
-      await enterFolder(created, [...trail, created])
-    } catch (e) {
-      appToast.error(formatError(e))
+      if (next == null) return
+      name = next.trim()
     }
+    if (!name) return
+    await run('create-library', async () => {
+      try {
+        const created = await api<Library>(
+          `/v1/projects/${projectId}/libraries`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              name,
+              parent_id: currentParentId,
+            }),
+          },
+        )
+        setNewLibraryName('')
+        appToast.success(`已创建素材库：${created.path}`)
+        await enterLibrary(created, [...trail, created])
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
     })
   }
 
-  const renameFolder = async (target: Folder) => {
+  const renameLibrary = async (target: Library) => {
     const next = await appPrompt({
-      title: '重命名目录',
-      label: '目录名称',
+      title: '重命名素材库',
+      label: '素材库名称',
       defaultValue: target.name,
       confirmLabel: '保存',
     })
     if (next == null) return
     const name = next.trim()
     if (!name || name === target.name) return
-    await run('rename-folder', async () => {
+    await run('rename-library', async () => {
     try {
-      const updated = await api<Folder>(`/v1/folders/${target.id}`, {
+      const updated = await api<Library>(`/v1/libraries/${target.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ name }),
       })
-      appToast.success(`已重命名目录：${updated.path}`)
-      if (folder?.id === updated.id) {
+      appToast.success(`已重命名素材库：${updated.path}`)
+      if (library?.id === updated.id) {
         const nextTrail = [...trail]
         const i = nextTrail.findIndex((f) => f.id === updated.id)
         if (i >= 0) nextTrail[i] = updated
-        await enterFolder(updated, nextTrail.length ? nextTrail : [updated])
-      } else if (folder) {
-        setChildFolders(await loadChildren(folder.id))
+        await enterLibrary(updated, nextTrail.length ? nextTrail : [updated])
+      } else if (library) {
+        setChildLibraries(await loadChildren(library.id))
       } else {
-        setChildFolders(await loadChildren(null))
+        setChildLibraries(await loadChildren(null))
       }
     } catch (e) {
       appToast.error(formatError(e))
@@ -487,23 +505,23 @@ function LibraryInner() {
     })
   }
 
-  const deleteFolder = async (target: Folder) => {
+  const deleteLibrary = async (target: Library) => {
     const ok = await appConfirm({
-      title: '删除目录',
-      description: `删除「${target.path}」及其全部子目录与其中的素材？仍被数据集或版本引用的素材会导致整次失败。服务器硬链接入库的源文件不会删除。`,
-      confirmLabel: '删除目录',
+      title: '删除素材库',
+      description: `删除「${target.path}」及其全部子素材库与其中的素材？仍被数据集或版本引用的素材会导致整次失败。服务器硬链接入库的源文件不会删除。`,
+      confirmLabel: '删除素材库',
       danger: true,
     })
     if (!ok) return
-    await run(`delete-folder:${target.id}`, async () => {
+    await run(`delete-library:${target.id}`, async () => {
       try {
         const result = await api<{
-          deleted_folders: number
+          deleted_libraries: number
           deleted_assets: number
-        }>(`/v1/folders/${target.id}`, { method: 'DELETE' })
+        }>(`/v1/libraries/${target.id}`, { method: 'DELETE' })
         const inDeletedSubtree =
-          folder?.id === target.id ||
-          Boolean(folder?.path.startsWith(`${target.path}/`))
+          library?.id === target.id ||
+          Boolean(library?.path.startsWith(`${target.path}/`))
         if (inDeletedSubtree) {
           const parentTrail = trail.filter(
             (f) => f.id !== target.id && !f.path.startsWith(`${target.path}/`),
@@ -511,14 +529,14 @@ function LibraryInner() {
           const parent = parentTrail.length
             ? parentTrail[parentTrail.length - 1]
             : null
-          await enterFolder(parent, parentTrail)
-        } else if (folder) {
-          setChildFolders(await loadChildren(folder.id))
+          await enterLibrary(parent, parentTrail)
+        } else if (library) {
+          setChildLibraries(await loadChildren(library.id))
         } else {
-          setChildFolders(await loadChildren(null))
+          setChildLibraries(await loadChildren(null))
         }
         appToast.success(
-          `已删除 ${result.deleted_folders} 个目录、${result.deleted_assets} 个素材`,
+          `已删除 ${result.deleted_libraries} 个素材库、${result.deleted_assets} 个素材`,
         )
       } catch (e) {
         appToast.error(formatError(e))
@@ -542,7 +560,7 @@ function LibraryInner() {
         method: 'PATCH',
         body: JSON.stringify({ filename }),
       })
-      if (folder) await loadAssetsPage(folder.id, browseKind, page)
+      if (library) await loadAssetsPage(library.id, browseKind, page)
       if (selectedVideo?.id === updated.id) setSelectedVideo(updated)
       if (selectedImage?.id === updated.id) setSelectedImage(updated)
       appToast.success(`已重命名：${updated.filename}`)
@@ -606,7 +624,7 @@ function LibraryInner() {
         setStoredLibraryVideo(null, { projectId })
       }
       if (selectedImage?.id === asset.id) setSelectedImage(null)
-      if (folder) await loadAssetsPage(folder.id, browseKind, page)
+      if (library) await loadAssetsPage(library.id, browseKind, page)
       appToast.success(`已删除：${asset.filename}`)
     } catch (e) {
       appToast.error(formatError(e))
@@ -615,10 +633,10 @@ function LibraryInner() {
   }
 
   useEffect(() => {
-    if (!assetMenu && !folderMenu) return
+    if (!assetMenu && !libraryMenu) return
     const close = () => {
       setAssetMenu(null)
-      setFolderMenu(null)
+      setLibraryMenu(null)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close()
@@ -631,11 +649,11 @@ function LibraryInner() {
       window.removeEventListener('scroll', close, true)
       window.removeEventListener('keydown', onKey)
     }
-  }, [assetMenu, folderMenu])
+  }, [assetMenu, libraryMenu])
 
   const upload = async (files: FileList | File[]) => {
-    if (!folder) {
-      appToast.error('请先创建或选择一个目录，再上传')
+    if (!library) {
+      appToast.error('请先创建或选择一个素材库，再上传')
       return
     }
     const list = Array.from(files)
@@ -655,7 +673,7 @@ function LibraryInner() {
         })
         const fd = new FormData()
         fd.append('file', file)
-        const asset = await api<Asset>(`/v1/folders/${folder.id}/assets`, {
+        const asset = await api<Asset>(`/v1/libraries/${library.id}/assets`, {
           method: 'POST',
           body: fd,
         })
@@ -674,11 +692,11 @@ function LibraryInner() {
             : browseKind
       setBrowseKind(prefer)
       setStoredBrowseKind(prefer, { projectId })
-      await loadAssetsPage(folder.id, prefer, 0)
+      await loadAssetsPage(library.id, prefer, 0)
       if (lastVideo) {
         setBrowseKind('video')
         setStoredBrowseKind('video', { projectId })
-        await loadAssetsPage(folder.id, 'video', 0)
+        await loadAssetsPage(library.id, 'video', 0)
         await selectVideo(lastVideo)
       }
       const parts: string[] = []
@@ -743,7 +761,7 @@ function LibraryInner() {
           )
         }
         appToast.success(
-          `抽帧完成，共 ${fr.length} 帧（按时间升序；不进入目录列表）`,
+          `抽帧完成，共 ${fr.length} 帧（按时间升序；不进入素材库列表）`,
           { id: 'extract' },
         )
         return
@@ -829,34 +847,34 @@ function LibraryInner() {
         <div>
           <h1>素材库</h1>
           <p>
-            目录归档源素材（视频 / 上传图，分页浏览）。抽帧图只在所选视频的任务下审查，不进目录列表。
+            用素材库归档源素材（视频 / 上传图，分页浏览）。抽帧图只在所选视频的任务下审查，不进素材库列表。
           </p>
         </div>
         {canWrite ? (
           <label
             className="lt-btn lt-btn-primary"
             style={{
-              cursor: folder && !uploadProgress ? 'pointer' : 'not-allowed',
-              opacity: folder && !uploadProgress ? 1 : 0.65,
+              cursor: library && !uploadProgress ? 'pointer' : 'not-allowed',
+              opacity: library && !uploadProgress ? 1 : 0.65,
               pointerEvents: uploadProgress ? 'none' : undefined,
             }}
             title={
               uploadProgress
                 ? `正在上传 ${uploadProgress.name}`
-                : folder
-                  ? '上传到当前目录'
-                  : '请先选择目录'
+                : library
+                  ? '上传到当前素材库'
+                  : '请先选择素材库'
             }
           >
             {uploadProgress
               ? `上传中 ${uploadProgress.index}/${uploadProgress.total}…`
-              : '上传到当前目录'}
+              : '上传到当前素材库'}
             <input
               type="file"
               accept="video/*,image/*"
               multiple
               hidden
-              disabled={!folder || uploadProgress != null}
+              disabled={!library || uploadProgress != null}
               onChange={(e) => {
                 if (e.target.files?.length) void upload(e.target.files)
                 e.target.value = ''
@@ -885,184 +903,308 @@ function LibraryInner() {
         onSucceeded={() => void refreshAfterIngest()}
       />
 
-      <div
-        className="lt-panel"
-        style={{
-          padding: '0.85rem',
-          marginBottom: '1rem',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 8,
-          alignItems: 'center',
-        }}
-      >
-        <nav
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 4,
-            alignItems: 'center',
-          }}
-        >
-          <button
-            type="button"
-            className="lt-btn lt-btn-ghost"
-            disabled={is('nav-root')}
-            onClick={() =>
-              void run('nav-root', async () => {
-                await enterFolder(null, [])
-              })
-            }
+      {!library ? (
+        <section className="lt-panel" style={{ padding: '0.85rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 8,
+              alignItems: 'center',
+              marginBottom: '0.85rem',
+            }}
           >
-            {is('nav-root') ? '返回中…' : '根目录'}
-          </button>
-          {trail.map((f, i) => (
-            <span
-              key={f.id}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            <h2 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600 }}>
+              全部素材库
+            </h2>
+            <span style={{ flex: 1 }} />
+            {canWrite ? (
+              <button
+                type="button"
+                className="lt-btn lt-btn-primary"
+                disabled={is('create-library')}
+                onClick={() => void createLibrary({ prompt: true })}
+              >
+                {is('create-library') ? '创建中…' : '创建素材库'}
+              </button>
+            ) : null}
+          </div>
+          {childLibraries.length === 0 ? (
+            <StateBlock
+              title="还没有素材库"
+              description="按规格须先创建素材库，再上传素材。点右上角「创建素材库」开始。"
+            />
+          ) : (
+            <div className="lt-table-wrap">
+              <table className="lt-table">
+                <thead>
+                  <tr>
+                    <th>素材库名称</th>
+                    <th>图片数量 / 子素材库</th>
+                    <th>创建时间</th>
+                    <th>创建人</th>
+                    {canWrite ? <th style={{ textAlign: 'right' }}>操作</th> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {childLibraries.map((f) => (
+                    <tr
+                      key={f.id}
+                      onClick={() => void enterLibrary(f, [f])}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        if (!canWrite) return
+                        setAssetMenu(null)
+                        setLibraryMenu({
+                          library: f,
+                          x: Math.max(
+                            8,
+                            Math.min(e.clientX, window.innerWidth - 148 - 8),
+                          ),
+                          y: Math.max(
+                            8,
+                            Math.min(e.clientY, window.innerHeight - 88 - 8),
+                          ),
+                        })
+                      }}
+                    >
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{f.name}</div>
+                        <div
+                          className="mono"
+                          style={{
+                            fontSize: 11,
+                            color: 'var(--lt-fg-subtle)',
+                          }}
+                        >
+                          视频 {f.video_count ?? 0}
+                        </div>
+                      </td>
+                      <td className="mono">
+                        {f.image_count ?? 0} / {f.child_count ?? 0}
+                      </td>
+                      <td>{formatCreatedAt(f.created_at)}</td>
+                      <td>
+                        {f.created_by_username || f.created_by || '—'}
+                      </td>
+                      {canWrite ? (
+                        <td
+                          className="lt-table-actions"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="lt-btn"
+                            disabled={is('rename-library')}
+                            onClick={() => void renameLibrary(f)}
+                          >
+                            重命名
+                          </button>
+                          <button
+                            type="button"
+                            className="lt-btn lt-btn-danger"
+                            disabled={is(`delete-library:${f.id}`)}
+                            onClick={() => void deleteLibrary(f)}
+                          >
+                            {is(`delete-library:${f.id}`) ? '删除中…' : '删除'}
+                          </button>
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          <div
+            className="lt-panel"
+            style={{
+              padding: '0.85rem',
+              marginBottom: '1rem',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 8,
+              alignItems: 'center',
+            }}
+          >
+            <nav
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 4,
+                alignItems: 'center',
+              }}
             >
-              <span className="lt-muted">/</span>
               <button
                 type="button"
                 className="lt-btn lt-btn-ghost"
-                onClick={() => void enterFolder(f, trail.slice(0, i + 1))}
+                disabled={is('nav-root')}
+                onClick={() =>
+                  void run('nav-root', async () => {
+                    await enterLibrary(null, [])
+                  })
+                }
               >
-                {f.name}
+                {is('nav-root') ? '返回中…' : '全部'}
               </button>
-            </span>
-          ))}
-        </nav>
-        <span style={{ flex: 1 }} />
-        {canWrite ? (
-          <>
-            <input
-              className="lt-input"
-              placeholder={folder ? '在此目录下新建子目录' : '新建根目录名称'}
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void createFolder()}
-              style={{ maxWidth: 220 }}
-            />
-            <button
-              type="button"
-              className="lt-btn"
-              disabled={is('create-folder') || !newFolderName.trim()}
-              onClick={() => void createFolder()}
-            >
-              新建目录
-            </button>
-            {folder ? (
+              {trail.map((f, i) => (
+                <span
+                  key={f.id}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <span className="lt-muted">/</span>
+                  <button
+                    type="button"
+                    className="lt-btn lt-btn-ghost"
+                    onClick={() => void enterLibrary(f, trail.slice(0, i + 1))}
+                  >
+                    {f.name}
+                  </button>
+                </span>
+              ))}
+            </nav>
+            <span style={{ flex: 1 }} />
+            {canWrite ? (
               <>
+                <input
+                  className="lt-input"
+                  placeholder="在此下新建子素材库"
+                  value={newLibraryName}
+                  onChange={(e) => setNewLibraryName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && void createLibrary()}
+                  style={{ maxWidth: 220 }}
+                />
                 <button
                   type="button"
                   className="lt-btn"
-                  disabled={is('rename-folder')}
-                  onClick={() => void renameFolder(folder)}
+                  disabled={is('create-library') || !newLibraryName.trim()}
+                  onClick={() => void createLibrary()}
                 >
-                  重命名当前目录
+                  新建子素材库
+                </button>
+                <button
+                  type="button"
+                  className="lt-btn"
+                  disabled={is('rename-library')}
+                  onClick={() => void renameLibrary(library)}
+                >
+                  重命名当前素材库
                 </button>
                 <button
                   type="button"
                   className="lt-btn lt-btn-danger"
-                  disabled={is(`delete-folder:${folder.id}`)}
-                  onClick={() => void deleteFolder(folder)}
+                  disabled={is(`delete-library:${library.id}`)}
+                  onClick={() => void deleteLibrary(library)}
                 >
-                  {is(`delete-folder:${folder.id}`)
+                  {is(`delete-library:${library.id}`)
                     ? '删除中…'
-                    : '删除当前目录'}
+                    : '删除当前素材库'}
                 </button>
               </>
             ) : null}
-          </>
-        ) : null}
-      </div>
+          </div>
 
-      <div className="lt-library-layout">
-        <section className="lt-panel lt-library-dirs">
-          <h2 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>子目录</h2>
-          {childFolders.length === 0 ? (
-            <StateBlock
-              title={folder ? '无子目录' : '还没有目录'}
-              description={
-                folder
-                  ? '可在上方新建子目录，或直接上传到当前目录。'
-                  : '按规格须先创建目录，再上传素材。'
-              }
-            />
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {childFolders.map((f) => (
-                <div
-                  key={f.id}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    if (!canWrite) return
-                    setAssetMenu(null)
-                    setFolderMenu({
-                      folder: f,
-                      x: Math.max(
-                        8,
-                        Math.min(e.clientX, window.innerWidth - 148 - 8),
-                      ),
-                      y: Math.max(
-                        8,
-                        Math.min(e.clientY, window.innerHeight - 88 - 8),
-                      ),
-                    })
+          <div className="lt-library-layout">
+            <div className="lt-library-main">
+            <section className="lt-panel lt-library-dirs">
+              <h2 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>
+                子素材库
+              </h2>
+              {childLibraries.length === 0 ? (
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 13,
+                    color: 'var(--lt-fg-muted)',
                   }}
                 >
-                  <button
-                    type="button"
-                    className="lt-btn"
-                    title={f.path}
-                    style={{
-                      width: '100%',
-                      justifyContent: 'flex-start',
-                      height: 'auto',
-                      padding: '0.55rem 0.65rem',
-                      minWidth: 0,
-                    }}
-                    onClick={() => void enterFolder(f, [...trail, f])}
-                  >
-                    <span style={{ textAlign: 'left', minWidth: 0, width: '100%' }}>
-                      <div
+                  暂无子素材库
+                  {canWrite ? '，可在上方新建，或直接在下方上传素材。' : '。'}
+                </p>
+              ) : (
+                <div className="lt-library-child-grid">
+                  {childLibraries.map((f) => (
+                    <div
+                      key={f.id}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        if (!canWrite) return
+                        setAssetMenu(null)
+                        setLibraryMenu({
+                          library: f,
+                          x: Math.max(
+                            8,
+                            Math.min(e.clientX, window.innerWidth - 148 - 8),
+                          ),
+                          y: Math.max(
+                            8,
+                            Math.min(e.clientY, window.innerHeight - 88 - 8),
+                          ),
+                        })
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        title={f.path}
                         style={{
-                          fontWeight: 600,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                          width: '100%',
+                          justifyContent: 'flex-start',
+                          height: 'auto',
+                          padding: '0.65rem 0.75rem',
+                          minWidth: 0,
                         }}
+                        onClick={() => void enterLibrary(f, [...trail, f])}
                       >
-                        {f.name}
-                      </div>
-                      <div
-                        className="mono"
-                        style={{
-                          fontSize: 11,
-                          color: 'var(--lt-fg-subtle)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        视频 {f.video_count ?? 0} · 图片 {f.image_count ?? 0}
-                      </div>
-                    </span>
-                  </button>
+                        <span
+                          style={{
+                            textAlign: 'left',
+                            minWidth: 0,
+                            width: '100%',
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontWeight: 600,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {f.name}
+                          </div>
+                          <div
+                            className="mono"
+                            style={{
+                              fontSize: 11,
+                              color: 'var(--lt-fg-subtle)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            视频 {f.video_count ?? 0} · 图片 {f.image_count ?? 0}
+                            {' · '}子库 {f.child_count ?? 0}
+                          </div>
+                        </span>
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
+              )}
+            </section>
 
-        <section className="lt-panel lt-library-browse">
-          {!folder ? (
-            <StateBlock
-              title="请选择目录"
-              description="点左侧子目录或上方面包屑进入后，即可分页浏览视频与上传图片。"
-            />
-          ) : (
-            <>
+            <section className="lt-panel lt-library-browse">
+              <h2 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>
+                素材
+              </h2>
               <div
                 style={{
                   display: 'flex',
@@ -1122,8 +1264,8 @@ function LibraryInner() {
                   title={browseKind === 'video' ? '暂无视频' : '暂无上传图片'}
                   description={
                     browseKind === 'video'
-                      ? '上传 mp4 / mov 等到当前目录。抽帧产生的图不会出现在这里。'
-                      : '上传图片到当前目录；抽帧帧请在右侧视频任务中查看。'
+                      ? '上传 mp4 / mov 等到当前素材库。抽帧产生的图不会出现在这里。'
+                      : '上传图片到当前素材库；抽帧帧请在右侧视频任务中查看。'
                   }
                 />
               ) : (
@@ -1141,7 +1283,7 @@ function LibraryInner() {
                           if (!canWrite) return
                           const menuW = 148
                           const menuH = 108
-                          setFolderMenu(null)
+                          setLibraryMenu(null)
                           setAssetMenu({
                             asset: a,
                             x: Math.max(
@@ -1240,11 +1382,10 @@ function LibraryInner() {
                   })}
                 </div>
               )}
-            </>
-          )}
-        </section>
+            </section>
+            </div>
 
-        <section className="lt-panel lt-library-detail">
+            <section className="lt-panel lt-library-detail">
           {selectedVideo ? (
             <div className="lt-library-detail-stack">
               <div>
@@ -1380,7 +1521,7 @@ function LibraryInner() {
                     >
                       {extractJob
                         ? `任务 ${extractJob.status} · 已选 ${selected.size} / ${frames.length}`
-                        : '抽帧后在此按时间审查（不进左侧目录）'}
+                        : '抽帧后在此按时间审查（不进左侧素材库列表）'}
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1526,11 +1667,13 @@ function LibraryInner() {
           ) : (
             <StateBlock
               title="选择素材"
-              description="在中间网格点选视频以预览并抽帧；点选上传图片可预览。抽帧结果只出现在本栏，不会混进目录封面。"
+              description="在中间网格点选视频以预览并抽帧；点选上传图片可预览。抽帧结果只出现在本栏，不会混进素材库封面。"
             />
           )}
-        </section>
-      </div>
+            </section>
+          </div>
+        </>
+      )}
       {assetMenu ? (
         <div
           className="lt-context-menu"
@@ -1648,19 +1791,19 @@ function LibraryInner() {
           </div>
         </div>
       ) : null}
-      {folderMenu ? (
+      {libraryMenu ? (
         <div
           className="lt-context-menu"
-          style={{ left: folderMenu.x, top: folderMenu.y }}
+          style={{ left: libraryMenu.x, top: libraryMenu.y }}
           onContextMenu={(e) => e.preventDefault()}
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
             onClick={() => {
-              const target = folderMenu.folder
-              setFolderMenu(null)
-              void renameFolder(target)
+              const target = libraryMenu.library
+              setLibraryMenu(null)
+              void renameLibrary(target)
             }}
           >
             重命名
@@ -1668,16 +1811,16 @@ function LibraryInner() {
           <button
             type="button"
             className="danger"
-            disabled={is(`delete-folder:${folderMenu.folder.id}`)}
+            disabled={is(`delete-library:${libraryMenu.library.id}`)}
             onClick={() => {
-              const target = folderMenu.folder
-              setFolderMenu(null)
-              void deleteFolder(target)
+              const target = libraryMenu.library
+              setLibraryMenu(null)
+              void deleteLibrary(target)
             }}
           >
-            {is(`delete-folder:${folderMenu.folder.id}`)
+            {is(`delete-library:${libraryMenu.library.id}`)
               ? '删除中…'
-              : '删除目录'}
+              : '删除素材库'}
           </button>
         </div>
       ) : null}

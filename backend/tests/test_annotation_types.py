@@ -18,10 +18,10 @@ def _setup(client: TestClient) -> tuple[str, str, str]:
         "/api/v1/projects", json={"name": "多类型"}, headers=_h("u")
     ).json()["id"]
     folder = client.post(
-        f"/api/v1/projects/{pid}/folders", json={"name": "F"}, headers=_h("u")
+        f"/api/v1/projects/{pid}/libraries", json={"name": "F"}, headers=_h("u")
     ).json()["id"]
     img = client.post(
-        f"/api/v1/folders/{folder}/assets",
+        f"/api/v1/libraries/{folder}/assets",
         headers=_h("u"),
         files={"file": ("a.png", PNG, "image/png")},
     ).json()["id"]

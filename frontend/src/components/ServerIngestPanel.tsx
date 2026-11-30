@@ -59,7 +59,7 @@ export function ServerIngestPanel({
   projectId: string
   mode?: 'library' | 'dataset'
   defaultDatasetId?: string | null
-  /** 某次加载从进行中变为成功时回调（用于刷新目录/数据集列表） */
+  /** 某次加载从进行中变为成功时回调（用于刷新素材库/数据集列表） */
   onSucceeded?: (run: IngestRun) => void
 }) {
   const { isOwner } = useProjectRoles(projectId)

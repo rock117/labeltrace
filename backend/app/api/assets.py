@@ -22,7 +22,7 @@ from app.core.errors import ForbiddenError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.asset import Asset
-from app.models.folder import Folder
+from app.models.library import Library
 from app.models.frame_extract_job import FrameExtractJob
 from app.services.assets import (
     content_disposition_attachment,
@@ -30,9 +30,9 @@ from app.services.assets import (
     get_asset_for_member,
     move_asset,
     read_asset_bytes,
-    upload_image_to_folder,
+    upload_image_to_library,
 )
-from app.services.video import VIDEO_EXTS, upload_video_to_folder
+from app.services.video import VIDEO_EXTS, upload_video_to_library
 from app.storage.factory import get_blob_store
 from pathlib import PurePosixPath
 
@@ -44,7 +44,7 @@ class AssetOut(BaseModel):
     id: UUID
     project_id: UUID
     media_kind: Literal["image", "video", "frame"]
-    folder_id: UUID | None
+    library_id: UUID | None
     library_visible: bool
     origin: str
     content_hash: str
@@ -61,46 +61,46 @@ class AssetOut(BaseModel):
     parent_video_id: UUID | None = None
     frame_index: int | None = None
     extract_job_id: UUID | None = None
-    # 视频是否已有成功抽帧任务；图片恒为 false。目录列表填充。
+    # 视频是否已有成功抽帧任务；图片恒为 false。素材库列表填充。
     extracted: bool = False
 
     model_config = {"from_attributes": True}
 
 
-class FolderAssetsPage(BaseModel):
+class LibraryAssetsPage(BaseModel):
     items: list[AssetOut]
     total: int
     limit: int
     offset: int
 
 
-def _ensure_folder_write(
-    db: Session, folder_id: UUID, user_id: str
-) -> Folder:
-    folder = db.get(Folder, folder_id)
-    if folder is None:
-        raise NotFoundError("目录不存在")
-    m = get_membership(db, folder.project_id, user_id)
+def _ensure_library_write(
+    db: Session, library_id: UUID, user_id: str
+) -> Library:
+    library = db.get(Library, library_id)
+    if library is None:
+        raise NotFoundError("素材库不存在")
+    m = get_membership(db, library.project_id, user_id)
     if m is None:
         raise ForbiddenError("不是项目成员")
     if not has_any_role(m, WRITE_ROLES):
         raise ForbiddenError("权限不足")
-    return folder
+    return library
 
 
 @router.post(
-    "/folders/{folder_id}/assets",
+    "/libraries/{library_id}/assets",
     response_model=AssetOut,
     status_code=201,
 )
-def upload_folder_asset(
-    folder_id: UUID,
+def upload_library_asset(
+    library_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     file: UploadFile = File(...),
 ) -> Asset:
     """同步路由：整文件读盘 + 视频 probe/封面 ffmpeg 会占 worker 线程，勿改成 async def 内同步 IO。"""
-    _ensure_folder_write(db, folder_id, user.id)
+    _ensure_library_write(db, library_id, user.id)
     # UploadFile.read() 是 async；同步路由用底层 SpooledTemporaryFile
     data = file.file.read()
     if not data:
@@ -109,17 +109,17 @@ def upload_folder_asset(
     ext = PurePosixPath(name.replace("\\", "/")).suffix.lower()
     ctype = file.content_type or ""
     if ext in VIDEO_EXTS or ctype.startswith("video/"):
-        return upload_video_to_folder(
+        return upload_video_to_library(
             db,
-            folder_id=folder_id,
+            library_id=library_id,
             filename=name,
             data=data,
             content_type=file.content_type,
             user_id=user.id,
         )
-    return upload_image_to_folder(
+    return upload_image_to_library(
         db,
-        folder_id=folder_id,
+        library_id=library_id,
         filename=name,
         data=data,
         content_type=file.content_type,
@@ -127,9 +127,9 @@ def upload_folder_asset(
     )
 
 
-@router.get("/folders/{folder_id}/assets", response_model=FolderAssetsPage)
-def list_folder_assets(
-    folder_id: UUID,
+@router.get("/libraries/{library_id}/assets", response_model=LibraryAssetsPage)
+def list_library_assets(
+    library_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     media_kind: Annotated[
@@ -138,16 +138,16 @@ def list_folder_assets(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> FolderAssetsPage:
-    folder = db.get(Folder, folder_id)
-    if folder is None:
-        raise NotFoundError("目录不存在")
-    m = get_membership(db, folder.project_id, user.id)
+) -> LibraryAssetsPage:
+    library = db.get(Library, library_id)
+    if library is None:
+        raise NotFoundError("素材库不存在")
+    m = get_membership(db, library.project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
     kinds: tuple[str, ...] = (media_kind,) if media_kind else ("image", "video")
     base = (
-        Asset.folder_id == folder_id,
+        Asset.library_id == library_id,
         Asset.library_visible.is_(True),
         Asset.media_kind.in_(kinds),
     )
@@ -180,7 +180,7 @@ def list_folder_assets(
         if asset.id in extracted_ids:
             item.extracted = True
         items.append(item)
-    return FolderAssetsPage(items=items, total=total, limit=limit, offset=offset)
+    return LibraryAssetsPage(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get("/assets/{asset_id}", response_model=AssetOut)
@@ -245,12 +245,16 @@ def get_asset_content(
     # 能力探测，勿 isinstance 具体后端；本地路径可走 Range / FileResponse
     local = store.try_local_path(asset.storage_key)
     if local is not None:
+        # Starlette FileResponse 对非 ASCII filename 不一定带 filename*；显式补 RFC5987
+        disp = content_disposition_attachment(asset.filename).replace(
+            "attachment;", "inline;", 1
+        )
         return FileResponse(
             local,
             media_type=media,
             filename=asset.filename,
             content_disposition_type="inline",
-            headers=extra,
+            headers={**extra, "Content-Disposition": disp},
         )
     if not store.exists(asset.storage_key):
         logger.error(
@@ -288,7 +292,7 @@ async def get_asset_poster(asset_id: UUID) -> Response:
 
 
 class AssetMove(BaseModel):
-    folder_id: UUID = Field(..., description="目标目录")
+    library_id: UUID = Field(..., description="目标素材库")
 
 
 @router.post("/assets/{asset_id}/move", response_model=AssetOut)
@@ -299,7 +303,7 @@ def move_asset_api(
     db: Annotated[Session, Depends(get_db)],
 ) -> Asset:
     return move_asset(
-        db, asset_id=asset_id, target_folder_id=body.folder_id, user_id=user.id
+        db, asset_id=asset_id, target_library_id=body.library_id, user_id=user.id
     )
 
 

@@ -1,4 +1,4 @@
-"""目录树：嵌套创建、同级重名 409、递归删除。"""
+"""素材库树：嵌套创建、同级重名 409、递归删除。"""
 
 from pathlib import Path
 
@@ -12,7 +12,7 @@ def _h(user: str) -> dict[str, str]:
     return {"X-User-Id": user}
 
 
-def test_nested_folder_and_sibling_conflict() -> None:
+def test_nested_library_and_sibling_conflict() -> None:
     with TestClient(app) as client:
         proj = client.post(
             "/api/v1/projects", json={"name": "库测试"}, headers=_h("u1")
@@ -21,24 +21,37 @@ def test_nested_folder_and_sibling_conflict() -> None:
         pid = proj.json()["id"]
 
         root = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "缺陷样本"},
             headers=_h("u1"),
         )
         assert root.status_code == 201
-        assert root.json()["path"] == "缺陷样本"
-        root_id = root.json()["id"]
+        root_body = root.json()
+        assert root_body["path"] == "缺陷样本"
+        assert root_body["created_by"]
+        assert root_body["created_at"]
+        assert root_body["child_count"] == 0
+        root_id = root_body["id"]
 
         child = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "划痕", "parent_id": root_id},
             headers=_h("u1"),
         )
         assert child.status_code == 201
         assert child.json()["path"] == "缺陷样本/划痕"
 
+        tops = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            headers=_h("u1"),
+        )
+        assert tops.status_code == 200
+        top_row = next(f for f in tops.json() if f["id"] == root_id)
+        assert top_row["child_count"] == 1
+        assert top_row["image_count"] == 0
+
         listed = client.get(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             params={"parent_id": root_id},
             headers=_h("u1"),
         )
@@ -46,7 +59,7 @@ def test_nested_folder_and_sibling_conflict() -> None:
         assert [f["name"] for f in listed.json()] == ["划痕"]
 
         dup = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "划痕", "parent_id": root_id},
             headers=_h("u1"),
         )
@@ -54,7 +67,7 @@ def test_nested_folder_and_sibling_conflict() -> None:
         assert dup.json()["code"] == "conflict"
 
 
-def test_child_folder_list_includes_direct_media_counts() -> None:
+def test_child_library_list_includes_direct_media_counts() -> None:
     png = (
         b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
         b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
@@ -63,30 +76,30 @@ def test_child_folder_list_includes_direct_media_counts() -> None:
     )
     with TestClient(app) as client:
         proj = client.post(
-            "/api/v1/projects", json={"name": "目录计数"}, headers=_h("cnt1")
+            "/api/v1/projects", json={"name": "素材库计数"}, headers=_h("cnt1")
         )
         pid = proj.json()["id"]
         root = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "A"},
             headers=_h("cnt1"),
         )
         root_id = root.json()["id"]
         child = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "B", "parent_id": root_id},
             headers=_h("cnt1"),
         )
         child_id = child.json()["id"]
         up = client.post(
-            f"/api/v1/folders/{child_id}/assets",
+            f"/api/v1/libraries/{child_id}/assets",
             headers=_h("cnt1"),
             files={"file": ("a.png", png, "image/png")},
         )
         assert up.status_code == 201, up.text
 
         listed = client.get(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             params={"parent_id": root_id},
             headers=_h("cnt1"),
         )
@@ -96,31 +109,32 @@ def test_child_folder_list_includes_direct_media_counts() -> None:
         assert body[0]["name"] == "B"
         assert body[0]["image_count"] == 1
         assert body[0]["video_count"] == 0
+        assert body[0]["child_count"] == 0
 
 
-def test_delete_empty_folder() -> None:
+def test_delete_empty_library() -> None:
     with TestClient(app) as client:
         proj = client.post(
-            "/api/v1/projects", json={"name": "删空目录"}, headers=_h("del0")
+            "/api/v1/projects", json={"name": "删空素材库"}, headers=_h("del0")
         )
         pid = proj.json()["id"]
         root = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "空"},
             headers=_h("del0"),
         )
         fid = root.json()["id"]
-        deleted = client.delete(f"/api/v1/folders/{fid}", headers=_h("del0"))
+        deleted = client.delete(f"/api/v1/libraries/{fid}", headers=_h("del0"))
         assert deleted.status_code == 200, deleted.text
-        assert deleted.json()["deleted_folders"] == 1
+        assert deleted.json()["deleted_libraries"] == 1
         assert deleted.json()["deleted_assets"] == 0
         listed = client.get(
-            f"/api/v1/projects/{pid}/folders", headers=_h("del0")
+            f"/api/v1/projects/{pid}/libraries", headers=_h("del0")
         )
         assert listed.json() == []
 
 
-def test_delete_folder_subtree_and_assets(tmp_path: Path, monkeypatch) -> None:
+def test_delete_library_subtree_and_assets(tmp_path: Path, monkeypatch) -> None:
     from app.core.config import get_settings
     from app.storage.factory import clear_blob_store_cache
 
@@ -139,17 +153,17 @@ def test_delete_folder_subtree_and_assets(tmp_path: Path, monkeypatch) -> None:
         )
         pid = proj.json()["id"]
         root = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "根"},
             headers=_h("del1"),
         ).json()
         child = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "子", "parent_id": root["id"]},
             headers=_h("del1"),
         ).json()
         up = client.post(
-            f"/api/v1/folders/{child['id']}/assets",
+            f"/api/v1/libraries/{child['id']}/assets",
             headers=_h("del1"),
             files={"file": ("a.png", png, "image/png")},
         )
@@ -157,15 +171,15 @@ def test_delete_folder_subtree_and_assets(tmp_path: Path, monkeypatch) -> None:
         key = up.json()["storage_key"]
 
         deleted = client.delete(
-            f"/api/v1/folders/{root['id']}", headers=_h("del1")
+            f"/api/v1/libraries/{root['id']}", headers=_h("del1")
         )
         assert deleted.status_code == 200, deleted.text
         body = deleted.json()
-        assert body["deleted_folders"] == 2
+        assert body["deleted_libraries"] == 2
         assert body["deleted_assets"] == 1
         assert (
             client.get(
-                f"/api/v1/projects/{pid}/folders", headers=_h("del1")
+                f"/api/v1/projects/{pid}/libraries", headers=_h("del1")
             ).json()
             == []
         )
@@ -175,7 +189,7 @@ def test_delete_folder_subtree_and_assets(tmp_path: Path, monkeypatch) -> None:
     clear_blob_store_cache()
 
 
-def test_delete_folder_rejects_when_asset_referenced(monkeypatch) -> None:
+def test_delete_library_rejects_when_asset_referenced(monkeypatch) -> None:
     png = (
         b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
         b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
@@ -187,32 +201,32 @@ def test_delete_folder_rejects_when_asset_referenced(monkeypatch) -> None:
             "/api/v1/projects", json={"name": "删拒"}, headers=_h("del2")
         )
         pid = proj.json()["id"]
-        folder = client.post(
-            f"/api/v1/projects/{pid}/folders",
+        library = client.post(
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "有引用"},
             headers=_h("del2"),
         ).json()
         up = client.post(
-            f"/api/v1/folders/{folder['id']}/assets",
+            f"/api/v1/libraries/{library['id']}/assets",
             headers=_h("del2"),
             files={"file": ("a.png", png, "image/png")},
         )
         assert up.status_code == 201
         monkeypatch.setattr(
-            "app.services.folders.asset_has_references",
+            "app.services.libraries.asset_has_references",
             lambda db, asset_id: True,
         )
         blocked = client.delete(
-            f"/api/v1/folders/{folder['id']}", headers=_h("del2")
+            f"/api/v1/libraries/{library['id']}", headers=_h("del2")
         )
         assert blocked.status_code == 409
         still = client.get(
-            f"/api/v1/folders/{folder['id']}", headers=_h("del2")
+            f"/api/v1/libraries/{library['id']}", headers=_h("del2")
         )
         assert still.status_code == 200
 
 
-def test_delete_folder_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> None:
+def test_delete_library_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> None:
     from uuid import UUID, uuid4
 
     from app.core.config import get_settings
@@ -237,11 +251,11 @@ def test_delete_folder_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> Non
 
     with TestClient(app) as client:
         proj = client.post(
-            "/api/v1/projects", json={"name": "硬链删目录"}, headers=_h("del3")
+            "/api/v1/projects", json={"name": "硬链删素材库"}, headers=_h("del3")
         )
         pid = proj.json()["id"]
-        folder = client.post(
-            f"/api/v1/projects/{pid}/folders",
+        library = client.post(
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "链"},
             headers=_h("del3"),
         ).json()
@@ -254,7 +268,7 @@ def test_delete_folder_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> Non
                 id=uuid4(),
                 project_id=UUID(pid),
                 media_kind="image",
-                folder_id=UUID(folder["id"]),
+                library_id=UUID(library["id"]),
                 library_visible=True,
                 origin="ingest",
                 content_hash=digest,
@@ -270,7 +284,7 @@ def test_delete_folder_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> Non
             db.close()
 
         deleted = client.delete(
-            f"/api/v1/folders/{folder['id']}", headers=_h("del3")
+            f"/api/v1/libraries/{library['id']}", headers=_h("del3")
         )
         assert deleted.status_code == 200, deleted.text
         assert src.is_file()

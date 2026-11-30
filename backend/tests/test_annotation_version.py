@@ -49,12 +49,12 @@ def test_annotation_isolation_publish_and_lineage() -> None:
             "/api/v1/projects", json={"name": "标注发版"}, headers=_h("admin")
         ).json()["id"]
         fid = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "图"},
             headers=_h("admin"),
         ).json()["id"]
         img = client.post(
-            f"/api/v1/folders/{fid}/assets",
+            f"/api/v1/libraries/{fid}/assets",
             headers=_h("admin"),
             files={"file": ("x.png", png, "image/png")},
         ).json()["id"]

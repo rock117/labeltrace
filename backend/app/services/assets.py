@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import ForbiddenError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.models.asset import Asset
-from app.models.folder import Folder
+from app.models.library import Library
 from app.storage.factory import get_blob_store, get_default_write_backend
 
 logger = get_logger("labeltrace.assets")
@@ -60,18 +60,18 @@ def sha256_file(path: str, *, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
-def upload_image_to_folder(
+def upload_image_to_library(
     db: Session,
     *,
-    folder_id: UUID,
+    library_id: UUID,
     filename: str,
     data: bytes,
     content_type: str | None,
     user_id: str,
 ) -> Asset:
-    folder = db.get(Folder, folder_id)
-    if folder is None:
-        raise NotFoundError("目录不存在")
+    library = db.get(Library, library_id)
+    if library is None:
+        raise NotFoundError("素材库不存在")
 
     name = (filename or "image.bin").strip() or "image.bin"
     ext = _ext_from_filename(name)
@@ -83,7 +83,7 @@ def upload_image_to_folder(
     digest = _sha256(data)
     existing = db.scalar(
         select(Asset).where(
-            Asset.project_id == folder.project_id,
+            Asset.project_id == library.project_id,
             Asset.content_hash == digest,
         )
     )
@@ -97,14 +97,14 @@ def upload_image_to_folder(
         return existing
 
     backend = get_default_write_backend()
-    key = _storage_key(folder.project_id, digest, ext)
+    key = _storage_key(library.project_id, digest, ext)
     store = get_blob_store(backend)
     store.put(key, data, content_type=mime)
 
     asset = Asset(
-        project_id=folder.project_id,
+        project_id=library.project_id,
         media_kind="image",
-        folder_id=folder.id,
+        library_id=library.id,
         library_visible=True,
         origin="upload",
         content_hash=digest,
@@ -119,14 +119,14 @@ def upload_image_to_folder(
     except Exception:
         db.rollback()
         logger.exception(
-            "asset_create_failed folder_id=%s content_hash=%s",
-            folder_id,
+            "asset_create_failed library_id=%s content_hash=%s",
+            library_id,
             digest,
         )
         # 竞态去重
         existing = db.scalar(
             select(Asset).where(
-                Asset.project_id == folder.project_id,
+                Asset.project_id == library.project_id,
                 Asset.content_hash == digest,
             )
         )
@@ -172,15 +172,15 @@ def move_asset(
     db: Session,
     *,
     asset_id: UUID,
-    target_folder_id: UUID,
+    target_library_id: UUID,
     user_id: str,
 ) -> Asset:
     asset = get_asset_for_member(db, asset_id, user_id)
     if not asset.library_visible:
-        raise ValidationAppError("非库可见素材不能移动到目录")
-    target = db.get(Folder, target_folder_id)
+        raise ValidationAppError("非库可见素材不能移动到素材库")
+    target = db.get(Library, target_library_id)
     if target is None or target.project_id != asset.project_id:
-        raise NotFoundError("目标目录不存在")
+        raise NotFoundError("目标素材库不存在")
     from app.auth.deps import WRITE_ROLES, get_membership, has_any_role
     from app.core.errors import ForbiddenError as _Forbidden
 
@@ -189,11 +189,11 @@ def move_asset(
         raise _Forbidden("权限不足")
 
     old_key = asset.storage_key
-    asset.folder_id = target.id
+    asset.library_id = target.id
     db.commit()
     db.refresh(asset)
     logger.info(
-        "asset_moved asset_id=%s folder_id=%s storage_key=%s unchanged_key=%s",
+        "asset_moved asset_id=%s library_id=%s storage_key=%s unchanged_key=%s",
         asset.id,
         target.id,
         asset.storage_key,
@@ -206,7 +206,7 @@ def delete_asset(db: Session, *, asset_id: UUID, user_id: str) -> None:
     from app.auth.deps import WRITE_ROLES, get_membership, has_any_role
     from app.core.errors import ConflictError, ForbiddenError as _Forbidden
     from app.services.asset_refs import asset_has_references
-    from app.services.folders import _blob_targets_for_asset, delete_blobs_best_effort
+    from app.services.libraries import _blob_targets_for_asset, delete_blobs_best_effort
 
     asset = get_asset_for_member(db, asset_id, user_id)
     m = get_membership(db, asset.project_id, user_id)

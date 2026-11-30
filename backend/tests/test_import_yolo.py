@@ -166,13 +166,13 @@ def test_import_creates_hidden_assets_and_dedup() -> None:
         ).json()
         assert len(mem) == 2
 
-        # 素材库目录不应出现导入图
-        folders = client.get(
-            f"/api/v1/projects/{pid}/folders", headers=_h("imp-owner")
+        # 素材库不应出现导入图
+        libraries = client.get(
+            f"/api/v1/projects/{pid}/libraries", headers=_h("imp-owner")
         ).json()
-        if folders:
+        if libraries:
             page = client.get(
-                f"/api/v1/folders/{folders[0]['id']}/assets?media_kind=image",
+                f"/api/v1/libraries/{libraries[0]['id']}/assets?media_kind=image",
                 headers=_h("imp-owner"),
             ).json()
             ids = {a["id"] for a in page.get("items", page if isinstance(page, list) else [])}

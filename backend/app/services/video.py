@@ -15,7 +15,7 @@ from app.core.logging import get_logger
 from app.db.session import SessionLocal
 from app.media.ffmpeg import extract_poster_frame, probe_video, write_bytes_to_temp
 from app.models.asset import Asset
-from app.models.folder import Folder
+from app.models.library import Library
 from app.services.assets import _ext_from_filename, _sha256, _storage_key
 from app.services.poster import poster_key_for
 from app.storage.factory import get_blob_store, get_default_write_backend
@@ -25,18 +25,18 @@ logger = get_logger("labeltrace.video")
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
 
 
-def upload_video_to_folder(
+def upload_video_to_library(
     db: Session,
     *,
-    folder_id: UUID,
+    library_id: UUID,
     filename: str,
     data: bytes,
     content_type: str | None,
     user_id: str,
 ) -> Asset:
-    folder = db.get(Folder, folder_id)
-    if folder is None:
-        raise NotFoundError("目录不存在")
+    library = db.get(Library, library_id)
+    if library is None:
+        raise NotFoundError("素材库不存在")
 
     name = (filename or "video.mp4").strip() or "video.mp4"
     ext = _ext_from_filename(name)
@@ -44,8 +44,8 @@ def upload_video_to_folder(
     if ext not in VIDEO_EXTS and not (mime or "").startswith("video/"):
         raise ValidationAppError("仅支持视频上传")
 
-    project_id = folder.project_id
-    folder_pk = folder.id
+    project_id = library.project_id
+    library_pk = library.id
     digest = _sha256(data)
     existing = db.scalar(
         select(Asset).where(
@@ -112,7 +112,7 @@ def upload_video_to_folder(
         asset = Asset(
             project_id=project_id,
             media_kind="video",
-            folder_id=folder_pk,
+            library_id=library_pk,
             library_visible=True,
             origin="upload",
             content_hash=digest,

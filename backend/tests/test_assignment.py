@@ -29,14 +29,14 @@ def test_assign_visibility_and_annotate_gate() -> None:
             headers=_h("boss"),
         )
         folder = client.post(
-            f"/api/v1/projects/{pid}/folders",
+            f"/api/v1/projects/{pid}/libraries",
             json={"name": "F"},
             headers=_h("boss"),
         ).json()["id"]
         imgs = []
         for i in range(3):
             aid = client.post(
-                f"/api/v1/folders/{folder}/assets",
+                f"/api/v1/libraries/{folder}/assets",
                 headers=_h("boss"),
                 files={"file": (f"{i}.png", PNG + bytes([i]), "image/png")},
             ).json()["id"]

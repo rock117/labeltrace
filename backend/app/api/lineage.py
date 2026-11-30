@@ -16,7 +16,7 @@ from app.models.annotation import Annotation
 from app.models.asset import Asset
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
-from app.models.folder import Folder
+from app.models.library import Library
 from app.models.asset_tag import AssetTag
 from app.models.tag import Tag
 from app.models.version import DatasetVersion
@@ -37,7 +37,7 @@ def asset_lineage(
     if m is None:
         raise ForbiddenError("不是项目成员")
 
-    folder = db.get(Folder, asset.folder_id) if asset.folder_id else None
+    library = db.get(Library, asset.library_id) if asset.library_id else None
     tags = list(
         db.scalars(
             select(Tag)
@@ -93,7 +93,8 @@ def asset_lineage(
         "assetId": str(asset.id),
         "origin": asset.origin,
         "importId": str(asset.import_id) if asset.import_id else None,
-        "path": folder.path if folder else None,
+        # path = 素材库路径（Library.path），非 OS 目录
+        "path": library.path if library else None,
         "filename": asset.filename,
         "mediaKind": asset.media_kind,
         "libraryVisible": asset.library_visible,

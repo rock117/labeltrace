@@ -14,7 +14,7 @@ from app.api.auth import router as auth_router
 from app.api.datasets import router as datasets_router
 from app.api.project_classes import router as project_classes_router
 from app.api.extract import router as extract_router
-from app.api.folders import router as folders_router
+from app.api.libraries import router as libraries_router
 from app.api.imports import router as imports_router
 from app.api.ingest import router as ingest_router
 from app.api.jobs import router as jobs_router
@@ -72,7 +72,7 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(projects_router, prefix="/api/v1")
-app.include_router(folders_router, prefix="/api/v1")
+app.include_router(libraries_router, prefix="/api/v1")
 app.include_router(assets_router, prefix="/api/v1")
 app.include_router(extract_router, prefix="/api/v1")
 app.include_router(tags_router, prefix="/api/v1")

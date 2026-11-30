@@ -130,7 +130,7 @@ def run_frame_extract(extract_job_id: UUID) -> dict[str, Any]:
                 parent_video_id=video.id,
                 frame_index=fr.frame_index,
                 extract_job_id=extract.id,
-                folder_id=None,
+                library_id=None,
                 library_visible=False,
                 origin="extract",
                 content_hash=digest,

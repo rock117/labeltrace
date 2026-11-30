@@ -5,8 +5,8 @@
  * 归属树：
  *   Project
  *   ├── library（素材库浏览面）
- *   │     └── folder → Project
- *   │           └── video → Project（folder_id 约束）
+ *   │     └── current → Project（当前选中的素材库节点）
+ *   │           └── video → Project（library_id 约束）
  *   │                 └── extractJobId → video
  *   └── dataset → Project
  *         ├── assetId（标注上次成员）
@@ -16,7 +16,7 @@
  *   id, name,
  *   library: {
  *     browseKind: 'video' | 'image',
- *     folder: {
+ *     current: {
  *       id, name,
  *       video: { id, name, extractJobId } | null
  *     } | null
@@ -50,7 +50,8 @@ export type WorkspaceLibraryVideo = {
   extractJobId: string | null
 }
 
-export type WorkspaceLibraryFolder = {
+/** 当前选中的素材库节点（含嵌套 video） */
+export type WorkspaceLibraryCurrent = {
   id: string
   name: string
   video: WorkspaceLibraryVideo | null
@@ -58,7 +59,7 @@ export type WorkspaceLibraryFolder = {
 
 export type WorkspaceLibrary = {
   browseKind: 'video' | 'image'
-  folder: WorkspaceLibraryFolder | null
+  current: WorkspaceLibraryCurrent | null
 }
 
 export type WorkspaceDataset = {
@@ -78,7 +79,7 @@ export type WorkspaceProject = {
 }
 
 function emptyLibrary(): WorkspaceLibrary {
-  return { browseKind: 'video', folder: null }
+  return { browseKind: 'video', current: null }
 }
 
 function emptyProject(id: string, name: string): WorkspaceProject {
@@ -104,7 +105,7 @@ function asLibraryVideo(v: unknown): WorkspaceLibraryVideo | null {
   }
 }
 
-function asLibraryFolder(v: unknown): WorkspaceLibraryFolder | null {
+function asLibraryCurrent(v: unknown): WorkspaceLibraryCurrent | null {
   if (!v || typeof v !== 'object') return null
   const o = v as { id?: unknown; name?: unknown; video?: unknown }
   if (typeof o.id !== 'string' || !o.id) return null
@@ -137,7 +138,12 @@ function asBrowseKind(v: unknown): 'video' | 'image' {
   return v === 'image' ? 'image' : 'video'
 }
 
-/** 兼容：v2 library.folder + library.video 并列；v1 folderId/extractJobId 根级 */
+/**
+ * 兼容：
+ * - v3 library.current
+ * - v2 library.folder（及 folder 与 video 并列）
+ * - v1 根级 folderId / extractJobId
+ */
 function normalizeFromAny(raw: unknown): WorkspaceProject | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
@@ -150,18 +156,16 @@ function normalizeFromAny(raw: unknown): WorkspaceProject | null {
     const lib = o.library as Record<string, unknown>
     library.browseKind = asBrowseKind(lib.browseKind)
 
-    const nestedFolder = asLibraryFolder(lib.folder)
-    if (nestedFolder) {
-      library.folder = nestedFolder
+    const nestedCurrent =
+      asLibraryCurrent(lib.current) || asLibraryCurrent(lib.folder)
+    if (nestedCurrent) {
+      library.current = nestedCurrent
     } else if (lib.folder && typeof lib.folder === 'object') {
       // v2：folder 与 video 并列
       const f = lib.folder as { id?: unknown; name?: unknown }
       if (typeof f.id === 'string' && f.id) {
-        const video =
-          asLibraryVideo(lib.video) ||
-          // 仅有 extractJobId、无 video id 的迁移残留：丢弃（无法挂到 folder.video）
-          null
-        library.folder = {
+        const video = asLibraryVideo(lib.video) || null
+        library.current = {
           id: f.id,
           name: typeof f.name === 'string' ? f.name : '',
           video,
@@ -171,7 +175,7 @@ function normalizeFromAny(raw: unknown): WorkspaceProject | null {
   } else {
     const folderId = typeof o.folderId === 'string' ? o.folderId : null
     if (folderId) {
-      library.folder = {
+      library.current = {
         id: folderId,
         name: '',
         video: null,
@@ -198,7 +202,7 @@ function migrateLegacyFlat(): WorkspaceProject | null {
     name,
     library: {
       browseKind: 'video',
-      folder: folderId
+      current: folderId
         ? { id: folderId, name: '', video: null }
         : null,
     },
@@ -206,7 +210,7 @@ function migrateLegacyFlat(): WorkspaceProject | null {
       ? { id: datasetId, name: '', assetId: null, versionId: null }
       : null,
   }
-  // 旧 extractJobId 无 video 无法可靠挂靠，丢弃（进目录选视频后会重新写入）
+  // 旧 extractJobId 无 video 无法可靠挂靠，丢弃（进素材库选视频后会重新写入）
   void localStorage.getItem(LEGACY_FLAT.extractJobId)
   localStorage.setItem(PROJECT_KEY, JSON.stringify(next))
   for (const k of Object.values(LEGACY_FLAT)) localStorage.removeItem(k)
@@ -345,53 +349,45 @@ export function setStoredDatasetVersionId(
   })
 }
 
-/* ── library.folder → Project ───────────────────────── */
+/* ── library.current → Project ──────────────────────── */
 
-export function getStoredFolder(): WorkspaceLibraryFolder | null {
-  return readWorkspaceProject()?.library.folder ?? null
+export function getStoredLibrary(): WorkspaceLibraryCurrent | null {
+  return readWorkspaceProject()?.library.current ?? null
 }
 
-export function getStoredFolderId(): string | null {
-  return getStoredFolder()?.id ?? null
+export function getStoredLibraryId(): string | null {
+  return getStoredLibrary()?.id ?? null
 }
 
-/** 换目录时整棵 folder 子树（含 video/extract）替换 */
-export function setStoredFolder(
-  folder: { id: string; name: string } | null,
+/** 换素材库时整棵 current 子树（含 video/extract）替换 */
+export function setStoredLibrary(
+  library: { id: string; name: string } | null,
   { projectId }: { projectId?: string | null } = {},
 ): void {
   if (!assertProject(projectId)) return
   update((p) => {
-    if (!folder) {
-      return { ...p, library: { ...p.library, folder: null } }
+    if (!library) {
+      return { ...p, library: { ...p.library, current: null } }
     }
-    const same = p.library.folder?.id === folder.id
+    const same = p.library.current?.id === library.id
     return {
       ...p,
       library: {
         ...p.library,
-        folder: {
-          id: folder.id,
-          name: folder.name,
-          video: same ? p.library.folder?.video ?? null : null,
+        current: {
+          id: library.id,
+          name: library.name,
+          video: same ? p.library.current?.video ?? null : null,
         },
       },
     }
   })
 }
 
-/** @deprecated 用 setStoredFolder */
-export function setStoredFolderId(
-  folderId: string | null,
-  opts: { projectId?: string | null } = {},
-): void {
-  setStoredFolder(folderId ? { id: folderId, name: '' } : null, opts)
-}
-
-/* ── library.folder.video → folder ──────────────────── */
+/* ── library.current.video → current ────────────────── */
 
 export function getStoredLibraryVideo(): WorkspaceLibraryVideo | null {
-  return getStoredFolder()?.video ?? null
+  return getStoredLibrary()?.video ?? null
 }
 
 export function getStoredExtractJobId(): string | null {
@@ -404,32 +400,32 @@ export function setStoredLibraryVideo(
 ): void {
   if (!assertProject(projectId)) return
   update((p) => {
-    const folder = p.library.folder
-    if (!folder) return p
+    const current = p.library.current
+    if (!current) return p
     if (!video) {
       return {
         ...p,
         library: {
           ...p.library,
-          folder: { ...folder, video: null },
+          current: { ...current, video: null },
         },
       }
     }
-    const same = folder.video?.id === video.id
+    const same = current.video?.id === video.id
     return {
       ...p,
       library: {
         ...p.library,
-        folder: {
-          ...folder,
+        current: {
+          ...current,
           video: {
             id: video.id,
-            name: video.name ?? (same ? folder.video?.name ?? '' : ''),
+            name: video.name ?? (same ? current.video?.name ?? '' : ''),
             extractJobId:
               video.extractJobId !== undefined
                 ? video.extractJobId
                 : same
-                  ? folder.video?.extractJobId ?? null
+                  ? current.video?.extractJobId ?? null
                   : null,
           },
         },
@@ -447,17 +443,17 @@ export function setStoredExtractJobId(
 ): void {
   if (!assertProject(projectId)) return
   update((p) => {
-    const folder = p.library.folder
-    if (!folder) return p
-    const vid = folder.video
+    const current = p.library.current
+    if (!current) return p
+    const vid = current.video
     if (!vid) {
       if (!extractJobId || !videoId) return p
       return {
         ...p,
         library: {
           ...p.library,
-          folder: {
-            ...folder,
+          current: {
+            ...current,
             video: { id: videoId, name: '', extractJobId },
           },
         },
@@ -468,8 +464,8 @@ export function setStoredExtractJobId(
       ...p,
       library: {
         ...p.library,
-        folder: {
-          ...folder,
+        current: {
+          ...current,
           video: { ...vid, extractJobId },
         },
       },

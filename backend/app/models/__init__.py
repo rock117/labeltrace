@@ -8,7 +8,7 @@ from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
 from app.models.dataset_class_ref import DatasetClassRef
 from app.models.dataset_import import DatasetImport
-from app.models.folder import Folder
+from app.models.library import Library
 from app.models.frame_extract_job import FrameExtractJob
 from app.models.ingest_run import IngestRun
 from app.models.job import Job
@@ -25,7 +25,7 @@ __all__ = [
     "Job",
     "Project",
     "Membership",
-    "Folder",
+    "Library",
     "Asset",
     "FrameExtractJob",
     "Tag",

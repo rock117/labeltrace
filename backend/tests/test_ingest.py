@@ -82,14 +82,14 @@ def test_ingest_library_hardlink_and_rerun(tmp_path: Path, monkeypatch) -> None:
         assert final["stats"]["libraryFiles"] == 1
         assert final["stats"]["linked"] == 1
 
-        folders = client.get(
-            f"/api/v1/projects/{pid}/folders", headers=_h("ing-owner")
+        libraries = client.get(
+            f"/api/v1/projects/{pid}/libraries", headers=_h("ing-owner")
         )
-        assert folders.status_code == 200
-        kids = folders.json()
-        folder = next(f for f in kids if f["name"] == "产线A")
+        assert libraries.status_code == 200
+        kids = libraries.json()
+        library = next(f for f in kids if f["name"] == "产线A")
         assets = client.get(
-            f"/api/v1/folders/{folder['id']}/assets", headers=_h("ing-owner")
+            f"/api/v1/libraries/{library['id']}/assets", headers=_h("ing-owner")
         )
         assert assets.status_code == 200
         items = assets.json()["items"]
@@ -127,7 +127,7 @@ def test_ingest_library_hardlink_and_rerun(tmp_path: Path, monkeypatch) -> None:
         final3 = _poll(client, third.json()["id"], _h("ing-owner"))
         assert final3["status"] == "succeeded", final3
         assets2 = client.get(
-            f"/api/v1/folders/{folder['id']}/assets", headers=_h("ing-owner")
+            f"/api/v1/libraries/{library['id']}/assets", headers=_h("ing-owner")
         )
         names = {a["filename"] for a in assets2.json()["items"]}
         assert "图1.png" in names
