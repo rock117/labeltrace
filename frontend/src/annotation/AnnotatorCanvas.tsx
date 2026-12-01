@@ -37,6 +37,8 @@ type Props = {
   onSelect: (index: number | null) => void
   onChange: (shapes: AnnotationShape[]) => void
   brushWidth?: number
+  /** 笔刷：绘制 / 擦除（擦碰到的 stroke） */
+  brushMode?: 'paint' | 'erase'
 }
 
 export function AnnotatorCanvas({
@@ -52,6 +54,7 @@ export function AnnotatorCanvas({
   onSelect,
   onChange,
   brushWidth = 18,
+  brushMode = 'paint',
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Konva.Stage>(null)
@@ -74,17 +77,75 @@ export function AnnotatorCanvas({
   const [polyCursor, setPolyCursor] = useState<[number, number] | null>(null)
   const [hoverClose, setHoverClose] = useState(false)
   const [brushDraft, setBrushDraft] = useState<[number, number][] | null>(null)
+  /** 多边形/关键点：当前正在编辑的顶点下标 */
+  const [editPoint, setEditPoint] = useState<{
+    shapeIndex: number
+    pointIndex: number
+  } | null>(null)
+  const editPointRef = useRef(editPoint)
   const trRef = useRef<Konva.Transformer>(null)
   const nodeRefs = useRef<(Konva.Node | null)[]>([])
+  const shapesRef = useRef(shapes)
   const viewScale = fitScale * zoom
+
+  useEffect(() => {
+    shapesRef.current = shapes
+  }, [shapes])
+
+  useEffect(() => {
+    editPointRef.current = editPoint
+  }, [editPoint])
+
+  useEffect(() => {
+    setEditPoint(null)
+  }, [selectedIndex, imageUrl])
 
   const byId = new Map(classes.map((c) => [c.id, c]))
   const canDraw =
     !readOnly &&
-    Boolean(activeClassId) &&
+    (activeTool === 'mask' && brushMode === 'erase'
+      ? true
+      : Boolean(activeClassId)) &&
     activeTool !== 'classification' &&
     !spaceDown &&
     !panning
+
+  const replaceShape = (index: number, next: AnnotationShape | null) => {
+    const cur = shapesRef.current
+    if (next == null) {
+      onChange(cur.filter((_, j) => j !== index))
+      if (selectedIndex === index) onSelect(null)
+      setEditPoint(null)
+      return
+    }
+    onChange(cur.map((s, j) => (j === index ? next : s)))
+  }
+
+  const eraseMasksAt = (ix: number, iy: number) => {
+    const r = Math.max(2, brushWidth * 0.55)
+    const r2 = r * r
+    const cur = shapesRef.current
+    let changed = false
+    const next: AnnotationShape[] = []
+    for (const s of cur) {
+      if (s.type !== 'mask') {
+        next.push(s)
+        continue
+      }
+      const strokes = s.strokes.filter(
+        (st) =>
+          !st.points.some(([x, y]) => {
+            const dx = x - ix
+            const dy = y - iy
+            return dx * dx + dy * dy <= r2
+          }),
+      )
+      if (strokes.length !== s.strokes.length) changed = true
+      if (strokes.length > 0) next.push({ ...s, strokes })
+      else changed = true
+    }
+    if (changed) onChange(next)
+  }
 
   useEffect(() => {
     const image = new window.Image()
@@ -174,7 +235,42 @@ export function AnnotatorCanvas({
         setBrushDraft(null)
         setDrawingRect(null)
         setDraftRect(null)
+        setEditPoint(null)
         onSelect(null)
+      }
+      if (
+        (e.key === 'Backspace' || e.key === 'Delete') &&
+        editPointRef.current &&
+        !readOnly
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        const { shapeIndex, pointIndex } = editPointRef.current
+        const s = shapesRef.current[shapeIndex]
+        if (!s) return
+        if (s.type === 'polygon') {
+          if (s.points.length <= 3) {
+            replaceShape(shapeIndex, null)
+            return
+          }
+          replaceShape(shapeIndex, {
+            ...s,
+            points: s.points.filter((_, i) => i !== pointIndex),
+          })
+          setEditPoint(null)
+          return
+        }
+        if (s.type === 'keypoint') {
+          if (s.points.length <= 1) {
+            replaceShape(shapeIndex, null)
+            return
+          }
+          replaceShape(shapeIndex, {
+            ...s,
+            points: s.points.filter((_, i) => i !== pointIndex),
+          })
+          setEditPoint(null)
+        }
       }
       if (
         (e.key === 'Enter' || e.key === 'NumpadEnter') &&
@@ -206,10 +302,11 @@ export function AnnotatorCanvas({
         panLast.current = null
       }
     }
-    window.addEventListener('keydown', onKeyDown)
+    // capture：顶点删除优先于页面级 Del 删整条
+    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('keyup', onKeyUp)
     return () => {
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('keyup', onKeyUp)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -344,6 +441,13 @@ export function AnnotatorCanvas({
 
     if (activeTool === 'mask') {
       onSelect(null)
+      setEditPoint(null)
+      if (brushMode === 'erase') {
+        eraseMasksAt(ix, iy)
+        setBrushDraft([[ix, iy]])
+        return
+      }
+      if (!activeClassId) return
       setBrushDraft([[ix, iy]])
     }
   }
@@ -367,21 +471,28 @@ export function AnnotatorCanvas({
       setDraftRect([drawingRect.x, drawingRect.y, ix, iy])
     }
     if (brushDraft) {
+      if (brushMode === 'erase' && activeTool === 'mask') {
+        eraseMasksAt(ix, iy)
+      }
       setBrushDraft((prev) => (prev ? [...prev, [ix, iy]] : prev))
     }
   }
 
   const finishBrush = () => {
-    if (!brushDraft || !activeClassId) {
+    if (!brushDraft) {
       setBrushDraft(null)
       return
     }
-    if (brushDraft.length < 1) {
+    if (brushMode === 'erase') {
+      setBrushDraft(null)
+      return
+    }
+    if (!activeClassId || brushDraft.length < 1) {
       setBrushDraft(null)
       return
     }
     onChange([
-      ...shapes,
+      ...shapesRef.current,
       {
         type: 'mask',
         classId: activeClassId,
@@ -494,7 +605,9 @@ export function AnnotatorCanvas({
       : readOnly || activeTool === 'classification'
         ? 'default'
         : activeTool === 'mask'
-          ? 'cell'
+          ? brushMode === 'erase'
+            ? 'cell'
+            : 'cell'
           : 'crosshair'
 
   const strokeScreen = (n: number) => n / viewScale
@@ -659,11 +772,104 @@ export function AnnotatorCanvas({
                       strokeWidth={selected ? strokeScreen(3) : strokeScreen(2)}
                       strokeScaleEnabled={false}
                       fill={`${color}44`}
+                      draggable={!readOnly && selected && !spaceDown}
                       onClick={(ev) => {
                         ev.cancelBubble = true
-                        if (!readOnly) onSelect(i)
+                        if (!readOnly) {
+                          onSelect(i)
+                          setEditPoint(null)
+                        }
+                      }}
+                      onDragEnd={(ev) => {
+                        const node = ev.target
+                        const dx = node.x()
+                        const dy = node.y()
+                        node.position({ x: 0, y: 0 })
+                        if (dx === 0 && dy === 0) return
+                        const cur = shapesRef.current[i]
+                        if (!cur || cur.type !== 'polygon') return
+                        replaceShape(i, {
+                          ...cur,
+                          points: cur.points.map(
+                            ([x, y]) => [x + dx, y + dy] as [number, number],
+                          ),
+                        })
                       }}
                     />
+                    {selected && !readOnly
+                      ? s.points.map(([px, py], pi) => {
+                          const hot =
+                            editPoint?.shapeIndex === i &&
+                            editPoint.pointIndex === pi
+                          return (
+                            <Circle
+                              key={`pv-${i}-${pi}`}
+                              x={px}
+                              y={py}
+                              radius={(hot ? 7 : 5) / viewScale}
+                              fill={hot ? '#fff' : color}
+                              stroke={hot ? color : '#fff'}
+                              strokeWidth={2 / viewScale}
+                              draggable={!spaceDown}
+                              onMouseDown={(ev) => {
+                                ev.cancelBubble = true
+                                setEditPoint({ shapeIndex: i, pointIndex: pi })
+                              }}
+                              onClick={(ev) => {
+                                ev.cancelBubble = true
+                                onSelect(i)
+                                setEditPoint({ shapeIndex: i, pointIndex: pi })
+                              }}
+                              onDragMove={(ev) => {
+                                const nx = ev.target.x()
+                                const ny = ev.target.y()
+                                const cur = shapesRef.current[i]
+                                if (!cur || cur.type !== 'polygon') return
+                                // 拖动中即时反馈（不进 undo 栈外层；松手一次 onChange）
+                                const pts = cur.points.map((p, j) =>
+                                  j === pi
+                                    ? ([nx, ny] as [number, number])
+                                    : p,
+                                )
+                                const line = nodeRefs.current[i] as Konva.Line | null
+                                if (line) {
+                                  line.points(pts.flatMap((p) => p))
+                                  line.getLayer()?.batchDraw()
+                                }
+                              }}
+                              onDragEnd={(ev) => {
+                                const nx = ev.target.x()
+                                const ny = ev.target.y()
+                                const cur = shapesRef.current[i]
+                                if (!cur || cur.type !== 'polygon') return
+                                replaceShape(i, {
+                                  ...cur,
+                                  points: cur.points.map((p, j) =>
+                                    j === pi
+                                      ? ([nx, ny] as [number, number])
+                                      : p,
+                                  ),
+                                })
+                                setEditPoint({ shapeIndex: i, pointIndex: pi })
+                              }}
+                              onDblClick={(ev) => {
+                                ev.cancelBubble = true
+                                const cur = shapesRef.current[i]
+                                if (!cur || cur.type !== 'polygon') return
+                                if (cur.points.length <= 3) {
+                                  replaceShape(i, null)
+                                  return
+                                }
+                                replaceShape(i, {
+                                  ...cur,
+                                  points: cur.points.filter((_, j) => j !== pi),
+                                })
+                                setEditPoint(null)
+                              }}
+                            />
+                          )
+                        })
+                      : null}
                     <Label
                       x={s.points[0][0]}
                       y={Math.max(0, s.points[0][1] - 18 / viewScale)}
@@ -733,7 +939,10 @@ export function AnnotatorCanvas({
                     }}
                     onClick={(ev) => {
                       ev.cancelBubble = true
-                      if (!readOnly) onSelect(i)
+                      if (!readOnly) {
+                        onSelect(i)
+                        setEditPoint(null)
+                      }
                     }}
                   >
                     {s.points.length > 1 ? (
@@ -745,17 +954,58 @@ export function AnnotatorCanvas({
                         dash={[4 / viewScale, 4 / viewScale]}
                       />
                     ) : null}
-                    {s.points.map((p, pi) => (
-                      <Circle
-                        key={pi}
-                        x={p.x}
-                        y={p.y}
-                        radius={(selected ? 6 : 5) / viewScale}
-                        fill={color}
-                        stroke="#fff"
-                        strokeWidth={1 / viewScale}
-                      />
-                    ))}
+                    {s.points.map((p, pi) => {
+                      const hot =
+                        editPoint?.shapeIndex === i &&
+                        editPoint.pointIndex === pi
+                      return (
+                        <Circle
+                          key={pi}
+                          x={p.x}
+                          y={p.y}
+                          radius={(hot ? 7 : selected ? 6 : 5) / viewScale}
+                          fill={hot ? '#fff' : color}
+                          stroke={hot ? color : '#fff'}
+                          strokeWidth={(hot ? 2 : 1) / viewScale}
+                          draggable={!readOnly && !spaceDown}
+                          onMouseDown={(ev) => {
+                            if (readOnly) return
+                            ev.cancelBubble = true
+                            onSelect(i)
+                            setEditPoint({ shapeIndex: i, pointIndex: pi })
+                          }}
+                          onDragEnd={(ev) => {
+                            if (readOnly) return
+                            const nx = ev.target.x()
+                            const ny = ev.target.y()
+                            const cur = shapesRef.current[i]
+                            if (!cur || cur.type !== 'keypoint') return
+                            replaceShape(i, {
+                              ...cur,
+                              points: cur.points.map((pt, j) =>
+                                j === pi ? { ...pt, x: nx, y: ny } : pt,
+                              ),
+                            })
+                            setEditPoint({ shapeIndex: i, pointIndex: pi })
+                          }}
+                          onDblClick={(ev) => {
+                            if (readOnly) return
+                            ev.cancelBubble = true
+                            const cur = shapesRef.current[i]
+                            if (!cur || cur.type !== 'keypoint') return
+                            if (cur.points.length <= 1) {
+                              replaceShape(i, null)
+                              return
+                            }
+                            replaceShape(i, {
+                              ...cur,
+                              points: cur.points.filter((_, j) => j !== pi),
+                            })
+                            setEditPoint(null)
+                          }}
+                        />
+                      )
+                    })}
                     <Label
                       x={s.points[0].x}
                       y={Math.max(0, s.points[0].y - 18 / viewScale)}
@@ -847,11 +1097,12 @@ export function AnnotatorCanvas({
             {brushDraft && brushDraft.length > 0 ? (
               <Line
                 points={brushDraft.flatMap(([x, y]) => [x, y])}
-                stroke={activeColor}
+                stroke={brushMode === 'erase' ? '#ef4444' : activeColor}
                 strokeWidth={brushWidth}
                 lineCap="round"
                 lineJoin="round"
-                opacity={0.7}
+                opacity={brushMode === 'erase' ? 0.35 : 0.7}
+                dash={brushMode === 'erase' ? [8, 6] : undefined}
               />
             ) : null}
 

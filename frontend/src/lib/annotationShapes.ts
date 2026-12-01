@@ -66,10 +66,18 @@ export const ANNOTATION_TYPE_OPTIONS: {
   {
     type: 'polygon',
     label: '多边形',
-    hint: '单击加点；悬停起点变红后单击闭合，或 Enter /「完成」',
+    hint: '单击加点闭合；选中后可拖顶点/整体，双击顶点删除',
   },
-  { type: 'mask', label: '笔刷', hint: '按住拖动画笔' },
-  { type: 'keypoint', label: '关键点', hint: '单击落点，同类别连成一组' },
+  {
+    type: 'mask',
+    label: '笔刷',
+    hint: '按住拖动画笔；可切换橡皮擦除笔画',
+  },
+  {
+    type: 'keypoint',
+    label: '关键点',
+    hint: '单击落点；可拖点，双击删点',
+  },
   { type: 'obb', label: '旋转框', hint: '拖拽画框，选中后可旋转' },
   { type: 'classification', label: '整图分类', hint: '在右侧点选类别标签' },
 ]

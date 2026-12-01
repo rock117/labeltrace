@@ -107,6 +107,8 @@ function AnnotateInner() {
   const [activeClassId, setActiveClassId] = useState<string | null>(null)
   const [activeTool, setActiveTool] = useState<AnnotationToolType>('rect')
   const [selectedShape, setSelectedShape] = useState<number | null>(null)
+  const [brushWidth, setBrushWidth] = useState(18)
+  const [brushMode, setBrushMode] = useState<'paint' | 'erase'>('paint')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -229,11 +231,27 @@ function AnnotateInner() {
 
   const toggleClassification = useCallback(
     (classId: string) => {
-      if (editLocked || activeTool !== 'classification') {
-        setActiveClassId(classId)
+      if (editLocked) return
+      setActiveClassId(classId)
+      // 有选中几何：点类 = 改选中项类别（不必重画）
+      const sel = selectedShapeRef.current
+      if (
+        sel != null &&
+        activeTool !== 'classification' &&
+        shapesRef.current[sel] &&
+        shapesRef.current[sel].type !== 'classification'
+      ) {
+        const cur = shapesRef.current[sel]
+        if (cur.classId !== classId) {
+          markShapes(
+            shapesRef.current.map((s, i) =>
+              i === sel ? { ...s, classId } : s,
+            ),
+          )
+        }
         return
       }
-      setActiveClassId(classId)
+      if (activeTool !== 'classification') return
       const cur = shapesRef.current
       const idx = cur.findIndex(
         (s) => s.type === 'classification' && s.classId === classId,
@@ -246,6 +264,19 @@ function AnnotateInner() {
     },
     [editLocked, activeTool, markShapes],
   )
+
+  const deleteSelectedShape = useCallback(() => {
+    if (editLocked) return
+    const sel = selectedShapeRef.current
+    if (sel != null) {
+      markShapes(shapesRef.current.filter((_, i) => i !== sel))
+      setSelectedShape(null)
+      return
+    }
+    if (shapesRef.current.length > 0) {
+      markShapes(shapesRef.current.slice(0, -1))
+    }
+  }, [editLocked, markShapes])
 
   const applyVersionToWorkspace = async () => {
     if (!versionParam || !version) return
@@ -949,13 +980,7 @@ function AnnotateInner() {
         return
       }
       if (e.key === 'Backspace' || e.key === 'Delete') {
-        const sel = selectedShapeRef.current
-        if (sel != null) {
-          markShapes(shapesRef.current.filter((_, i) => i !== sel))
-          setSelectedShape(null)
-        } else if (shapesRef.current.length > 0) {
-          markShapes(shapesRef.current.slice(0, -1))
-        }
+        deleteSelectedShape()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -1317,6 +1342,46 @@ function AnnotateInner() {
                   {t.label}
                 </button>
               ))}
+              {activeTool === 'mask' ? (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    gap: 6,
+                    alignItems: 'center',
+                    marginLeft: 8,
+                    fontSize: 12,
+                    color: 'var(--lt-fg-muted)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={`lt-annotate-tool${brushMode === 'paint' ? ' active' : ''}`}
+                    onClick={() => setBrushMode('paint')}
+                  >
+                    画笔
+                  </button>
+                  <button
+                    type="button"
+                    className={`lt-annotate-tool${brushMode === 'erase' ? ' active' : ''}`}
+                    onClick={() => setBrushMode('erase')}
+                  >
+                    橡皮
+                  </button>
+                  <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                    粗细
+                    <input
+                      className="lt-input"
+                      type="range"
+                      min={4}
+                      max={48}
+                      value={brushWidth}
+                      onChange={(e) => setBrushWidth(Number(e.target.value))}
+                      style={{ width: 88 }}
+                    />
+                    <span className="mono">{brushWidth}</span>
+                  </label>
+                </span>
+              ) : null}
               <span
                 style={{
                   marginLeft: 8,
@@ -1353,6 +1418,8 @@ function AnnotateInner() {
                 selectedIndex={selectedShape}
                 onSelect={setSelectedShape}
                 onChange={markShapes}
+                brushWidth={brushWidth}
+                brushMode={brushMode}
               />
             ) : (
               <LoadingBlock />
@@ -1363,6 +1430,19 @@ function AnnotateInner() {
         <aside className="lt-annotate-side" aria-label="类别与标注">
           <div className="lt-ann-section">
             <h3>{activeTool === 'classification' ? '整图标签' : '类别'}</h3>
+            {selectedShape != null &&
+            activeTool !== 'classification' &&
+            !editLocked ? (
+              <p
+                style={{
+                  margin: '0 0 6px',
+                  fontSize: 11,
+                  color: 'var(--lt-fg-subtle)',
+                }}
+              >
+                点类别可改选中标注的类
+              </p>
+            ) : null}
             {classes.length === 0 ? (
               <p style={{ margin: 0, color: 'var(--lt-fg-subtle)', fontSize: 12 }}>
                 本集未启用类别。请到 YOLO类别 / 数据集页配置。
@@ -1374,10 +1454,16 @@ function AnnotateInner() {
                     (s) =>
                       s.type === 'classification' && s.classId === c.id,
                   )
+                  const selectedCls =
+                    selectedShape != null
+                      ? shapes[selectedShape]?.classId === c.id
+                      : false
                   const active =
                     activeTool === 'classification'
                       ? tagged
-                      : activeClassId === c.id
+                      : selectedShape != null
+                        ? selectedCls
+                        : activeClassId === c.id
                   return (
                     <button
                       key={c.id}
@@ -1415,7 +1501,7 @@ function AnnotateInner() {
                   ? readOnly
                     ? '快照中无标注'
                     : '只读不可编辑'
-                  : '选工具后在画布绘制'}
+                  : '选工具后在画布绘制；选中后可改/删'}
               </p>
             ) : (
               <ul
@@ -1431,14 +1517,21 @@ function AnnotateInner() {
                   const idx = classes.findIndex((c) => c.id === s.classId)
                   const on = selectedShape === i
                   return (
-                    <li key={i}>
+                    <li
+                      key={i}
+                      style={{
+                        display: 'flex',
+                        gap: 4,
+                        marginBottom: 4,
+                        alignItems: 'stretch',
+                      }}
+                    >
                       <button
                         type="button"
                         className="lt-btn"
                         style={{
-                          width: '100%',
+                          flex: 1,
                           justifyContent: 'flex-start',
-                          marginBottom: 4,
                           background: on
                             ? 'var(--lt-accent-soft)'
                             : undefined,
@@ -1464,6 +1557,28 @@ function AnnotateInner() {
                           {shapeSummary(s)}
                         </span>
                       </button>
+                      {!editLocked ? (
+                        <button
+                          type="button"
+                          className="lt-btn lt-btn-danger"
+                          title="删除"
+                          style={{ padding: '0 0.45rem' }}
+                          onClick={() => {
+                            markShapes(
+                              shapesRef.current.filter((_, j) => j !== i),
+                            )
+                            if (selectedShape === i) setSelectedShape(null)
+                            else if (
+                              selectedShape != null &&
+                              selectedShape > i
+                            ) {
+                              setSelectedShape(selectedShape - 1)
+                            }
+                          }}
+                        >
+                          ×
+                        </button>
+                      ) : null}
                     </li>
                   )
                 })}
@@ -1514,16 +1629,7 @@ function AnnotateInner() {
                   type="button"
                   className="lt-btn lt-btn-danger"
                   disabled={shapes.length === 0}
-                  onClick={() => {
-                    if (selectedShape != null) {
-                      markShapes(
-                        shapes.filter((_, j) => j !== selectedShape),
-                      )
-                      setSelectedShape(null)
-                    } else {
-                      markShapes(shapes.slice(0, -1))
-                    }
-                  }}
+                  onClick={deleteSelectedShape}
                 >
                   {selectedShape != null ? '删除选中' : '删末条'}
                 </button>
