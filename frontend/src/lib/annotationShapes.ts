@@ -188,6 +188,53 @@ export function shapesKey(items: AnnotationShape[]): string {
   return JSON.stringify(items)
 }
 
+export function cloneShape(s: AnnotationShape): AnnotationShape {
+  return JSON.parse(JSON.stringify(s)) as AnnotationShape
+}
+
+export function cloneShapes(items: AnnotationShape[]): AnnotationShape[] {
+  return items.map(cloneShape)
+}
+
+/** 粘贴时轻微偏移，避免完全重叠；classification 不偏移。 */
+export function offsetShape(
+  s: AnnotationShape,
+  dx: number,
+  dy: number,
+): AnnotationShape {
+  if (s.type === 'rect') {
+    const [x1, y1, x2, y2] = s.bbox
+    return { ...s, bbox: [x1 + dx, y1 + dy, x2 + dx, y2 + dy] }
+  }
+  if (s.type === 'polygon') {
+    return {
+      ...s,
+      points: s.points.map(([x, y]) => [x + dx, y + dy] as [number, number]),
+    }
+  }
+  if (s.type === 'obb') {
+    return { ...s, cx: s.cx + dx, cy: s.cy + dy }
+  }
+  if (s.type === 'keypoint') {
+    return {
+      ...s,
+      points: s.points.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })),
+    }
+  }
+  if (s.type === 'mask') {
+    return {
+      ...s,
+      strokes: s.strokes.map((st) => ({
+        ...st,
+        points: st.points.map(
+          ([x, y]) => [x + dx, y + dy] as [number, number],
+        ),
+      })),
+    }
+  }
+  return cloneShape(s)
+}
+
 export function shapeSummary(s: AnnotationShape): string {
   if (s.type === 'rect') {
     return `框 [${s.bbox.map((n) => Math.round(n)).join(', ')}]`

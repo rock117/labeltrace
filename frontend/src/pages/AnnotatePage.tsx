@@ -13,6 +13,9 @@ import type {
   VersionManifestEntry,
 } from '../lib/types'
 import {
+  cloneShape,
+  cloneShapes,
+  offsetShape,
   parseAnnotationItems,
   shapeSummary,
   shapesKey,
@@ -120,6 +123,10 @@ function AnnotateInner() {
   const datasetRef = useRef<Dataset | null>(null)
   const assetRef = useRef<Asset | null>(null)
   const editLockedRef = useRef(editLocked)
+  const undoStackRef = useRef<AnnotationShape[][]>([])
+  const redoStackRef = useRef<AnnotationShape[][]>([])
+  const clipboardRef = useRef<AnnotationShape | null>(null)
+  const pasteCountRef = useRef(0)
 
   useEffect(() => {
     shapesRef.current = shapes
@@ -140,12 +147,85 @@ function AnnotateInner() {
     editLockedRef.current = editLocked
   }, [editLocked])
 
-  const markShapes = useCallback((next: AnnotationShape[]) => {
+  const applyShapes = useCallback((next: AnnotationShape[], recordHistory: boolean) => {
+    if (recordHistory) {
+      const prev = cloneShapes(shapesRef.current)
+      undoStackRef.current.push(prev)
+      if (undoStackRef.current.length > 80) undoStackRef.current.shift()
+      redoStackRef.current = []
+    }
+    shapesRef.current = next
     setShapes(next)
     const dirtyNext = shapesKey(next) !== baselineKeyRef.current
     setDirty(dirtyNext)
     dirtyRef.current = dirtyNext
   }, [])
+
+  const markShapes = useCallback(
+    (next: AnnotationShape[]) => {
+      applyShapes(next, true)
+    },
+    [applyShapes],
+  )
+
+  const resetShapeHistory = useCallback(() => {
+    undoStackRef.current = []
+    redoStackRef.current = []
+    pasteCountRef.current = 0
+  }, [])
+
+  const undoShapes = useCallback(() => {
+    if (editLockedRef.current) return
+    const prev = undoStackRef.current.pop()
+    if (!prev) return
+    redoStackRef.current.push(cloneShapes(shapesRef.current))
+    applyShapes(prev, false)
+    setSelectedShape(null)
+  }, [applyShapes])
+
+  const redoShapes = useCallback(() => {
+    if (editLockedRef.current) return
+    const next = redoStackRef.current.pop()
+    if (!next) return
+    undoStackRef.current.push(cloneShapes(shapesRef.current))
+    applyShapes(next, false)
+    setSelectedShape(null)
+  }, [applyShapes])
+
+  const copySelected = useCallback(() => {
+    if (editLockedRef.current) return
+    const sel = selectedShapeRef.current
+    const cur = shapesRef.current
+    const src =
+      sel != null && cur[sel]
+        ? cur[sel]
+        : cur.length > 0
+          ? cur[cur.length - 1]
+          : null
+    if (!src || src.type === 'classification') {
+      appToast.info('没有可复制的几何标注')
+      return
+    }
+    clipboardRef.current = cloneShape(src)
+    pasteCountRef.current = 0
+    appToast.success('已复制标注')
+  }, [])
+
+  const pasteClipboard = useCallback(() => {
+    if (editLockedRef.current) return
+    const clip = clipboardRef.current
+    if (!clip) {
+      appToast.info('剪贴板为空')
+      return
+    }
+    pasteCountRef.current += 1
+    const n = pasteCountRef.current
+    const offset = 12 * n
+    const pasted = offsetShape(clip, offset, offset)
+    const next = [...shapesRef.current, pasted]
+    applyShapes(next, true)
+    setSelectedShape(next.length - 1)
+  }, [applyShapes])
 
   const toggleClassification = useCallback(
     (classId: string) => {
@@ -324,6 +404,7 @@ function AnnotateInner() {
         baselineKeyRef.current = ''
         setDirty(false)
         dirtyRef.current = false
+        resetShapeHistory()
         return
       }
       const safe = Math.max(0, Math.min(idx, mem.length - 1))
@@ -356,6 +437,7 @@ function AnnotateInner() {
         setSelectedShape(null)
         setDirty(false)
         dirtyRef.current = false
+        resetShapeHistory()
         await loadContent(member.asset_id)
         return
       }
@@ -391,9 +473,10 @@ function AnnotateInner() {
       setSelectedShape(null)
       setDirty(false)
       dirtyRef.current = false
+      resetShapeHistory()
       await loadContent(member.asset_id)
     },
-    [setParams, loadContent, projectId],
+    [setParams, loadContent, projectId, resetShapeHistory],
   )
 
   useEffect(() => {
@@ -769,20 +852,66 @@ function AnnotateInner() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      )
+        return
+      // 空格留给画布平移，勿翻页
+      if (e.code === 'Space') return
+
+      const mod = e.ctrlKey || e.metaKey
+      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault()
+        undoShapes()
+        return
+      }
+      if (
+        mod &&
+        (e.key.toLowerCase() === 'y' ||
+          (e.key.toLowerCase() === 'z' && e.shiftKey))
+      ) {
+        e.preventDefault()
+        redoShapes()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'c') {
+        e.preventDefault()
+        copySelected()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'v') {
+        e.preventDefault()
+        pasteClipboard()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        if (!editLocked) void save('draft')
+        return
+      }
+
       if (
         (e.key === 'a' || e.key === 'ArrowLeft') &&
         canGoPrevInFilter
       ) {
         void go(-1)
+        return
       }
       if (
         (e.key === 'd' || e.key === 'ArrowRight') &&
         canGoNextInFilter
       ) {
         void go(1)
+        return
+      }
+      if (e.key.toLowerCase() === 'n' && !mod) {
+        e.preventDefault()
+        void goNextUnlabeled()
+        return
       }
       if (editLocked) return
+
       const toolKey = e.key.length === 1 ? e.key.toLowerCase() : ''
       const toolMap: Record<string, AnnotationToolType> = {
         b: 'rect',
@@ -800,20 +929,31 @@ function AnnotateInner() {
         const cls = Number(e.key) - 1
         if (cls >= 0 && cls < classes.length) {
           const id = classes[cls].id
-          if (activeTool === 'classification') toggleClassification(id)
-          else setActiveClassId(id)
+          if (activeTool === 'classification') {
+            toggleClassification(id)
+            return
+          }
+          const sel = selectedShapeRef.current
+          if (sel != null && shapesRef.current[sel]) {
+            const cur = shapesRef.current[sel]
+            if (cur.type !== 'classification' && cur.classId !== id) {
+              markShapes(
+                shapesRef.current.map((s, i) =>
+                  i === sel ? { ...s, classId: id } : s,
+                ),
+              )
+            }
+          }
+          setActiveClassId(id)
         }
-      }
-      if (e.key === 's' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault()
-        void save('draft')
+        return
       }
       if (e.key === 'Backspace' || e.key === 'Delete') {
         const sel = selectedShapeRef.current
         if (sel != null) {
           markShapes(shapesRef.current.filter((_, i) => i !== sel))
           setSelectedShape(null)
-        } else {
+        } else if (shapesRef.current.length > 0) {
           markShapes(shapesRef.current.slice(0, -1))
         }
       }
@@ -833,6 +973,11 @@ function AnnotateInner() {
     canGoPrevInFilter,
     canGoNextInFilter,
     filteredMemberIndices,
+    undoShapes,
+    redoShapes,
+    copySelected,
+    pasteClipboard,
+    activeTool,
   ])
 
   if (!versionParam && !datasetParam) {
@@ -1182,6 +1327,16 @@ function AnnotateInner() {
               >
                 {toolHint(tools, activeTool)}
               </span>
+              <span
+                style={{
+                  marginLeft: 'auto',
+                  fontSize: 11,
+                  color: 'var(--lt-fg-subtle)',
+                }}
+                title="A/D 翻图 · N 下一未标 · Ctrl+Z/Y 撤销重做 · Ctrl+C/V 复制粘贴 · 1-9 类别 · Del 删除"
+              >
+                A/D 翻图 · N 未标 · ⌘Z/Y · ⌘C/V · 1–9 · Del
+              </span>
             </div>
           ) : null}
           <div className="lt-annotate-canvas-wrap">
@@ -1315,7 +1470,46 @@ function AnnotateInner() {
               </ul>
             )}
             {!editLocked ? (
-              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  marginTop: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <button
+                  type="button"
+                  className="lt-btn"
+                  onClick={undoShapes}
+                  title="Ctrl+Z"
+                >
+                  撤销
+                </button>
+                <button
+                  type="button"
+                  className="lt-btn"
+                  onClick={redoShapes}
+                  title="Ctrl+Y"
+                >
+                  重做
+                </button>
+                <button
+                  type="button"
+                  className="lt-btn"
+                  onClick={copySelected}
+                  title="Ctrl+C"
+                >
+                  复制
+                </button>
+                <button
+                  type="button"
+                  className="lt-btn"
+                  onClick={pasteClipboard}
+                  title="Ctrl+V"
+                >
+                  粘贴
+                </button>
                 <button
                   type="button"
                   className="lt-btn lt-btn-danger"
@@ -1331,7 +1525,7 @@ function AnnotateInner() {
                     }
                   }}
                 >
-                  {selectedShape != null ? '删除选中' : '撤销上一条'}
+                  {selectedShape != null ? '删除选中' : '删末条'}
                 </button>
               </div>
             ) : null}

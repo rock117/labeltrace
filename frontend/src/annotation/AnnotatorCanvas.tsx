@@ -54,9 +54,15 @@ export function AnnotatorCanvas({
   brushWidth = 18,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<Konva.Stage>(null)
   const [img, setImg] = useState<HTMLImageElement | null>(null)
-  const [scale, setScale] = useState(1)
-  const [stageSize, setStageSize] = useState({ w: 640, h: 480 })
+  const [viewport, setViewport] = useState({ w: 640, h: 480 })
+  const [fitScale, setFitScale] = useState(1)
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [spaceDown, setSpaceDown] = useState(false)
+  const [panning, setPanning] = useState(false)
+  const panLast = useRef<{ x: number; y: number } | null>(null)
   const [drawingRect, setDrawingRect] = useState<{
     x: number
     y: number
@@ -70,12 +76,15 @@ export function AnnotatorCanvas({
   const [brushDraft, setBrushDraft] = useState<[number, number][] | null>(null)
   const trRef = useRef<Konva.Transformer>(null)
   const nodeRefs = useRef<(Konva.Node | null)[]>([])
+  const viewScale = fitScale * zoom
 
   const byId = new Map(classes.map((c) => [c.id, c]))
   const canDraw =
     !readOnly &&
     Boolean(activeClassId) &&
-    activeTool !== 'classification'
+    activeTool !== 'classification' &&
+    !spaceDown &&
+    !panning
 
   useEffect(() => {
     const image = new window.Image()
@@ -87,18 +96,23 @@ export function AnnotatorCanvas({
     const el = containerRef.current
     if (!el || !naturalWidth) return
     const fit = () => {
-      const pad = 16
+      const pad = 8
       const maxW = Math.max(320, el.clientWidth - pad)
-      const maxH = Math.max(240, window.innerHeight - 220)
-      const s = Math.min(maxW / naturalWidth, maxH / naturalHeight, 1.5)
-      setScale(s)
-      setStageSize({ w: naturalWidth * s, h: naturalHeight * s })
+      const maxH = Math.max(240, el.clientHeight - pad || window.innerHeight - 260)
+      const fs = Math.min(maxW / naturalWidth, maxH / naturalHeight, 2)
+      setViewport({ w: maxW, h: maxH })
+      setFitScale(fs)
+      setZoom(1)
+      setPan({
+        x: (maxW - naturalWidth * fs) / 2,
+        y: (maxH - naturalHeight * fs) / 2,
+      })
     }
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [naturalWidth, naturalHeight])
+  }, [naturalWidth, naturalHeight, imageUrl])
 
   useEffect(() => {
     setPolyDraft([])
@@ -128,7 +142,7 @@ export function AnnotatorCanvas({
     tr.nodes([node])
     tr.rotateEnabled(shape.type === 'obb')
     tr.getLayer()?.batchDraw()
-  }, [selectedIndex, shapes, readOnly])
+  }, [selectedIndex, shapes, readOnly, viewScale, pan])
 
   const finishPolygon = () => {
     if (!activeClassId || polyDraft.length < 3) return
@@ -148,8 +162,13 @@ export function AnnotatorCanvas({
   }
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+        return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        setSpaceDown(true)
+      }
       if (e.key === 'Escape') {
         cancelPolygon()
         setBrushDraft(null)
@@ -165,19 +184,52 @@ export function AnnotatorCanvas({
         e.preventDefault()
         finishPolygon()
       }
+      if ((e.key === '0' || e.code === 'Digit0') && !e.ctrlKey && !e.metaKey) {
+        // 重置视图
+        const el = containerRef.current
+        if (!el) return
+        const maxW = Math.max(320, el.clientWidth - 8)
+        const maxH = Math.max(240, el.clientHeight - 8 || window.innerHeight - 260)
+        const fs = Math.min(maxW / naturalWidth, maxH / naturalHeight, 2)
+        setFitScale(fs)
+        setZoom(1)
+        setPan({
+          x: (maxW - naturalWidth * fs) / 2,
+          y: (maxH - naturalHeight * fs) / 2,
+        })
+      }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setSpaceDown(false)
+        setPanning(false)
+        panLast.current = null
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTool, polyDraft, activeClassId, shapes, onChange, onSelect])
+  }, [activeTool, polyDraft, activeClassId, shapes, onChange, onSelect, naturalWidth, naturalHeight])
 
-  const toImage = (sx: number, sy: number) =>
-    [sx / scale, sy / scale] as [number, number]
+  const pointerImage = (): [number, number] | null => {
+    const stage = stageRef.current
+    if (!stage) return null
+    const pos = stage.getPointerPosition()
+    if (!pos) return null
+    return [
+      (pos.x - pan.x) / viewScale,
+      (pos.y - pan.y) / viewScale,
+    ]
+  }
 
   const nearFirstVertex = (ix: number, iy: number) => {
     if (polyDraft.length < 3) return false
     const [fx, fy] = polyDraft[0]
-    const thresh = 12 / scale
+    const thresh = 12 / viewScale
     const dx = ix - fx
     const dy = iy - fy
     return dx * dx + dy * dy <= thresh * thresh
@@ -193,14 +245,43 @@ export function AnnotatorCanvas({
     )
   }
 
+  const onWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
+    // 与常见标注台一致：仅 Ctrl/⌘ + 滚轮缩放；裸滚轮不改视图（避免误触）
+    if (!(e.evt.ctrlKey || e.evt.metaKey)) return
+    e.evt.preventDefault()
+    const stage = stageRef.current
+    if (!stage) return
+    const pointer = stage.getPointerPosition()
+    if (!pointer) return
+    const oldScale = viewScale
+    const mousePointTo = {
+      x: (pointer.x - pan.x) / oldScale,
+      y: (pointer.y - pan.y) / oldScale,
+    }
+    const direction = e.evt.deltaY > 0 ? -1 : 1
+    const factor = direction > 0 ? 1.12 : 1 / 1.12
+    const nextZoom = Math.min(8, Math.max(0.25, zoom * factor))
+    const nextScale = fitScale * nextZoom
+    setZoom(nextZoom)
+    setPan({
+      x: pointer.x - mousePointTo.x * nextScale,
+      y: pointer.y - mousePointTo.y * nextScale,
+    })
+  }
+
   const onMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const isMiddle = e.evt.button === 1
+    if (spaceDown || isMiddle) {
+      e.evt.preventDefault()
+      setPanning(true)
+      panLast.current = { x: e.evt.clientX, y: e.evt.clientY }
+      return
+    }
     if (!canDraw || !activeClassId) return
     if (hitUI(e)) return
-    const stage = e.target.getStage()
-    if (!stage) return
-    const pos = stage.getPointerPosition()
-    if (!pos) return
-    const [ix, iy] = toImage(pos.x, pos.y)
+    const imgPos = pointerImage()
+    if (!imgPos) return
+    const [ix, iy] = imgPos
 
     if (activeTool === 'rect' || activeTool === 'obb') {
       if (
@@ -210,14 +291,13 @@ export function AnnotatorCanvas({
         return
       }
       onSelect(null)
-      setDrawingRect({ x: pos.x, y: pos.y })
-      setDraftRect([pos.x, pos.y, pos.x, pos.y])
+      setDrawingRect({ x: ix, y: iy })
+      setDraftRect([ix, iy, ix, iy])
       return
     }
 
     if (activeTool === 'polygon') {
       const name = e.target.name?.() ?? ''
-      // 已完成多边形被点中 → 选中，不加点
       if (
         (e.target.getClassName() === 'Line' ||
           e.target.getClassName() === 'Circle') &&
@@ -226,7 +306,6 @@ export function AnnotatorCanvas({
         return
       }
       onSelect(null)
-      // 点回起点（或起点大圆）→ 闭合
       if (name === 'poly-draft-0' || nearFirstVertex(ix, iy)) {
         finishPolygon()
         return
@@ -270,15 +349,22 @@ export function AnnotatorCanvas({
   }
 
   const onMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    const pos = e.target.getStage()?.getPointerPosition()
-    if (!pos) return
-    const [ix, iy] = toImage(pos.x, pos.y)
+    if (panning && panLast.current) {
+      const dx = e.evt.clientX - panLast.current.x
+      const dy = e.evt.clientY - panLast.current.y
+      panLast.current = { x: e.evt.clientX, y: e.evt.clientY }
+      setPan((p) => ({ x: p.x + dx, y: p.y + dy }))
+      return
+    }
+    const imgPos = pointerImage()
+    if (!imgPos) return
+    const [ix, iy] = imgPos
 
     if (activeTool === 'polygon' && polyDraft.length > 0) {
       setPolyCursor([ix, iy])
     }
     if (drawingRect) {
-      setDraftRect([drawingRect.x, drawingRect.y, pos.x, pos.y])
+      setDraftRect([drawingRect.x, drawingRect.y, ix, iy])
     }
     if (brushDraft) {
       setBrushDraft((prev) => (prev ? [...prev, [ix, iy]] : prev))
@@ -306,6 +392,11 @@ export function AnnotatorCanvas({
   }
 
   const onMouseUp = () => {
+    if (panning) {
+      setPanning(false)
+      panLast.current = null
+      return
+    }
     if (brushDraft) {
       finishBrush()
       return
@@ -316,8 +407,10 @@ export function AnnotatorCanvas({
       return
     }
     const [x1s, y1s, x2s, y2s] = draftRect
-    const [x1, y1] = toImage(Math.min(x1s, x2s), Math.min(y1s, y2s))
-    const [x2, y2] = toImage(Math.max(x1s, x2s), Math.max(y1s, y2s))
+    const x1 = Math.min(x1s, x2s)
+    const y1 = Math.min(y1s, y2s)
+    const x2 = Math.max(x1s, x2s)
+    const y2 = Math.max(y1s, y2s)
     setDrawingRect(null)
     setDraftRect(null)
     if (x2 - x1 < 4 || y2 - y1 < 4) return
@@ -343,16 +436,24 @@ export function AnnotatorCanvas({
   }
 
   const updateRect = (index: number, node: Konva.Rect) => {
-    const sx = node.x() / scale
-    const sy = node.y() / scale
-    const sw = (node.width() * node.scaleX()) / scale
-    const sh = (node.height() * node.scaleY()) / scale
+    const sx = node.x()
+    const sy = node.y()
+    const sw = node.width() * node.scaleX()
+    const sh = node.height() * node.scaleY()
     node.scaleX(1)
     node.scaleY(1)
     onChange(
       shapes.map((s, i) =>
         i === index && s.type === 'rect'
-          ? { ...s, bbox: [sx, sy, sx + sw, sy + sh] as [number, number, number, number] }
+          ? {
+              ...s,
+              bbox: [sx, sy, sx + sw, sy + sh] as [
+                number,
+                number,
+                number,
+                number,
+              ],
+            }
           : s,
       ),
     )
@@ -361,8 +462,8 @@ export function AnnotatorCanvas({
   const updateObb = (index: number, node: Konva.Rect) => {
     const s = shapes[index]
     if (!s || s.type !== 'obb') return
-    const w = (node.width() * node.scaleX()) / scale
-    const h = (node.height() * node.scaleY()) / scale
+    const w = node.width() * node.scaleX()
+    const h = node.height() * node.scaleY()
     node.scaleX(1)
     node.scaleY(1)
     onChange(
@@ -370,8 +471,8 @@ export function AnnotatorCanvas({
         i === index && item.type === 'obb'
           ? {
               ...item,
-              cx: node.x() / scale,
-              cy: node.y() / scale,
+              cx: node.x(),
+              cy: node.y(),
               w: Math.max(2, w),
               h: Math.max(2, h),
               angle: node.rotation(),
@@ -386,14 +487,29 @@ export function AnnotatorCanvas({
   const activeColor = resolveColor(activeCls, activeIdx >= 0 ? activeIdx : 0)
 
   const cursor =
-    readOnly || activeTool === 'classification'
-      ? 'default'
-      : activeTool === 'mask'
-        ? 'cell'
-        : 'crosshair'
+    spaceDown || panning
+      ? panning
+        ? 'grabbing'
+        : 'grab'
+      : readOnly || activeTool === 'classification'
+        ? 'default'
+        : activeTool === 'mask'
+          ? 'cell'
+          : 'crosshair'
+
+  const strokeScreen = (n: number) => n / viewScale
 
   return (
-    <div ref={containerRef} style={{ width: '100%', minHeight: 320 }}>
+    <div
+      ref={containerRef}
+      style={{
+        width: '100%',
+        height: '100%',
+        minHeight: 320,
+        overflow: 'hidden',
+        position: 'relative',
+      }}
+    >
       {activeTool === 'polygon' && !readOnly && polyDraft.length > 0 ? (
         <div
           style={{
@@ -425,9 +541,28 @@ export function AnnotatorCanvas({
           </button>
         </div>
       ) : null}
+      <div
+        style={{
+          position: 'absolute',
+          right: 10,
+          bottom: 10,
+          zIndex: 2,
+          fontSize: 11,
+          color: 'var(--lt-fg-muted)',
+          background: 'var(--lt-bg)',
+          border: '1px solid var(--lt-border)',
+          borderRadius: 6,
+          padding: '4px 8px',
+          pointerEvents: 'none',
+        }}
+      >
+        {Math.round(zoom * 100)}% · Ctrl+滚轮缩放 · 空格/中键平移 · 0 复位
+      </div>
       <Stage
-        width={stageSize.w}
-        height={stageSize.h}
+        ref={stageRef}
+        width={viewport.w}
+        height={viewport.h}
+        onWheel={onWheel}
         onMouseDown={onMouseDown}
         onMousemove={onMouseMove}
         onMouseup={onMouseUp}
@@ -437,7 +572,10 @@ export function AnnotatorCanvas({
           }
         }}
         onMouseLeave={() => {
-          if (brushDraft) finishBrush()
+          if (panning) {
+            setPanning(false)
+            panLast.current = null
+          } else if (brushDraft) finishBrush()
           else onMouseUp()
         }}
         style={{
@@ -447,276 +585,300 @@ export function AnnotatorCanvas({
         }}
       >
         <Layer>
-          {img ? (
-            <KonvaImage image={img} width={stageSize.w} height={stageSize.h} />
-          ) : null}
-
-          {shapes.map((s, i) => {
-            const cls = byId.get(s.classId)
-            const idx = classes.findIndex((c) => c.id === s.classId)
-            const color = resolveColor(cls, idx >= 0 ? idx : i)
-            const label = cls?.name ?? s.classId.slice(0, 8)
-            const selected = selectedIndex === i
-
-            if (s.type === 'rect') {
-              const [x1, y1, x2, y2] = s.bbox
-              return (
-                <Fragment key={i}>
-                  <Rect
-                    ref={(node) => {
-                      nodeRefs.current[i] = node
-                    }}
-                    x={x1 * scale}
-                    y={y1 * scale}
-                    width={(x2 - x1) * scale}
-                    height={(y2 - y1) * scale}
-                    stroke={color}
-                    strokeWidth={selected ? 3 : 2}
-                    fill={`${color}33`}
-                    draggable={!readOnly}
-                    onClick={(e) => {
-                      e.cancelBubble = true
-                      if (!readOnly) onSelect(i)
-                    }}
-                    onTap={(e) => {
-                      e.cancelBubble = true
-                      if (!readOnly) onSelect(i)
-                    }}
-                    onDragEnd={(e) => updateRect(i, e.target as Konva.Rect)}
-                    onTransformEnd={(e) => updateRect(i, e.target as Konva.Rect)}
-                  />
-                  <Label x={x1 * scale} y={Math.max(0, y1 * scale - 18)}>
-                    <Tag fill={color} opacity={0.9} />
-                    <Text
-                      text={label}
-                      fontSize={11}
-                      fill="#fff"
-                      padding={3}
-                      fontFamily="ui-sans-serif, system-ui"
-                    />
-                  </Label>
-                </Fragment>
-              )
-            }
-
-            if (s.type === 'polygon') {
-              const flat = s.points.flatMap(([x, y]) => [x * scale, y * scale])
-              return (
-                <Fragment key={i}>
-                  <Line
-                    ref={(node) => {
-                      nodeRefs.current[i] = node
-                    }}
-                    points={flat}
-                    closed
-                    stroke={color}
-                    strokeWidth={selected ? 3 : 2}
-                    fill={`${color}44`}
-                    onClick={(e) => {
-                      e.cancelBubble = true
-                      if (!readOnly) onSelect(i)
-                    }}
-                  />
-                  <Label
-                    x={s.points[0][0] * scale}
-                    y={Math.max(0, s.points[0][1] * scale - 18)}
-                  >
-                    <Tag fill={color} opacity={0.9} />
-                    <Text text={label} fontSize={11} fill="#fff" padding={3} />
-                  </Label>
-                </Fragment>
-              )
-            }
-
-            if (s.type === 'obb') {
-              return (
-                <Fragment key={i}>
-                  <Rect
-                    ref={(node) => {
-                      nodeRefs.current[i] = node
-                    }}
-                    x={s.cx * scale}
-                    y={s.cy * scale}
-                    width={s.w * scale}
-                    height={s.h * scale}
-                    offsetX={(s.w * scale) / 2}
-                    offsetY={(s.h * scale) / 2}
-                    rotation={s.angle}
-                    stroke={color}
-                    strokeWidth={selected ? 3 : 2}
-                    fill={`${color}33`}
-                    draggable={!readOnly}
-                    onClick={(e) => {
-                      e.cancelBubble = true
-                      if (!readOnly) onSelect(i)
-                    }}
-                    onDragEnd={(e) => updateObb(i, e.target as Konva.Rect)}
-                    onTransformEnd={(e) => updateObb(i, e.target as Konva.Rect)}
-                  />
-                  <Label
-                    x={s.cx * scale - 20}
-                    y={Math.max(0, s.cy * scale - s.h * scale * 0.5 - 18)}
-                  >
-                    <Tag fill={color} opacity={0.9} />
-                    <Text text={label} fontSize={11} fill="#fff" padding={3} />
-                  </Label>
-                </Fragment>
-              )
-            }
-
-            if (s.type === 'keypoint') {
-              return (
-                <Group
-                  key={i}
-                  ref={(node) => {
-                    nodeRefs.current[i] = node
-                  }}
-                  onClick={(e) => {
-                    e.cancelBubble = true
-                    if (!readOnly) onSelect(i)
-                  }}
-                >
-                  {s.points.length > 1 ? (
-                    <Line
-                      points={s.points.flatMap((p) => [
-                        p.x * scale,
-                        p.y * scale,
-                      ])}
-                      stroke={color}
-                      strokeWidth={1.5}
-                      dash={[4, 4]}
-                    />
-                  ) : null}
-                  {s.points.map((p, pi) => (
-                    <Circle
-                      key={pi}
-                      x={p.x * scale}
-                      y={p.y * scale}
-                      radius={selected ? 6 : 5}
-                      fill={color}
-                      stroke="#fff"
-                      strokeWidth={1}
-                    />
-                  ))}
-                  <Label
-                    x={s.points[0].x * scale}
-                    y={Math.max(0, s.points[0].y * scale - 18)}
-                  >
-                    <Tag fill={color} opacity={0.9} />
-                    <Text text={label} fontSize={11} fill="#fff" padding={3} />
-                  </Label>
-                </Group>
-              )
-            }
-
-            if (s.type === 'mask') {
-              return (
-                <Group
-                  key={i}
-                  ref={(node) => {
-                    nodeRefs.current[i] = node
-                  }}
-                  onClick={(e) => {
-                    e.cancelBubble = true
-                    if (!readOnly) onSelect(i)
-                  }}
-                >
-                  {s.strokes.map((st, si) => (
-                    <Line
-                      key={si}
-                      points={st.points.flatMap(([x, y]) => [
-                        x * scale,
-                        y * scale,
-                      ])}
-                      stroke={color}
-                      strokeWidth={st.width * scale}
-                      lineCap="round"
-                      lineJoin="round"
-                      opacity={selected ? 0.85 : 0.65}
-                      tension={0.2}
-                    />
-                  ))}
-                </Group>
-              )
-            }
-
-            nodeRefs.current[i] = null
-            return null
-          })}
-
-          {polyDraft.length > 0 ? (
-            <Line
-              points={[
-                ...polyDraft.flatMap(([x, y]) => [x * scale, y * scale]),
-                ...(polyCursor
-                  ? [polyCursor[0] * scale, polyCursor[1] * scale]
-                  : []),
-              ]}
-              stroke={activeColor}
-              strokeWidth={1.5}
-              dash={[6, 4]}
-            />
-          ) : null}
-          {polyDraft.map(([x, y], i) => {
-            const isFirst = i === 0
-            const canClose = polyDraft.length >= 3 && isFirst
-            const hot = canClose && hoverClose
-            return (
-              <Circle
-                key={`pd-${i}`}
-                name={`poly-draft-${i}`}
-                x={x * scale}
-                y={y * scale}
-                radius={hot ? 10 : 4}
-                fill={hot ? '#dc2626' : activeColor}
-                stroke={hot ? '#fff' : undefined}
-                strokeWidth={hot ? 2 : 0}
-                hitStrokeWidth={canClose ? 16 : 0}
-                onMouseEnter={() => {
-                  if (canClose) setHoverClose(true)
-                }}
-                onMouseLeave={() => setHoverClose(false)}
-                onMouseDown={(ev) => {
-                  if (!canClose) return
-                  ev.cancelBubble = true
-                  finishPolygon()
-                }}
+          <Group x={pan.x} y={pan.y} scaleX={viewScale} scaleY={viewScale}>
+            {img ? (
+              <KonvaImage
+                image={img}
+                width={naturalWidth}
+                height={naturalHeight}
               />
-            )
-          })}
+            ) : null}
 
-          {brushDraft && brushDraft.length > 0 ? (
-            <Line
-              points={brushDraft.flatMap(([x, y]) => [x * scale, y * scale])}
-              stroke={activeColor}
-              strokeWidth={brushWidth * scale}
-              lineCap="round"
-              lineJoin="round"
-              opacity={0.7}
-            />
-          ) : null}
+            {shapes.map((s, i) => {
+              const cls = byId.get(s.classId)
+              const idx = classes.findIndex((c) => c.id === s.classId)
+              const color = resolveColor(cls, idx >= 0 ? idx : i)
+              const label = cls?.name ?? s.classId.slice(0, 8)
+              const selected = selectedIndex === i
 
-          {draftRect ? (
-            <Rect
-              x={Math.min(draftRect[0], draftRect[2])}
-              y={Math.min(draftRect[1], draftRect[3])}
-              width={Math.abs(draftRect[2] - draftRect[0])}
-              height={Math.abs(draftRect[3] - draftRect[1])}
-              stroke={activeColor}
-              dash={[4, 4]}
-              strokeWidth={1.5}
-            />
-          ) : null}
-
-          {!readOnly ? (
-            <Transformer
-              ref={trRef}
-              rotateEnabled={false}
-              boundBoxFunc={(oldBox, newBox) =>
-                newBox.width < 4 || newBox.height < 4 ? oldBox : newBox
+              if (s.type === 'rect') {
+                const [x1, y1, x2, y2] = s.bbox
+                return (
+                  <Fragment key={i}>
+                    <Rect
+                      ref={(node) => {
+                        nodeRefs.current[i] = node
+                      }}
+                      x={x1}
+                      y={y1}
+                      width={x2 - x1}
+                      height={y2 - y1}
+                      stroke={color}
+                      strokeWidth={selected ? strokeScreen(3) : strokeScreen(2)}
+                      strokeScaleEnabled={false}
+                      fill={`${color}33`}
+                      draggable={!readOnly && !spaceDown}
+                      onClick={(ev) => {
+                        ev.cancelBubble = true
+                        if (!readOnly) onSelect(i)
+                      }}
+                      onTap={(ev) => {
+                        ev.cancelBubble = true
+                        if (!readOnly) onSelect(i)
+                      }}
+                      onDragEnd={(ev) => updateRect(i, ev.target as Konva.Rect)}
+                      onTransformEnd={(ev) =>
+                        updateRect(i, ev.target as Konva.Rect)
+                      }
+                    />
+                    <Label x={x1} y={Math.max(0, y1 - 18 / viewScale)}>
+                      <Tag fill={color} opacity={0.9} />
+                      <Text
+                        text={label}
+                        fontSize={11 / viewScale}
+                        fill="#fff"
+                        padding={3 / viewScale}
+                        fontFamily="ui-sans-serif, system-ui"
+                      />
+                    </Label>
+                  </Fragment>
+                )
               }
-            />
-          ) : null}
+
+              if (s.type === 'polygon') {
+                const flat = s.points.flatMap(([x, y]) => [x, y])
+                return (
+                  <Fragment key={i}>
+                    <Line
+                      ref={(node) => {
+                        nodeRefs.current[i] = node
+                      }}
+                      points={flat}
+                      closed
+                      stroke={color}
+                      strokeWidth={selected ? strokeScreen(3) : strokeScreen(2)}
+                      strokeScaleEnabled={false}
+                      fill={`${color}44`}
+                      onClick={(ev) => {
+                        ev.cancelBubble = true
+                        if (!readOnly) onSelect(i)
+                      }}
+                    />
+                    <Label
+                      x={s.points[0][0]}
+                      y={Math.max(0, s.points[0][1] - 18 / viewScale)}
+                    >
+                      <Tag fill={color} opacity={0.9} />
+                      <Text
+                        text={label}
+                        fontSize={11 / viewScale}
+                        fill="#fff"
+                        padding={3 / viewScale}
+                      />
+                    </Label>
+                  </Fragment>
+                )
+              }
+
+              if (s.type === 'obb') {
+                return (
+                  <Fragment key={i}>
+                    <Rect
+                      ref={(node) => {
+                        nodeRefs.current[i] = node
+                      }}
+                      x={s.cx}
+                      y={s.cy}
+                      width={s.w}
+                      height={s.h}
+                      offsetX={s.w / 2}
+                      offsetY={s.h / 2}
+                      rotation={s.angle}
+                      stroke={color}
+                      strokeWidth={selected ? strokeScreen(3) : strokeScreen(2)}
+                      strokeScaleEnabled={false}
+                      fill={`${color}33`}
+                      draggable={!readOnly && !spaceDown}
+                      onClick={(ev) => {
+                        ev.cancelBubble = true
+                        if (!readOnly) onSelect(i)
+                      }}
+                      onDragEnd={(ev) => updateObb(i, ev.target as Konva.Rect)}
+                      onTransformEnd={(ev) =>
+                        updateObb(i, ev.target as Konva.Rect)
+                      }
+                    />
+                    <Label
+                      x={s.cx - 20 / viewScale}
+                      y={Math.max(0, s.cy - s.h * 0.5 - 18 / viewScale)}
+                    >
+                      <Tag fill={color} opacity={0.9} />
+                      <Text
+                        text={label}
+                        fontSize={11 / viewScale}
+                        fill="#fff"
+                        padding={3 / viewScale}
+                      />
+                    </Label>
+                  </Fragment>
+                )
+              }
+
+              if (s.type === 'keypoint') {
+                return (
+                  <Group
+                    key={i}
+                    ref={(node) => {
+                      nodeRefs.current[i] = node
+                    }}
+                    onClick={(ev) => {
+                      ev.cancelBubble = true
+                      if (!readOnly) onSelect(i)
+                    }}
+                  >
+                    {s.points.length > 1 ? (
+                      <Line
+                        points={s.points.flatMap((p) => [p.x, p.y])}
+                        stroke={color}
+                        strokeWidth={strokeScreen(1.5)}
+                        strokeScaleEnabled={false}
+                        dash={[4 / viewScale, 4 / viewScale]}
+                      />
+                    ) : null}
+                    {s.points.map((p, pi) => (
+                      <Circle
+                        key={pi}
+                        x={p.x}
+                        y={p.y}
+                        radius={(selected ? 6 : 5) / viewScale}
+                        fill={color}
+                        stroke="#fff"
+                        strokeWidth={1 / viewScale}
+                      />
+                    ))}
+                    <Label
+                      x={s.points[0].x}
+                      y={Math.max(0, s.points[0].y - 18 / viewScale)}
+                    >
+                      <Tag fill={color} opacity={0.9} />
+                      <Text
+                        text={label}
+                        fontSize={11 / viewScale}
+                        fill="#fff"
+                        padding={3 / viewScale}
+                      />
+                    </Label>
+                  </Group>
+                )
+              }
+
+              if (s.type === 'mask') {
+                return (
+                  <Group
+                    key={i}
+                    ref={(node) => {
+                      nodeRefs.current[i] = node
+                    }}
+                    onClick={(ev) => {
+                      ev.cancelBubble = true
+                      if (!readOnly) onSelect(i)
+                    }}
+                  >
+                    {s.strokes.map((st, si) => (
+                      <Line
+                        key={si}
+                        points={st.points.flatMap(([x, y]) => [x, y])}
+                        stroke={color}
+                        strokeWidth={st.width}
+                        lineCap="round"
+                        lineJoin="round"
+                        opacity={selected ? 0.85 : 0.65}
+                        tension={0.2}
+                      />
+                    ))}
+                  </Group>
+                )
+              }
+
+              nodeRefs.current[i] = null
+              return null
+            })}
+
+            {polyDraft.length > 0 ? (
+              <Line
+                points={[
+                  ...polyDraft.flatMap(([x, y]) => [x, y]),
+                  ...(polyCursor ? [polyCursor[0], polyCursor[1]] : []),
+                ]}
+                stroke={activeColor}
+                strokeWidth={strokeScreen(1.5)}
+                strokeScaleEnabled={false}
+                dash={[6 / viewScale, 4 / viewScale]}
+              />
+            ) : null}
+            {polyDraft.map(([x, y], i) => {
+              const isFirst = i === 0
+              const canClose = polyDraft.length >= 3 && isFirst
+              const hot = canClose && hoverClose
+              return (
+                <Circle
+                  key={`pd-${i}`}
+                  name={`poly-draft-${i}`}
+                  x={x}
+                  y={y}
+                  radius={(hot ? 10 : 4) / viewScale}
+                  fill={hot ? '#dc2626' : activeColor}
+                  stroke={hot ? '#fff' : undefined}
+                  strokeWidth={hot ? 2 / viewScale : 0}
+                  hitStrokeWidth={canClose ? 16 / viewScale : 0}
+                  onMouseEnter={() => {
+                    if (canClose) setHoverClose(true)
+                  }}
+                  onMouseLeave={() => setHoverClose(false)}
+                  onMouseDown={(ev) => {
+                    if (!canClose) return
+                    ev.cancelBubble = true
+                    finishPolygon()
+                  }}
+                />
+              )
+            })}
+
+            {brushDraft && brushDraft.length > 0 ? (
+              <Line
+                points={brushDraft.flatMap(([x, y]) => [x, y])}
+                stroke={activeColor}
+                strokeWidth={brushWidth}
+                lineCap="round"
+                lineJoin="round"
+                opacity={0.7}
+              />
+            ) : null}
+
+            {draftRect ? (
+              <Rect
+                x={Math.min(draftRect[0], draftRect[2])}
+                y={Math.min(draftRect[1], draftRect[3])}
+                width={Math.abs(draftRect[2] - draftRect[0])}
+                height={Math.abs(draftRect[3] - draftRect[1])}
+                stroke={activeColor}
+                dash={[4 / viewScale, 4 / viewScale]}
+                strokeWidth={strokeScreen(1.5)}
+                strokeScaleEnabled={false}
+              />
+            ) : null}
+
+            {!readOnly ? (
+              <Transformer
+                ref={trRef}
+                rotateEnabled={false}
+                ignoreStroke
+                boundBoxFunc={(oldBox, newBox) =>
+                  newBox.width < 4 || newBox.height < 4 ? oldBox : newBox
+                }
+              />
+            ) : null}
+          </Group>
         </Layer>
       </Stage>
     </div>
