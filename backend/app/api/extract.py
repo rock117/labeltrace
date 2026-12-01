@@ -89,6 +89,13 @@ class FrameCandidateOut(BaseModel):
     parent_video_id: UUID | None
 
 
+class FrameCandidatesPage(BaseModel):
+    items: list[FrameCandidateOut]
+    total: int
+    limit: int
+    offset: int
+
+
 class BatchDeleteIn(BaseModel):
     asset_ids: list[UUID] = Field(..., min_length=1)
 
@@ -266,13 +273,15 @@ def get_extract_job(
 
 @router.get(
     "/extract-jobs/{extract_job_id}/frames",
-    response_model=list[FrameCandidateOut],
+    response_model=FrameCandidatesPage,
 )
 def list_frames(
     extract_job_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> list[FrameCandidateOut]:
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> FrameCandidatesPage:
     job = db.get(FrameExtractJob, extract_job_id)
     if job is None:
         raise NotFoundError("抽帧任务不存在")
@@ -280,7 +289,9 @@ def list_frames(
     if m is None:
         raise ForbiddenError("不是项目成员")
     video = db.get(Asset, job.video_asset_id)
-    frames = list_extract_frames(db, extract_job_id)
+    frames, total = list_extract_frames(
+        db, extract_job_id, limit=limit, offset=offset
+    )
     out: list[FrameCandidateOut] = []
     for f in frames:
         tms = frame_time_ms(f, video)
@@ -295,7 +306,9 @@ def list_frames(
                 parent_video_id=f.parent_video_id,
             )
         )
-    return out
+    return FrameCandidatesPage(
+        items=out, total=total, limit=limit, offset=offset
+    )
 
 
 @router.post("/extract-jobs/{extract_job_id}/frames/batch-delete")

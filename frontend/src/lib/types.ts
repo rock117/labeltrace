@@ -92,6 +92,13 @@ export type FrameCandidate = {
   parent_video_id: string | null
 }
 
+export type FrameCandidatesPage = {
+  items: FrameCandidate[]
+  total: number
+  limit: number
+  offset: number
+}
+
 export type ProjectClass = {
   id: string
   project_id: string

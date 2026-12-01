@@ -9,6 +9,7 @@ import type {
   ExtractJob,
   Library,
   FrameCandidate,
+  FrameCandidatesPage,
   Tag,
 } from '../lib/types'
 import { useAppStore } from '../store/appStore'
@@ -39,6 +40,7 @@ import {
 } from '../lib/workspaceStorage'
 
 const PAGE_SIZE = 60
+const FRAME_PAGE_SIZE = 60
 
 type BrowseKind = 'video' | 'image'
 
@@ -65,6 +67,8 @@ function LibraryInner() {
   const [videoJobs, setVideoJobs] = useState<ExtractJob[]>([])
   const [extractJob, setExtractJob] = useState<ExtractJob | null>(null)
   const [frames, setFrames] = useState<FrameCandidate[]>([])
+  const [framesTotal, setFramesTotal] = useState(0)
+  const [framesPage, setFramesPage] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [stride, setStride] = useState(30)
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -98,6 +102,7 @@ function LibraryInner() {
   } | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [addView, setAddView] = useState<'choose' | 'server'>('choose')
+  const [extractOpen, setExtractOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const currentParentId = library?.id ?? null
@@ -203,11 +208,27 @@ function LibraryInner() {
     return jobs
   }, [])
 
+  const loadFramesPage = useCallback(
+    async (jobId: string, pageIndex: number) => {
+      const offset = pageIndex * FRAME_PAGE_SIZE
+      const data = await api<FrameCandidatesPage>(
+        `/v1/extract-jobs/${jobId}/frames?limit=${FRAME_PAGE_SIZE}&offset=${offset}`,
+      )
+      setFrames(data.items)
+      setFramesTotal(data.total)
+      setFramesPage(pageIndex)
+      return data
+    },
+    [],
+  )
+
   const openExtractJob = useCallback(async (job: ExtractJob, videoId?: string) => {
     if (job.project_id && job.project_id !== projectId) {
       setStoredExtractJobId(null, { projectId, videoId })
       setExtractJob(null)
       setFrames([])
+      setFramesTotal(0)
+      setFramesPage(0)
       return
     }
     setExtractJob(job)
@@ -217,12 +238,13 @@ function LibraryInner() {
     })
     setSelected(new Set())
     if (job.status === 'succeeded') {
-      const fr = await api<FrameCandidate[]>(`/v1/extract-jobs/${job.id}/frames`)
-      setFrames(fr)
+      await loadFramesPage(job.id, 0)
     } else {
       setFrames([])
+      setFramesTotal(0)
+      setFramesPage(0)
     }
-  }, [projectId, selectedVideo?.id])
+  }, [loadFramesPage, projectId, selectedVideo?.id])
 
   const selectVideo = useCallback(
     async (video: Asset) => {
@@ -269,6 +291,14 @@ function LibraryInner() {
       }
     },
     [loadVideoJobs, openExtractJob, projectId],
+  )
+
+  const openExtractWorkspace = useCallback(
+    async (video: Asset) => {
+      await selectVideo(video)
+      setExtractOpen(true)
+    },
+    [selectVideo],
   )
 
   libraryRef.current = library
@@ -720,6 +750,8 @@ function LibraryInner() {
     if (!selectedVideo) return
     appToast.info('抽帧任务已提交…', { id: 'extract', duration: 0 })
     setFrames([])
+    setFramesTotal(0)
+    setFramesPage(0)
     setSelected(new Set())
     await run('extract', async () => {
     try {
@@ -730,7 +762,6 @@ function LibraryInner() {
           body: JSON.stringify({
             mode: 'stride_frames',
             stride,
-            max_frames: 120,
           }),
         },
       )
@@ -748,12 +779,16 @@ function LibraryInner() {
   }
 
   const pollExtract = async (id: string) => {
-    for (let i = 0; i < 120; i++) {
+    // 长视频、小步长可能抽很多帧；轮询窗口放宽
+    for (let i = 0; i < 900; i++) {
       const job = await api<ExtractJob>(`/v1/extract-jobs/${id}`)
       setExtractJob(job)
       if (job.status === 'succeeded') {
-        const fr = await api<FrameCandidate[]>(`/v1/extract-jobs/${id}/frames`)
-        setFrames(fr)
+        const page = await loadFramesPage(id, 0)
+        const total =
+          typeof job.stats?.extracted_count === 'number'
+            ? job.stats.extracted_count
+            : page.total
         const videoId = selectedVideo?.id
         if (videoId) {
           setAssets((prev) =>
@@ -766,7 +801,7 @@ function LibraryInner() {
           )
         }
         appToast.success(
-          `抽帧完成，共 ${fr.length} 帧（按时间升序；不进入素材库列表）`,
+          `抽帧完成，共 ${total} 帧（按时间升序分页审查；不进入素材库列表）`,
           { id: 'extract' },
         )
         return
@@ -776,7 +811,7 @@ function LibraryInner() {
         return
       }
       appToast.info(`抽帧进行中… ${job.status}`, { id: 'extract', duration: 0 })
-      await new Promise((r) => setTimeout(r, 800))
+      await new Promise((r) => setTimeout(r, 1000))
     }
     appToast.error('抽帧超时，请稍后刷新查看', { id: 'extract' })
   }
@@ -801,20 +836,15 @@ function LibraryInner() {
           body: JSON.stringify({ asset_ids: [...selected] }),
         },
       )
-      const fr = await api<FrameCandidate[]>(
-        `/v1/extract-jobs/${extractJob.id}/frames`,
-      )
-      setFrames(fr)
+      const pageCount = Math.max(1, Math.ceil(framesTotal / FRAME_PAGE_SIZE))
+      const nextPage = Math.min(framesPage, pageCount - 1)
+      await loadFramesPage(extractJob.id, Math.max(0, nextPage))
       setSelected(new Set())
-      if (fr.length === 0) setLightbox(null)
-      else
-        setLightbox((prev) =>
-          prev?.mode === 'frames'
-            ? { ...prev, index: Math.min(prev.index, fr.length - 1) }
-            : prev,
-        )
+      setLightbox((prev) =>
+        prev?.mode === 'frames' ? null : prev,
+      )
       const n = result.discarded_count ?? result.deleted ?? selected.size
-      appToast.success(`已删除 ${n} 帧，剩余 ${fr.length}`)
+      appToast.success(`已删除 ${n} 帧`)
     } catch (e) {
       appToast.error(formatError(e))
     }
@@ -1330,7 +1360,7 @@ function LibraryInner() {
                   description={
                     browseKind === 'video'
                       ? '上传 mp4 / mov 等到当前素材库。抽帧产生的图不会出现在这里。'
-                      : '上传图片到当前素材库；抽帧帧请在右侧视频任务中查看。'
+                      : '上传图片到当前素材库；抽帧帧请在视频抽帧弹层中查看。'
                   }
                 />
               ) : (
@@ -1347,7 +1377,7 @@ function LibraryInner() {
                           e.preventDefault()
                           if (!canWrite) return
                           const menuW = 148
-                          const menuH = 108
+                          const menuH = a.media_kind === 'video' ? 148 : 108
                           setLibraryMenu(null)
                           setAssetMenu({
                             asset: a,
@@ -1367,16 +1397,16 @@ function LibraryInner() {
                           className="lt-media-card-main"
                           title={
                             a.media_kind === 'video'
-                              ? `${a.filename}（点击选中并抽帧）`
+                              ? `${a.filename}（点击打开抽帧）`
                               : `${a.filename}（点击放大）`
                           }
                           onClick={() => {
                             if (a.media_kind === 'video') {
-                              // 视频主路径：选中 → 右侧抽帧；播放走角标按钮
-                              void selectVideo(a)
+                              void openExtractWorkspace(a)
                             } else {
                               setSelectedImage(a)
                               setSelectedVideo(null)
+                              setExtractOpen(false)
                               setExtractJob(null)
                               setFrames([])
                               setVideoJobs([])
@@ -1449,294 +1479,328 @@ function LibraryInner() {
               )}
             </section>
             </div>
+          </div>
 
-            <section className="lt-panel lt-library-detail">
-          {selectedVideo ? (
-            <div className="lt-library-detail-stack">
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    marginBottom: 6,
-                    minWidth: 0,
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 600,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      flex: 1,
-                      minWidth: 0,
-                    }}
-                    title={selectedVideo.filename}
-                  >
-                    预览 · {selectedVideo.filename}
-                  </div>
-                  <button
-                    type="button"
-                    className="lt-btn"
-                    style={{ flexShrink: 0 }}
-                    onClick={() => openLibraryLightbox(selectedVideo.id)}
-                  >
-                    放大播放
-                  </button>
-                </div>
-                <AuthVideo assetId={selectedVideo.id} maxHeight={220} />
-              </div>
-
-              {canWrite ? (
-                <>
-                  <label style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
-                    抽帧步长（帧）
-                    <input
-                      className="lt-input"
-                      type="number"
-                      min={1}
-                      value={stride}
-                      onChange={(e) => setStride(Number(e.target.value) || 1)}
-                      style={{ marginTop: 4, maxWidth: '100%' }}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="lt-btn lt-btn-primary"
-                    disabled={is('extract')}
-                    onClick={() => void startExtract()}
-                  >
-                    开始抽帧
-                  </button>
-                </>
-              ) : null}
-
-              {videoJobs.length > 0 ? (
-                <div>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      color: 'var(--lt-fg-muted)',
-                      marginBottom: 6,
-                    }}
-                  >
-                    该视频的抽帧任务
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {videoJobs.map((j) => (
-                      <button
-                        key={j.id}
-                        type="button"
-                        className="lt-btn"
-                        style={{
-                          justifyContent: 'flex-start',
-                          height: 'auto',
-                          padding: '0.4rem 0.55rem',
-                          background:
-                            extractJob?.id === j.id
-                              ? 'var(--lt-accent-soft)'
-                              : undefined,
-                        }}
-                        onClick={() => void openExtractJob(j)}
-                      >
-                        <span style={{ textAlign: 'left', fontSize: 12 }}>
-                          <div className="mono">{j.id.slice(0, 8)}…</div>
-                          <div style={{ color: 'var(--lt-fg-subtle)' }}>
-                            {j.status}
-                            {j.mode === 'stride_frames' && j.stride != null
-                              ? ` · 每 ${j.stride} 帧`
-                              : ''}
-                          </div>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              <div
-                style={{
-                  borderTop: '1px solid var(--lt-border)',
-                  paddingTop: '0.75rem',
-                  marginTop: '0.25rem',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    marginBottom: 8,
-                  }}
-                >
+          <Modal
+            open={extractOpen && selectedVideo != null}
+            title={
+              selectedVideo
+                ? `抽帧 · ${selectedVideo.filename}`
+                : '抽帧'
+            }
+            xl
+            onClose={() => setExtractOpen(false)}
+          >
+            {selectedVideo ? (
+              <div className="lt-extract-workspace">
+                <div className="lt-extract-workspace-top">
                   <div>
-                    <h2 style={{ margin: 0, fontSize: '0.95rem' }}>
-                      候选帧审查
-                    </h2>
+                    <AuthVideo assetId={selectedVideo.id} maxHeight={280} />
                     <p
                       style={{
-                        margin: '0.2rem 0 0',
-                        color: 'var(--lt-fg-muted)',
+                        margin: '0.5rem 0 0',
                         fontSize: 12,
+                        color: 'var(--lt-fg-muted)',
                       }}
                     >
-                      {extractJob
-                        ? `任务 ${extractJob.status} · 已选 ${selected.size} / ${frames.length}`
-                        : '抽帧后在此按时间审查（不进左侧素材库列表）'}
+                      拖动进度条查看某一时刻；完整播放可用「放大播放」。
                     </p>
+                    <button
+                      type="button"
+                      className="lt-btn"
+                      style={{ marginTop: 8 }}
+                      onClick={() => openLibraryLightbox(selectedVideo.id)}
+                    >
+                      放大播放
+                    </button>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div className="lt-library-detail-stack">
                     {canWrite ? (
-                      <button
-                        type="button"
-                        className="lt-btn lt-btn-danger"
-                        disabled={is('discard') || selected.size === 0}
-                        onClick={() => void discardSelected()}
-                      >
-                        删除所选
-                      </button>
-                    ) : null}
-                    <Link to="/datasets" className="lt-btn">
-                      多任务入集
-                    </Link>
-                  </div>
-                </div>
-                {canWrite &&
-                frames.length > 0 &&
-                extractJob?.status === 'succeeded' ? (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: 8,
-                      alignItems: 'center',
-                      marginBottom: 8,
-                    }}
-                  >
-                    {datasets.length === 0 ? (
-                      <Link to="/datasets" className="lt-btn lt-btn-primary">
-                        先创建数据集再入集
-                      </Link>
-                    ) : (
                       <>
-                        <select
-                          className="lt-select"
-                          value={targetDatasetId}
-                          onChange={(e) => setTargetDatasetId(e.target.value)}
-                          style={{ maxWidth: 180 }}
+                        <label
+                          style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}
                         >
-                          {datasets.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {d.name}
-                            </option>
-                          ))}
-                        </select>
+                          抽帧步长（帧）
+                          <input
+                            className="lt-input"
+                            type="number"
+                            min={1}
+                            value={stride}
+                            onChange={(e) =>
+                              setStride(Number(e.target.value) || 1)
+                            }
+                            style={{ marginTop: 4, maxWidth: '100%' }}
+                          />
+                        </label>
                         <button
                           type="button"
                           className="lt-btn lt-btn-primary"
-                          disabled={is('add-frames') || !targetDatasetId}
-                          onClick={() => void addCurrentJobToDataset()}
+                          disabled={is('extract')}
+                          onClick={() => void startExtract()}
                         >
-                          将当前任务剩余帧入集
+                          {is('extract') ? '抽帧中…' : '开始抽帧'}
                         </button>
                       </>
-                    )}
-                  </div>
-                ) : null}
-                {frames.length === 0 ? (
-                  <StateBlock
-                    title="暂无候选帧"
-                    description="对该视频抽帧或选择已有任务后，帧按时间升序展示。"
-                  />
-                ) : (
-                  <div className="lt-thumb-grid lt-thumb-grid-compact">
-                    {frames.map((f) => (
-                      <div
-                        key={f.id}
-                        className={`lt-thumb${selected.has(f.id) ? ' selected' : ''}`}
-                        title={`${f.filename}（点击放大，勾选批量删除）`}
+                    ) : (
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 13,
+                          color: 'var(--lt-fg-muted)',
+                        }}
                       >
-                        {canWrite ? (
-                          <input
-                            type="checkbox"
-                            className="lt-thumb-check"
-                            checked={selected.has(f.id)}
-                            aria-label={`选中帧 ${f.frame_index ?? f.id}`}
-                            onChange={() => toggle(f.id)}
-                            onClick={(e) => e.stopPropagation()}
-                          />
-                        ) : null}
+                        只读：可查看已有抽帧任务与候选帧。
+                      </p>
+                    )}
+                    {videoJobs.length > 0 ? (
+                      <div>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--lt-fg-muted)',
+                            marginBottom: 6,
+                          }}
+                        >
+                          该视频的抽帧任务
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 4,
+                          }}
+                        >
+                          {videoJobs.map((j) => (
+                            <button
+                              key={j.id}
+                              type="button"
+                              className="lt-btn"
+                              style={{
+                                justifyContent: 'flex-start',
+                                height: 'auto',
+                                padding: '0.4rem 0.55rem',
+                                background:
+                                  extractJob?.id === j.id
+                                    ? 'var(--lt-accent-soft)'
+                                    : undefined,
+                              }}
+                              onClick={() => void openExtractJob(j)}
+                            >
+                              <span
+                                style={{ textAlign: 'left', fontSize: 12 }}
+                              >
+                                <div className="mono">
+                                  {j.id.slice(0, 8)}…
+                                </div>
+                                <div style={{ color: 'var(--lt-fg-subtle)' }}>
+                                  {j.status}
+                                  {j.mode === 'stride_frames' &&
+                                  j.stride != null
+                                    ? ` · 每 ${j.stride} 帧`
+                                    : ''}
+                                </div>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="lt-extract-workspace-frames">
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: '0.95rem' }}>
+                        候选帧审查
+                      </h2>
+                      <p
+                        style={{
+                          margin: '0.2rem 0 0',
+                          color: 'var(--lt-fg-muted)',
+                          fontSize: 12,
+                        }}
+                      >
+                        {extractJob
+                          ? `任务 ${extractJob.status} · 已选 ${selected.size} · 共 ${framesTotal} 帧`
+                          : '抽帧后在此按时间审查（不进素材库列表）'}
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {canWrite ? (
                         <button
                           type="button"
-                          className="lt-thumb-main"
-                          onClick={() => openFramesLightbox(f.id)}
+                          className="lt-btn lt-btn-danger"
+                          disabled={is('discard') || selected.size === 0}
+                          onClick={() => void discardSelected()}
                         >
-                          <AuthImage assetId={f.id} alt={f.time_label} />
-                          <div className="lt-thumb-meta">
-                            #{f.frame_index ?? '—'} · {f.time_label}
-                          </div>
+                          删除所选
                         </button>
-                      </div>
-                    ))}
+                      ) : null}
+                      <Link to="/datasets" className="lt-btn">
+                        多任务入集
+                      </Link>
+                    </div>
                   </div>
-                )}
+                  {extractJob?.status === 'succeeded' && framesTotal > 0 ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        alignItems: 'center',
+                        marginBottom: 8,
+                      }}
+                    >
+                      <span
+                        className="mono"
+                        style={{ fontSize: 12, color: 'var(--lt-fg-subtle)' }}
+                      >
+                        第 {framesPage + 1}/
+                        {Math.max(1, Math.ceil(framesTotal / FRAME_PAGE_SIZE))}{' '}
+                        页
+                      </span>
+                      <span style={{ flex: 1 }} />
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={
+                          is('frames') || is('discard') || framesPage <= 0
+                        }
+                        onClick={() =>
+                          void run('frames', async () => {
+                            try {
+                              await loadFramesPage(
+                                extractJob.id,
+                                framesPage - 1,
+                              )
+                            } catch (e) {
+                              appToast.error(formatError(e))
+                            }
+                          })
+                        }
+                      >
+                        上一页
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={
+                          is('frames') ||
+                          is('discard') ||
+                          (framesPage + 1) * FRAME_PAGE_SIZE >= framesTotal
+                        }
+                        onClick={() =>
+                          void run('frames', async () => {
+                            try {
+                              await loadFramesPage(
+                                extractJob.id,
+                                framesPage + 1,
+                              )
+                            } catch (e) {
+                              appToast.error(formatError(e))
+                            }
+                          })
+                        }
+                      >
+                        下一页
+                      </button>
+                    </div>
+                  ) : null}
+                  {canWrite &&
+                  frames.length > 0 &&
+                  extractJob?.status === 'succeeded' ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        alignItems: 'center',
+                        marginBottom: 8,
+                      }}
+                    >
+                      {datasets.length === 0 ? (
+                        <Link to="/datasets" className="lt-btn lt-btn-primary">
+                          先创建数据集再入集
+                        </Link>
+                      ) : (
+                        <>
+                          <select
+                            className="lt-select"
+                            value={targetDatasetId}
+                            onChange={(e) =>
+                              setTargetDatasetId(e.target.value)
+                            }
+                            style={{ maxWidth: 180 }}
+                          >
+                            {datasets.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="lt-btn lt-btn-primary"
+                            disabled={is('add-frames') || !targetDatasetId}
+                            onClick={() => void addCurrentJobToDataset()}
+                          >
+                            将当前任务剩余帧入集
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                  {frames.length === 0 ? (
+                    <StateBlock
+                      title="暂无候选帧"
+                      description="点击「开始抽帧」或选择已有任务后，帧按时间升序展示。"
+                    />
+                  ) : (
+                    <div className="lt-thumb-grid">
+                      {frames.map((f) => (
+                        <div
+                          key={f.id}
+                          className={`lt-thumb${selected.has(f.id) ? ' selected' : ''}`}
+                          title={`${f.filename}（点击放大，勾选批量删除）`}
+                        >
+                          {canWrite ? (
+                            <input
+                              type="checkbox"
+                              className="lt-thumb-check"
+                              checked={selected.has(f.id)}
+                              aria-label={`选中帧 ${f.frame_index ?? f.id}`}
+                              onChange={() => toggle(f.id)}
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          ) : null}
+                          <button
+                            type="button"
+                            className="lt-thumb-main"
+                            onClick={() => openFramesLightbox(f.id)}
+                          >
+                            <AuthImage assetId={f.id} alt={f.time_label} />
+                            <div className="lt-thumb-meta">
+                              #{f.frame_index ?? '—'} · {f.time_label}
+                            </div>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          ) : selectedImage ? (
-            <div>
-              <div
-                style={{
-                  fontSize: 13,
-                  fontWeight: 600,
-                  marginBottom: 6,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-                title={selectedImage.filename}
-              >
-                预览 · {selectedImage.filename}
-              </div>
-              <button
-                type="button"
-                onClick={() => openLibraryLightbox(selectedImage.id)}
-                title="点击放大"
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  padding: 0,
-                  border: 'none',
-                  borderRadius: 8,
-                  overflow: 'hidden',
-                  background: 'var(--lt-bg-canvas)',
-                  maxHeight: 360,
-                  cursor: 'zoom-in',
-                }}
-              >
-                <AuthImage assetId={selectedImage.id} alt={selectedImage.filename} />
-              </button>
-              <p
-                style={{
-                  marginTop: 10,
-                  fontSize: 13,
-                  color: 'var(--lt-fg-muted)',
-                }}
-              >
-                点击图片放大浏览；可在数据集页从库勾选加入。抽帧图请选视频后在任务中查看。
-              </p>
-            </div>
-          ) : (
-            <StateBlock
-              title="选择素材"
-              description="在中间网格点选视频以预览并抽帧；点选上传图片可预览。抽帧结果只出现在本栏，不会混进素材库封面。"
-            />
-          )}
-            </section>
-          </div>
+            ) : null}
+          </Modal>
         </>
       )}
       {assetMenu ? (
@@ -1746,6 +1810,18 @@ function LibraryInner() {
           onContextMenu={(e) => e.preventDefault()}
           onClick={(e) => e.stopPropagation()}
         >
+          {assetMenu.asset.media_kind === 'video' ? (
+            <button
+              type="button"
+              onClick={() => {
+                const asset = assetMenu.asset
+                setAssetMenu(null)
+                void openExtractWorkspace(asset)
+              }}
+            >
+              抽帧
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => {

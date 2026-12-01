@@ -177,17 +177,29 @@ def run_frame_extract(extract_job_id: UUID) -> dict[str, Any]:
         db.close()
 
 
-def list_extract_frames(db: Session, extract_job_id: UUID) -> list[Asset]:
-    """候选帧：按 frame_index 升序。"""
+def list_extract_frames(
+    db: Session,
+    extract_job_id: UUID,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> tuple[list[Asset], int]:
+    """候选帧：按 frame_index 升序；可选分页。返回 (页内行, 总数)。"""
+    base = (
+        Asset.extract_job_id == extract_job_id,
+        Asset.media_kind == "frame",
+    )
+    total = db.scalar(select(func.count()).select_from(Asset).where(*base)) or 0
     stmt = (
         select(Asset)
-        .where(
-            Asset.extract_job_id == extract_job_id,
-            Asset.media_kind == "frame",
-        )
+        .where(*base)
         .order_by(Asset.frame_index.asc())
     )
-    return list(db.scalars(stmt).all())
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(db.scalars(stmt).all()), int(total)
 
 
 def batch_delete_frames(

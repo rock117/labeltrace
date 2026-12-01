@@ -109,7 +109,7 @@
 
 .lt-library-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
   width: 100%;
@@ -361,10 +361,6 @@
   .lt-library-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .lt-library-detail {
-    order: -1;
-  }
 }
 
 .lt-thumb {
@@ -459,6 +455,34 @@
 .lt-modal.lt-modal-wide {
   width: min(640px, 100%);
   max-height: min(85vh, 720px);
+}
+
+.lt-modal.lt-modal-xl {
+  width: min(960px, 100%);
+  max-height: min(92vh, 900px);
+}
+
+.lt-extract-workspace {
+  display: grid;
+  gap: 1rem;
+}
+
+.lt-extract-workspace-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(220px, 0.8fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .lt-extract-workspace-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.lt-extract-workspace-frames {
+  border-top: 1px solid var(--lt-border);
+  padding-top: 0.85rem;
 }
 
 .lt-add-choice {

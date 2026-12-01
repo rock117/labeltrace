@@ -86,7 +86,10 @@ def test_video_upload_extract_review_and_batch_delete(tmp_path: Path) -> None:
             f"/api/v1/extract-jobs/{extract_id}/frames", headers=_h("v1")
         )
         assert frames.status_code == 200
-        items = frames.json()
+        page = frames.json()
+        assert "items" in page and "total" in page
+        items = page["items"]
+        assert page["total"] >= 1
         assert len(items) >= 1
         indexes = [f["frame_index"] for f in items]
         assert indexes == sorted(indexes)
@@ -117,7 +120,7 @@ def test_video_upload_extract_review_and_batch_delete(tmp_path: Path) -> None:
         left = client.get(
             f"/api/v1/extract-jobs/{extract_id}/frames", headers=_h("v1")
         ).json()
-        left_ids = {f["id"] for f in left}
+        left_ids = {f["id"] for f in left["items"]}
         assert not set(to_del) & left_ids
 
         job2 = client.get(

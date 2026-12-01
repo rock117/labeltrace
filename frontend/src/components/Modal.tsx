@@ -10,9 +10,19 @@ type Props = {
   footer?: ReactNode
   /** 更宽的弹层（表单 + 历史列表） */
   wide?: boolean
+  /** 抽帧等工作台用的超宽弹层 */
+  xl?: boolean
 }
 
-export function Modal({ open, title, children, onClose, footer, wide }: Props) {
+export function Modal({
+  open,
+  title,
+  children,
+  onClose,
+  footer,
+  wide,
+  xl,
+}: Props) {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -33,7 +43,13 @@ export function Modal({ open, title, children, onClose, footer, wide }: Props) {
         onClick={onClose}
       />
       <div
-        className={wide ? 'lt-modal lt-modal-wide' : 'lt-modal'}
+        className={
+          xl
+            ? 'lt-modal lt-modal-xl'
+            : wide
+              ? 'lt-modal lt-modal-wide'
+              : 'lt-modal'
+        }
         role="dialog"
         aria-modal="true"
         aria-labelledby="lt-modal-title"

@@ -55,9 +55,11 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
             time.sleep(0.15)
         assert job["status"] == "succeeded", job
 
-        frames = client.get(
+        frames_page = client.get(
             f"/api/v1/extract-jobs/{eid}/frames", headers=_h("main")
         ).json()
+        frames = frames_page["items"]
+        assert frames_page["total"] >= 2
         assert len(frames) >= 2
         times = [f["time_ms"] for f in frames]
         assert times == sorted(times)
@@ -72,7 +74,7 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
         remaining = client.get(
             f"/api/v1/extract-jobs/{eid}/frames", headers=_h("main")
         ).json()
-        assert len(remaining) == len(frames) - 1
+        assert remaining["total"] == frames_page["total"] - 1
 
         ds = client.post(
             f"/api/v1/projects/{pid}/datasets",
@@ -106,7 +108,7 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
             headers=_h("main"),
             json={"extract_job_id": eid, "split": "train"},
         ).json()
-        assert len(added) == len(remaining)
+        assert len(added) == remaining["total"]
         asset_id = added[0]["asset_id"]
 
         # 已入集帧硬删 409
@@ -152,7 +154,7 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
         )
         assert ver.status_code == 201, ver.text
         body = ver.json()
-        assert body["entry_count"] == len(remaining)
+        assert body["entry_count"] == remaining["total"]
         assert body["member_sources"]
         version_id = body["id"]
         snap_count = len(

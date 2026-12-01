@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     auth_allow_dev_header: bool = True
     # 服务端硬链接入库：白名单根目录；`;` / 换行分隔，Linux 也可用 `:`。
     # 空则拒绝页面加载。可用环境变量 INGEST_ALLOW_ROOTS 覆盖。
-    ingest_allow_roots: str = "/home/cygy"
+    ingest_allow_roots: str = "C:/rock"
 
 
 @lru_cache
