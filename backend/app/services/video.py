@@ -20,7 +20,8 @@ from app.services.assets import (
     _ext_from_filename,
     _sha256,
     _storage_key,
-    attach_existing_to_library,
+    ensure_new_asset_library_link,
+    link_asset_to_library,
 )
 from app.services.poster import poster_key_for
 from app.storage.factory import get_blob_store, get_default_write_backend
@@ -64,7 +65,7 @@ def upload_video_to_library(
             existing.id,
             digest,
         )
-        return attach_existing_to_library(
+        return link_asset_to_library(
             db, existing, library_id=library_pk, filename=name
         )
 
@@ -102,8 +103,9 @@ def upload_video_to_library(
     backend = get_default_write_backend()
     key = _storage_key(project_id, digest, ext or ".mp4")
     store = get_blob_store(backend)
-    store.put(key, data, content_type=mime)
-    if poster_bytes:
+    if not store.exists(key):
+        store.put(key, data, content_type=mime)
+    if poster_bytes and not store.exists(poster_key_for(key)):
         store.put(poster_key_for(key), poster_bytes, content_type="image/jpeg")
 
     write_db = SessionLocal()
@@ -115,7 +117,7 @@ def upload_video_to_library(
             )
         )
         if existing is not None:
-            return attach_existing_to_library(
+            return link_asset_to_library(
                 write_db, existing, library_id=library_pk, filename=name
             )
         asset = Asset(
@@ -136,6 +138,10 @@ def upload_video_to_library(
         )
         write_db.add(asset)
         try:
+            write_db.flush()
+            ensure_new_asset_library_link(
+                write_db, asset=asset, library_id=library_pk
+            )
             write_db.commit()
         except Exception:
             write_db.rollback()
@@ -147,7 +153,7 @@ def upload_video_to_library(
                 )
             )
             if existing is not None:
-                return attach_existing_to_library(
+                return link_asset_to_library(
                     write_db, existing, library_id=library_pk, filename=name
                 )
             raise

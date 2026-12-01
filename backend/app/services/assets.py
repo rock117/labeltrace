@@ -14,6 +14,7 @@ from app.core.errors import ForbiddenError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.models.asset import Asset
 from app.models.library import Library
+from app.models.library_asset import LibraryAsset
 from app.storage.factory import get_blob_store, get_default_write_backend
 
 logger = get_logger("labeltrace.assets")
@@ -60,34 +61,59 @@ def sha256_file(path: str, *, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
-def attach_existing_to_library(
+def link_asset_to_library(
     db: Session,
     asset: Asset,
     *,
     library_id: UUID,
     filename: str | None = None,
+    commit: bool = True,
 ) -> Asset:
-    """内容去重命中时，确保素材挂到本次上传目标素材库（项目内同 hash 仅一份）。"""
+    """把已有 Asset 挂到素材库（多库可共享同一份 Blob / 同一 asset_id）。
+
+    不移动、不复制对象；MinIO / local 均只保留一条 storage_key。
+    """
+    if asset.media_kind not in ("image", "video"):
+        raise ValidationAppError("仅 image/video 可挂入素材库")
     changed = False
-    if asset.library_id != library_id:
-        asset.library_id = library_id
-        changed = True
     if not asset.library_visible:
         asset.library_visible = True
+        changed = True
+    if asset.library_id is None:
+        asset.library_id = library_id
         changed = True
     if filename and asset.filename != filename:
         asset.filename = filename
         changed = True
+    existing_link = db.get(LibraryAsset, (library_id, asset.id))
+    if existing_link is None:
+        db.add(LibraryAsset(library_id=library_id, asset_id=asset.id))
+        changed = True
     if changed:
-        db.commit()
-        db.refresh(asset)
+        if commit:
+            db.commit()
+            db.refresh(asset)
+        else:
+            db.flush()
         logger.info(
-            "asset_reattached asset_id=%s library_id=%s media_kind=%s",
+            "asset_linked asset_id=%s library_id=%s media_kind=%s",
             asset.id,
             library_id,
             asset.media_kind,
         )
     return asset
+
+
+# 兼容旧名
+attach_existing_to_library = link_asset_to_library
+
+
+def ensure_new_asset_library_link(
+    db: Session, *, asset: Asset, library_id: UUID
+) -> None:
+    """新建库可见素材后写入挂载行（调用方负责 commit）。"""
+    if db.get(LibraryAsset, (library_id, asset.id)) is None:
+        db.add(LibraryAsset(library_id=library_id, asset_id=asset.id))
 
 
 def upload_image_to_library(
@@ -124,14 +150,16 @@ def upload_image_to_library(
             digest,
             user_id,
         )
-        return attach_existing_to_library(
+        return link_asset_to_library(
             db, existing, library_id=library.id, filename=name
         )
 
     backend = get_default_write_backend()
     key = _storage_key(library.project_id, digest, ext)
     store = get_blob_store(backend)
-    store.put(key, data, content_type=mime)
+    # MinIO / local：同 key 已存在则跳过写入，只建库挂载
+    if not store.exists(key):
+        store.put(key, data, content_type=mime)
 
     asset = Asset(
         project_id=library.project_id,
@@ -147,6 +175,8 @@ def upload_image_to_library(
     )
     db.add(asset)
     try:
+        db.flush()
+        ensure_new_asset_library_link(db, asset=asset, library_id=library.id)
         db.commit()
     except Exception:
         db.rollback()
@@ -163,7 +193,7 @@ def upload_image_to_library(
             )
         )
         if existing is not None:
-            return attach_existing_to_library(
+            return link_asset_to_library(
                 db, existing, library_id=library.id, filename=name
             )
         raise
@@ -223,6 +253,16 @@ def move_asset(
         raise _Forbidden("权限不足")
 
     old_key = asset.storage_key
+    # 移动 = 只保留目标库挂载（摘掉其它素材库上的同一 Asset）
+    for link in list(
+        db.scalars(
+            select(LibraryAsset).where(LibraryAsset.asset_id == asset.id)
+        ).all()
+    ):
+        if link.library_id != target.id:
+            db.delete(link)
+    db.flush()
+    link_asset_to_library(db, asset, library_id=target.id, commit=False)
     asset.library_id = target.id
     db.commit()
     db.refresh(asset)

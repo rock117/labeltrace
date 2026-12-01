@@ -12,6 +12,7 @@ from app.core.errors import ConflictError, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.models.asset import Asset
 from app.models.library import Library
+from app.models.library_asset import LibraryAsset
 from app.services.asset_refs import asset_has_references
 from app.services.poster import poster_key_for
 from app.storage.factory import get_blob_store
@@ -57,10 +58,10 @@ def delete_blobs_best_effort(targets: list[tuple[str, str]]) -> int:
 def delete_library(
     db: Session, *, library_id: UUID, user_id: str
 ) -> dict[str, int]:
-    """删除素材库及子孙，并硬删其中库可见素材（及附属未入集 frame）。
+    """删除素材库及子孙。
 
-    子树内任一素材仍被数据集/版本引用 → 整次拒绝。
-    Blob 仅摘目录项（硬链不碰源文件）。
+    - 仅挂在本子树内的库可见素材：硬删（及未入集 frame）；若仍被数据集/版本引用则整次拒绝。
+    - 同时挂在子树外其它素材库的：只摘掉对本子树的挂载，保留 Asset / Blob（MinIO 友好）。
     """
     library = db.get(Library, library_id)
     if library is None:
@@ -71,17 +72,56 @@ def delete_library(
 
     library_ids = _collect_subtree_library_ids(db, library)
     library_count = len(library_ids)
+    library_id_set = set(library_ids)
 
-    media = list(
+    links = list(
         db.scalars(
-            select(Asset).where(
+            select(LibraryAsset).where(LibraryAsset.library_id.in_(library_ids))
+        ).all()
+    )
+    asset_ids = {link.asset_id for link in links}
+    # 兼容尚未回填挂载表、仅写了 assets.library_id 的行
+    legacy_ids = set(
+        db.scalars(
+            select(Asset.id).where(
                 Asset.library_id.in_(library_ids),
                 Asset.library_visible.is_(True),
                 Asset.media_kind.in_(("image", "video")),
             )
         ).all()
     )
-    video_ids = [a.id for a in media if a.media_kind == "video"]
+    asset_ids |= legacy_ids
+    media = (
+        list(
+            db.scalars(
+                select(Asset).where(
+                    Asset.id.in_(asset_ids),
+                    Asset.library_visible.is_(True),
+                    Asset.media_kind.in_(("image", "video")),
+                )
+            ).all()
+        )
+        if asset_ids
+        else []
+    )
+
+    # 仍挂在子树外的：只 unlink
+    other_links = (
+        list(
+            db.scalars(
+                select(LibraryAsset).where(
+                    LibraryAsset.asset_id.in_(asset_ids),
+                    LibraryAsset.library_id.not_in(library_ids),
+                )
+            ).all()
+        )
+        if asset_ids
+        else []
+    )
+    shared_ids = {l.asset_id for l in other_links}
+    exclusive = [a for a in media if a.id not in shared_ids]
+
+    video_ids = [a.id for a in exclusive if a.media_kind == "video"]
     frames: list[Asset] = []
     if video_ids:
         frames = list(
@@ -93,8 +133,7 @@ def delete_library(
             ).all()
         )
 
-    # frame 须先于 video 删（parent_video_id RESTRICT）
-    to_delete = [*frames, *media]
+    to_delete = [*frames, *exclusive]
     referenced = [a for a in to_delete if asset_has_references(db, a.id)]
     if referenced:
         raise ConflictError(
@@ -109,23 +148,40 @@ def delete_library(
     for asset in to_delete:
         blob_targets.extend(_blob_targets_for_asset(asset))
 
+    # 先摘本子树挂载（共享素材保留其它库挂载）
+    for link in links:
+        db.delete(link)
+    db.flush()
+
     for asset in frames:
         db.delete(asset)
     db.flush()
-    for asset in media:
+    for asset in exclusive:
         db.delete(asset)
     db.flush()
 
-    # 子库由 DB ON DELETE CASCADE / ORM cascade 随根节点清除
+    # 共享素材：若主展示库落在被删子树内，改指其它仍挂载的库
+    for aid in shared_ids:
+        asset = db.get(Asset, aid)
+        if asset is None:
+            continue
+        if asset.library_id is None or asset.library_id in library_id_set:
+            remain = db.scalar(
+                select(LibraryAsset).where(LibraryAsset.asset_id == aid).limit(1)
+            )
+            asset.library_id = remain.library_id if remain else None
+
     db.delete(library)
     db.commit()
 
     blob_errors = delete_blobs_best_effort(blob_targets)
     logger.info(
-        "library_deleted library_id=%s libraries=%s assets=%s blob_errors=%s user_id=%s",
+        "library_deleted library_id=%s libraries=%s assets=%s unlinked_shared=%s "
+        "blob_errors=%s user_id=%s",
         library_id,
         library_count,
         len(to_delete),
+        len(shared_ids),
         blob_errors,
         user_id,
     )

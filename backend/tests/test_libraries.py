@@ -264,6 +264,8 @@ def test_delete_library_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> No
         store.hardlink_from(key, str(src))
         db = SessionLocal()
         try:
+            from app.models.library_asset import LibraryAsset
+
             asset = Asset(
                 id=uuid4(),
                 project_id=UUID(pid),
@@ -279,6 +281,13 @@ def test_delete_library_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> No
                 mime="image/png",
             )
             db.add(asset)
+            db.flush()
+            db.add(
+                LibraryAsset(
+                    library_id=UUID(library["id"]),
+                    asset_id=asset.id,
+                )
+            )
             db.commit()
         finally:
             db.close()

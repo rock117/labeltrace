@@ -123,7 +123,7 @@ def test_dedup_move_and_delete_conflict(monkeypatch) -> None:
         assert a2.json()["id"] == id1
         assert a2.json()["storage_key"] == key1
 
-        # 同内容再次上传到另一素材库：挂到目标库（项目内 hash 唯一，等价移动）
+        # 同内容再次上传到另一素材库：多库共享同一 Asset / Blob（不移动）
         a3 = client.post(
             f"/api/v1/libraries/{f2}/assets",
             headers=_h("up2"),
@@ -131,8 +131,32 @@ def test_dedup_move_and_delete_conflict(monkeypatch) -> None:
         )
         assert a3.status_code == 201
         assert a3.json()["id"] == id1
-        assert a3.json()["library_id"] == f2
         assert a3.json()["storage_key"] == key1
+
+        assert (
+            len(
+                client.get(
+                    f"/api/v1/libraries/{f1}/assets", headers=_h("up2")
+                ).json()["items"]
+            )
+            == 1
+        )
+        assert (
+            len(
+                client.get(
+                    f"/api/v1/libraries/{f2}/assets", headers=_h("up2")
+                ).json()["items"]
+            )
+            == 1
+        )
+
+        moved = client.post(
+            f"/api/v1/assets/{id1}/move",
+            json={"library_id": f2},
+            headers=_h("up2"),
+        )
+        assert moved.status_code == 200
+        assert moved.json()["library_id"] == f2
 
         assert (
             client.get(f"/api/v1/libraries/{f1}/assets", headers=_h("up2")).json()[

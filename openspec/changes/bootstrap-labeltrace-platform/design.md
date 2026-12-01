@@ -123,8 +123,8 @@ FastAPI（鉴权、领域用例）
 1. Library / Asset / Tag / Dataset / DatasetImport 均属同一 Project。  
 2. Annotation 的 asset 必须已在 DatasetAsset 中。  
 3. DatasetVersion 发布后只读。  
-4. `library_visible = true` 的 Asset 必须有且仅有一个 `library_id`。  
-5. `library_visible = false` 的 Asset 可以 `library_id` 为空（典型：导入产生）。  
+4. `library_visible = true` 的 image/video MUST 至少挂在一个素材库（`library_assets`）；同一 Asset 可挂多个素材库。Blob 按 `content_hash` 只存一份（local / MinIO 相同）。`assets.library_id` 为可选主展示库（兼容），列表以挂载表为准。  
+5. `library_visible = false` 的 Asset 不进 `library_assets`（典型：导入图、抽帧 frame），`library_id` 可空。  
 6. 存在 DatasetAsset 或任一 Version manifest 引用时，禁止硬删 Asset 与其对象文件。  
 7. Annotation 中每条 shape 的 `type` 必须属于该 Dataset 的 `enabled_annotation_types`，且服务端已注册该 type 的校验器。  
 8. 可标注并作为 Dataset 成员的 P0 单位为 `image` 或 `frame`；`video` 不直接作为检测框标注对象。  
@@ -327,6 +327,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | `project.py` | `projects` |
 | `membership.py` | `memberships` |
 | `library.py` | `libraries` |
+| `library_asset.py` | `library_assets` |
 | `asset.py` | `assets` |
 | `tag.py` | `tags` |
 | `asset_tag.py` | `asset_tags` |

@@ -24,6 +24,7 @@ from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.asset import Asset
 from app.models.library import Library
+from app.models.library_asset import LibraryAsset
 from app.models.membership import Membership
 from app.services.assignment import usernames_for_ids
 from app.services.libraries import delete_library
@@ -62,19 +63,18 @@ def _direct_media_counts(
     if not library_ids:
         return counts
     rows = db.execute(
-        select(Asset.library_id, Asset.media_kind, func.count())
+        select(LibraryAsset.library_id, Asset.media_kind, func.count())
+        .join(Asset, Asset.id == LibraryAsset.asset_id)
         .where(
-            Asset.library_id.in_(library_ids),
+            LibraryAsset.library_id.in_(library_ids),
             Asset.library_visible.is_(True),
             Asset.media_kind.in_(("image", "video")),
         )
-        .group_by(Asset.library_id, Asset.media_kind)
+        .group_by(LibraryAsset.library_id, Asset.media_kind)
     ).all()
     video: dict[UUID, int] = {}
     image: dict[UUID, int] = {}
     for library_id, kind, n in rows:
-        if library_id is None:
-            continue
         if kind == "video":
             video[library_id] = int(n)
         elif kind == "image":

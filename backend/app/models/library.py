@@ -20,7 +20,8 @@ _TABLE = (
     "关系：project_id → projects.id ON DELETE CASCADE；"
     "parent_id → libraries.id ON DELETE CASCADE（自关联）；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
-    "被 assets.library_id 引用，ON DELETE SET NULL。"
+    "被 assets.library_id 引用（ON DELETE SET NULL）；"
+    "被 library_assets.library_id 引用（ON DELETE CASCADE，多库挂载）。"
 )
 
 

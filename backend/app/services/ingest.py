@@ -26,7 +26,12 @@ from app.models.library import Library
 from app.models.ingest_run import IngestRun
 from app.models.job import Job
 from app.models.project import Project
-from app.services.assets import _storage_key, sha256_file
+from app.services.assets import (
+    _storage_key,
+    ensure_new_asset_library_link,
+    link_asset_to_library,
+    sha256_file,
+)
 from app.services.assignment import default_owner_assignee_id
 from app.services.export_yolo import PROFILE_SHAPE_TYPE, image_size_from_bytes
 from app.services.import_yolo import (
@@ -281,23 +286,15 @@ def _hardlink_asset(
     ext = PurePosixPath(filename).suffix.lower() or (".mp4" if media_kind == "video" else ".jpg")
     mime = mimetypes.guess_type(filename)[0]
     if existing is not None:
-        changed = False
-        if library_visible and existing.library_id is None and library is not None:
-            existing.library_id = library.id
-            existing.library_visible = True
-            changed = True
-        elif library_visible and library is not None and existing.library_id != library.id:
-            existing.library_id = library.id
-            existing.library_visible = True
-            changed = True
+        if library_visible and library is not None:
+            link_asset_to_library(
+                db, existing, library_id=library.id, commit=False
+            )
         if not existing.source_path:
             existing.source_path = source_path
-            changed = True
         if not existing.source_abspath:
             existing.source_abspath = str(path.resolve())
-            changed = True
-        if changed:
-            db.flush()
+        db.flush()
         return existing, "reused"
 
     key = _storage_key(project_id, digest, ext)
@@ -326,6 +323,9 @@ def _hardlink_asset(
     )
     db.add(asset)
     db.flush()
+    if library_visible and library is not None:
+        ensure_new_asset_library_link(db, asset=asset, library_id=library.id)
+        db.flush()
     # 视频入库即预写封面，避免列表冷启动 N 次 ffmpeg 打满 API 线程池
     if media_kind == "video":
         from app.services.poster import try_write_poster_from_path

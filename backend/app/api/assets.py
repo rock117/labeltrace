@@ -145,16 +145,27 @@ def list_library_assets(
     m = get_membership(db, library.project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
+    from app.models.library_asset import LibraryAsset
+
     kinds: tuple[str, ...] = (media_kind,) if media_kind else ("image", "video")
     base = (
-        Asset.library_id == library_id,
+        LibraryAsset.library_id == library_id,
         Asset.library_visible.is_(True),
         Asset.media_kind.in_(kinds),
     )
-    total = db.scalar(select(func.count()).select_from(Asset).where(*base)) or 0
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(Asset)
+            .join(LibraryAsset, LibraryAsset.asset_id == Asset.id)
+            .where(*base)
+        )
+        or 0
+    )
     rows = list(
         db.scalars(
             select(Asset)
+            .join(LibraryAsset, LibraryAsset.asset_id == Asset.id)
             .where(*base)
             .order_by(Asset.created_at.desc())
             .offset(offset)
@@ -177,6 +188,8 @@ def list_library_assets(
     items = []
     for asset in rows:
         item = AssetOut.model_validate(asset)
+        # 列表上下文：展示为当前素材库挂载（多库共享时主 library_id 可能指向其它库）
+        item.library_id = library_id
         if asset.id in extracted_ids:
             item.extracted = True
         items.append(item)

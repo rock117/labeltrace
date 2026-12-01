@@ -687,12 +687,7 @@ function LibraryInner() {
           method: 'POST',
           body: fd,
         })
-        if (asset.library_id !== library.id) {
-          appToast.error(
-            `「${asset.filename}」未能挂到当前素材库（仍在其它库）`,
-          )
-          continue
-        }
+        // 同内容可挂多个素材库；Blob 只存一份（local / MinIO）
         if (asset.media_kind === 'video') {
           nVid += 1
           lastVideo = asset
