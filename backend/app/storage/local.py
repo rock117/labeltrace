@@ -4,7 +4,10 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
+from app.core.logging import get_logger
 from app.storage.base import BlobBody, BlobStore
+
+logger = get_logger("labeltrace.blobstore.local")
 
 
 class LocalFsBlobStore(BlobStore):
@@ -31,7 +34,14 @@ class LocalFsBlobStore(BlobStore):
         other = Path(path).resolve()
         try:
             return other.stat().st_dev == self._root.stat().st_dev
-        except OSError:
+        except OSError as e:
+            # 无法 stat 时视为不同 FS（硬链接不可用）；记日志便于排查权限/路径
+            logger.warning(
+                "same_filesystem_stat_failed path=%s root=%s err=%s",
+                other,
+                self._root,
+                e,
+            )
             return False
 
     def try_local_path(self, key: str) -> Path | None:

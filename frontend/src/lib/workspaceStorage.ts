@@ -1,3 +1,5 @@
+import { logWarn } from './log'
+
 /**
  * 当前项目工作区上下文（单一 JSON），按领域归属嵌套（可达 3～4 层）。
  * localStorage 只作「上次选中」提示；打开页面必须用 API 校验归属，不符则清空。
@@ -226,8 +228,9 @@ export function readWorkspaceProject(): WorkspaceProject | null {
         localStorage.setItem(PROJECT_KEY, JSON.stringify(normalized))
         return normalized
       }
-    } catch {
-      /* fall through */
+    } catch (err) {
+      // 损坏的工作区 JSON：降级到 legacy 迁移或空
+      logWarn('workspace_json_invalid', err, { key: PROJECT_KEY })
     }
   }
   return migrateLegacyFlat()

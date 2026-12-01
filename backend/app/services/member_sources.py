@@ -46,10 +46,9 @@ def build_member_sources(db: Session, dataset_id: UUID) -> list[dict[str, Any]]:
             import_groups[a.import_id].append(a)
         elif a.origin == "ingest" and a.media_kind == "image":
             ingest_images.append(a)
-        elif a.media_kind == "image" and a.origin == "upload":
+        elif a.origin == "upload" and a.media_kind == "image":
             upload_images.append(a)
-        elif a.media_kind == "image":
-            upload_images.append(a)
+        # 未知 origin / 非上述类型：不臆造来源桶（禁止默认归入 upload）
 
     sources: list[dict[str, Any]] = []
     for ej_id, frames in extract_groups.items():

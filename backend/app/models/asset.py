@@ -155,6 +155,12 @@ class Asset(Base):
         nullable=True,
         comment="服务端硬链接入库时的源文件绝对路径；仅 origin=ingest 写入，可空。无索引、无外键",
     )
+    source_root: Mapped[str | None] = mapped_column(
+        String(2048),
+        nullable=True,
+        comment="服务端入库时的源根目录（当次 media_root/yolo_root）；"
+        "仅 origin=ingest 显式写入，可空（历史行）。展示源目录只信本字段，禁止路径猜测",
+    )
     width: Mapped[int | None] = mapped_column(
         Integer, nullable=True, comment="像素宽，可空"
     )

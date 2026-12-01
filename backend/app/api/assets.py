@@ -63,6 +63,8 @@ class AssetOut(BaseModel):
     extract_job_id: UUID | None = None
     # 视频是否已有成功抽帧任务；图片恒为 false。素材库列表填充。
     extracted: bool = False
+    # 当前列表所在素材库（挂载上下文）；主归属仍看 library_id，二者可不同
+    mounted_library_id: UUID | None = None
 
     model_config = {"from_attributes": True}
 
@@ -188,12 +190,47 @@ def list_library_assets(
     items = []
     for asset in rows:
         item = AssetOut.model_validate(asset)
-        # 列表上下文：展示为当前素材库挂载（多库共享时主 library_id 可能指向其它库）
-        item.library_id = library_id
+        # 挂载上下文显式字段；禁止改写主归属 library_id
+        item.mounted_library_id = library_id
         if asset.id in extracted_ids:
             item.extracted = True
         items.append(item)
     return LibraryAssetsPage(items=items, total=total, limit=limit, offset=offset)
+
+
+class LibraryIngestRootsOut(BaseModel):
+    """本素材库主归属 ingest 素材上显式写入的 source_root（去重）。"""
+
+    roots: list[str]
+
+
+@router.get(
+    "/libraries/{library_id}/ingest-roots",
+    response_model=LibraryIngestRootsOut,
+)
+def list_library_ingest_roots(
+    library_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> LibraryIngestRootsOut:
+    """只读 Asset.source_root；主归属须为本库。不做路径猜测，无字段则不展示。"""
+    library = db.get(Library, library_id)
+    if library is None:
+        raise NotFoundError("素材库不存在")
+    m = get_membership(db, library.project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+
+    rows = db.scalars(
+        select(Asset.source_root).where(
+            Asset.library_id == library_id,
+            Asset.origin == "ingest",
+            Asset.source_root.is_not(None),
+            Asset.source_root != "",
+        )
+    ).all()
+    roots = sorted({r for r in rows if r})
+    return LibraryIngestRootsOut(roots=roots)
 
 
 @router.get("/assets/{asset_id}", response_model=AssetOut)

@@ -9,7 +9,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO, Union
 
+from app.core.logging import get_logger
+
 BlobBody = Union[bytes, BinaryIO]
+
+_logger = get_logger("labeltrace.blobstore")
 
 
 class BlobStore(ABC):
@@ -81,4 +85,5 @@ class BlobStore(ABC):
                 try:
                     tmp.unlink(missing_ok=True)
                 except OSError:
-                    pass
+                    # 临时文件清理失败不影响调用方；记 warning 便于排查磁盘占用
+                    _logger.warning("blob_local_file_cleanup_failed path=%s", tmp)

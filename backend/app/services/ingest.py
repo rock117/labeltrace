@@ -93,12 +93,15 @@ def resolve_allowed_dir(raw: str, *, allow_roots: list[Path] | None = None) -> P
     for root in roots:
         try:
             root_res = root.resolve()
-        except OSError:
+        except OSError as e:
+            # 配置的允许根不可解析时跳过该根，继续试其它根
+            logger.warning("ingest_allow_root_unresolvable root=%s err=%s", root, e)
             continue
         try:
             resolved.relative_to(root_res)
             return resolved
         except ValueError:
+            # 不在该根下：尝试下一允许根（非错误）
             continue
     raise ValidationAppError("路径不在允许的根目录内")
 
@@ -113,7 +116,9 @@ def _image_size_file(path: Path) -> tuple[int, int] | None:
         with path.open("rb") as f:
             head = f.read(65536)
         return image_size_from_bytes(head)
-    except OSError:
+    except OSError as e:
+        # 读尺寸失败：入库仍可继续，宽高留空
+        logger.warning("ingest_image_size_failed path=%s err=%s", path, e)
         return None
 
 
@@ -268,13 +273,21 @@ def _hardlink_asset(
     path: Path,
     filename: str,
     source_path: str,
+    source_root: str,
     library: Library | None,
     library_visible: bool,
     media_kind: str,
     store: BlobStore,
     backend: str,
 ) -> tuple[Asset, str]:
-    """返回 (asset, 'created'|'linked'|'reused')。"""
+    """返回 (asset, 'created'|'linked'|'reused')。
+
+    source_root 必须为当次入库根（media_root/yolo_root）的显式绝对路径，
+    禁止调用方省略后由路径猜测补全。
+    """
+    root = (source_root or "").strip()
+    if not root:
+        raise ValidationAppError("硬链接入库缺少显式 source_root")
     digest = sha256_file(str(path))
     existing = db.scalar(
         select(Asset).where(
@@ -294,6 +307,9 @@ def _hardlink_asset(
             existing.source_path = source_path
         if not existing.source_abspath:
             existing.source_abspath = str(path.resolve())
+        # 仅在尚无显式根时写入；已有根不覆盖（避免二次入库改写历史来源）
+        if not existing.source_root:
+            existing.source_root = root
         db.flush()
         return existing, "reused"
 
@@ -317,6 +333,7 @@ def _hardlink_asset(
         filename=filename,
         source_path=source_path,
         source_abspath=str(path.resolve()),
+        source_root=root,
         width=w,
         height=h,
         mime=mime,
@@ -345,19 +362,27 @@ def _replace_dataset_member_by_source(
     split: str,
     assignee: str | None,
 ) -> None:
-    old_ids = list(
-        db.scalars(
-            select(Asset.id).where(
-                Asset.project_id == new_asset.project_id,
-                Asset.source_path == source_path,
-                Asset.id != new_asset.id,
-            )
-        ).all()
-    )
-    for oid in old_ids:
-        row = db.get(DatasetAsset, (dataset_id, oid))
-        if row is not None:
-            db.delete(row)
+    """按 (source_root, source_path) 替换同根同相对路径的旧成员。
+
+    禁止仅用 source_path：不同入库根下相对路径可碰撞。
+    无显式 source_root 时不做替换（只确保新成员存在）。
+    """
+    root = (new_asset.source_root or "").strip()
+    if root:
+        old_ids = list(
+            db.scalars(
+                select(Asset.id).where(
+                    Asset.project_id == new_asset.project_id,
+                    Asset.source_root == root,
+                    Asset.source_path == source_path,
+                    Asset.id != new_asset.id,
+                )
+            ).all()
+        )
+        for oid in old_ids:
+            row = db.get(DatasetAsset, (dataset_id, oid))
+            if row is not None:
+                db.delete(row)
     member = db.get(DatasetAsset, (dataset_id, new_asset.id))
     if member is None:
         db.add(
@@ -537,22 +562,19 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
             rel = _rel_posix(media_root, path) if media_root else path.name
             parent_rel = str(PurePosixPath(rel).parent)
             if parent_rel in (".", ""):
-                parent_rel = media_root.name if media_root else "ingest"
-                library = _ensure_library_chain(
-                    db,
-                    project_id=run.project_id,
-                    rel_dir=parent_rel,
-                    cache=library_cache,
-                    created_by=run.created_by,
-                )
-            else:
-                library = _ensure_library_chain(
-                    db,
-                    project_id=run.project_id,
-                    rel_dir=parent_rel,
-                    cache=library_cache,
-                    created_by=run.created_by,
-                )
+                # 根下文件：素材库名必须来自显式 media_root，禁止虚构 "ingest"
+                if media_root is None:
+                    raise ValidationAppError(
+                        "素材入库缺少 media_root，无法确定素材库路径"
+                    )
+                parent_rel = media_root.name
+            library = _ensure_library_chain(
+                db,
+                project_id=run.project_id,
+                rel_dir=parent_rel,
+                cache=library_cache,
+                created_by=run.created_by,
+            )
             ext = path.suffix.lower()
             kind = "video" if ext in VIDEO_EXTS else "image"
             _asset, action = _hardlink_asset(
@@ -561,6 +583,7 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                 path=path,
                 filename=path.name,
                 source_path=rel,
+                source_root=run.media_root or "",
                 library=library,
                 library_visible=True,
                 media_kind=kind,
@@ -592,6 +615,7 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                     path=path,
                     filename=row["filename"],
                     source_path=rel,
+                    source_root=run.yolo_root or "",
                     library=None,
                     library_visible=False,
                     media_kind="image",

@@ -320,6 +320,7 @@ def apply_version_to_workspace(
         try:
             asset_id = UUID(str(raw_id))
         except ValueError:
+            logger.warning("version_snapshot_skip_bad_asset_id raw=%s", raw_id)
             skipped += 1
             continue
         asset = db.get(Asset, asset_id)

@@ -22,6 +22,7 @@ import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { Modal } from '../components/Modal'
 import { RequireProject } from '../components/RequireProject'
 import { ServerIngestPanel } from '../components/ServerIngestPanel'
+import { ServerSourceRoots } from '../components/ServerSourceRoots'
 import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import { setStoredDataset } from '../lib/workspaceStorage'
@@ -62,6 +63,7 @@ function DatasetsInner() {
   const [active, setActive] = useState<Dataset | null>(null)
   const [members, setMembers] = useState<DatasetAsset[]>([])
   const [sources, setSources] = useState<MemberSource[]>([])
+  const [ingestRoots, setIngestRoots] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const { is, run } = useActionPending()
   const [importOpen, setImportOpen] = useState(false)
@@ -110,10 +112,18 @@ function DatasetsInner() {
 
   const selectDataset = useCallback(
     async (id: string) => {
-      const [ds, mem, src] = await Promise.all([
+      const [ds, mem, src, ingestRoots] = await Promise.all([
         api<Dataset>(`/v1/datasets/${id}`),
         api<DatasetAsset[]>(`/v1/datasets/${id}/assets`),
         api<MemberSource[]>(`/v1/datasets/${id}/member-sources`),
+        api<{ roots: string[] }>(`/v1/datasets/${id}/ingest-roots`).then(
+          (r) => r.roots || [],
+          (e) => {
+            // 源目录辅助信息失败不阻塞数据集主流程；api() 已记日志
+            appToast.error(formatError(e))
+            return [] as string[]
+          },
+        ),
       ])
       if (ds.project_id !== projectId) {
         setStoredDataset(null, { projectId })
@@ -121,6 +131,7 @@ function DatasetsInner() {
         setActive(null)
         setMembers([])
         setSources([])
+        setIngestRoots([])
         appToast.error('该数据集不属于当前项目，已清空选择')
         return []
       }
@@ -133,6 +144,7 @@ function DatasetsInner() {
         : ['rect'])
       setMembers(mem)
       setSources(src)
+      setIngestRoots(ingestRoots)
       setPickedMembers(new Set())
       await loadExtractJobs(id)
       return mem
@@ -228,6 +240,7 @@ function DatasetsInner() {
     setActive(null)
     setMembers([])
     setSources([])
+    setIngestRoots([])
     setExtractJobs([])
     setPickedJobs(new Set())
     setPickedMembers(new Set())
@@ -864,6 +877,10 @@ function DatasetsInner() {
         </section>
       ) : (
         <section>
+          <ServerSourceRoots
+            paths={ingestRoots}
+            label="服务器源目录（本集 YOLO / 服务器加载任务）"
+          />
           <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
             <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>标注类型</h3>
                 <p

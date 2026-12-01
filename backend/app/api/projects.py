@@ -261,7 +261,8 @@ def patch_member_roles(
         if u is not None:
             uname = u.username
     except ValueError:
-        pass
+        # user_id 非 UUID：回退显示原始 id（历史/脏数据）
+        logger.warning("member_user_id_not_uuid user_id=%s", m.user_id)
     return _member_out(m, uname)
 
 

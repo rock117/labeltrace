@@ -1,3 +1,5 @@
+import { logError, logWarn } from './log'
+
 /**
  * 登录会话（非项目域）：token 与 user 同属一次会话，嵌套存放。
  * labeltrace.session = { token, user: { id, username } }
@@ -28,8 +30,9 @@ function readSession(): Session | null {
       if (typeof o.token === 'string' && o.token && user) {
         return { token: o.token, user }
       }
-    } catch {
-      /* migrate below */
+    } catch (err) {
+      // 损坏的会话 JSON：清掉并尝试 legacy 迁移
+      logWarn('session_json_invalid', err, { key: SESSION_KEY })
     }
   }
   const token = localStorage.getItem(LEGACY_TOKEN_KEY)
@@ -44,8 +47,8 @@ function readSession(): Session | null {
         localStorage.removeItem(LEGACY_USER_KEY)
         return session
       }
-    } catch {
-      /* fall through */
+    } catch (err) {
+      logWarn('legacy_session_migrate_failed', err)
     }
   }
   localStorage.removeItem(LEGACY_TOKEN_KEY)
@@ -120,6 +123,7 @@ export async function api<T = unknown>(
     try {
       data = JSON.parse(text)
     } catch {
+      // 非 JSON 响应体保留原文，非异常
       data = text
     }
   }
@@ -130,13 +134,26 @@ export async function api<T = unknown>(
       details?: unknown
     } | null
     const detail = obj?.detail ?? data
+    const code = obj?.code
     if (res.status === 401 && token && !isAuthCredentialPath(path)) {
       const { notifySessionExpired } = await import('./sessionExpired')
       notifySessionExpired()
+      logWarn('api_session_expired', undefined, {
+        path,
+        method: init.method ?? 'GET',
+        status: res.status,
+      })
       // 由会话失效弹框处理，页面勿再 toast / 内嵌错误条
       throw new ApiError(res.status, detail, 'session_expired', obj?.details)
     }
-    throw new ApiError(res.status, detail, obj?.code, obj?.details)
+    logError('api_error', undefined, {
+      path,
+      method: init.method ?? 'GET',
+      status: res.status,
+      code,
+      detail,
+    })
+    throw new ApiError(res.status, detail, code, obj?.details)
   }
   return data as T
 }

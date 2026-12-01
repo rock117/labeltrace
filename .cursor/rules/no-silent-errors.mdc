@@ -1,0 +1,27 @@
+---
+description: 前后端错误必须记日志可追溯；禁止无理由吞错
+alwaysApply: true
+---
+
+# 禁止静默吞错（须可追溯）
+
+与 design **D11** 一致：错误要么向上抛/映射为状态，要么打日志；禁止「catch 后当没事」。
+
+## 后端
+
+- 禁止空 `except:` / `except Exception: pass`（无 logger）。
+- 未预期异常：`logger.exception(...)`（带 `exc_info`）；业务拒绝可用 `warning`。
+- 有意忽略（如临时文件清理失败）MUST：`logger.warning`/`debug` + 注释写明理由。
+- 禁止用 `print` 代替 logger。
+
+## 前端
+
+- API / 业务失败：用户可见（toast/空态）**同时** `logError`（`frontend/src/lib/log.ts` → `console.error` 结构化字段）。
+- 禁止空 `catch {}` / `catch { /* ignore */ }` 且不记日志。
+- 有意降级（如某一辅助请求失败不阻塞主流程）MUST：`logWarn`/`logError` + 注释理由；不可把失败伪装成「空数据成功」。
+- `api()` 非 2xx 在抛 `ApiError` 前已记日志；页面 catch 仍应 `logError` 或至少不吞（toast + log）。
+
+## 自检
+
+1. 这条 catch 失败后，开发者能否在控制台/服务端日志里看到？否 = 未完成。  
+2. 失败是否被当成成功空结果？是且无日志 = 未完成。

@@ -14,9 +14,10 @@ alwaysApply: true
 5. **范围**：只做 tasks/P0；不做未启用的标注类型、视频时间轴 track、独立 Redis worker。`JOB_BACKEND=pg`。
 6. **优先级**：主体路径（标注/发版/血缘/UI）优先；**YOLO 导入与 zip 导出延后**，不阻塞主体验收。
 7. **硬约束摘要**：frame/image 可标、video 不可直接标框；抽帧落盘→时间序审查→入集；版本不可变；JobBackend/BlobStore 抽象（禁止领域 `isinstance` 具体存储，见 rule `blobstore-abstraction`）；UI 产品级、默认 light 可切 dark。
-8. **工程规范**：禁止静默吞错；结构化日志（request_id/job_id）须能快速排错（design D11）。**DB 会话不绑长 IO/CPU**（job claim 后立刻还连接；HTTP 慢活前 close Session），见 rule `db-session-no-long-io`，避免 QueuePool 耗尽拖垮全站 API。
+8. **工程规范**：禁止静默吞错（前后端，见 rule `no-silent-errors` + design D11）；结构化日志（request_id/job_id）须能快速排错；前端 API 失败走 `log.ts`。**DB 会话不绑长 IO/CPU**（job claim 后立刻还连接；HTTP 慢活前 close Session），见 rule `db-session-no-long-io`，避免 QueuePool 耗尽拖垮全站 API。
 9. **按归属嵌套（D12）**：配置 / 客户端持久化 / 域表达默认按父子归属嵌套（见 rule `ownership-nested-structure`）；禁止无必要扁平并列；换父级清空子树；localStorage 仅提示，须 API 校验。
 10. **文档**：用户可见流程见 `docs/guides/`；勿把操作手册写进 spec。
 11. **验收口径**：后端 API 有 ≠ 功能完成；P0 须有对应产品 UI（或 tasks 明确延后）。向用户汇报进度时区分 API / UI / 未做，禁止把半成品说成「已实现」。
 12. **改码须同步 Spec（如有必要）**：若实现改变了业务规则、验收 Scenario、领域模型或对外 API/架构约定，MUST 同步更新本 change 下对应 `specs/**/spec.md`（及必要时 `design.md` / `tasks.md` / `docs/guides/`）。禁止只改代码让 spec 过期。纯重构、样式、排错且行为契约不变时可不动 spec。
 13. **表结构（D4）**：`backend/app/models/` 一文件一表。表注释写明主键、索引、表间关系，每个字段有注释。新表或改字段/主键/索引/外键时，同一任务更新注释并加迁移（见 rule `schema-one-table-per-file`）。
+14. **禁止推测性假设（D13）**：业务结论须有显式字段/关联；缺依据则空/报错，禁止路径猜测、共享挂载顶归属等不可靠兜底（见 rule `no-speculative-inference`）。

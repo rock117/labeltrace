@@ -11,6 +11,18 @@
 - **WHEN** 硬链接入库登记新 Asset，或复用尚无绝对路径的 Asset
 - **THEN** `source_abspath` 为当时源文件的绝对路径，`source_path` 仍为相对入库根的路径。上传、抽帧、YOLO zip 导入不写 `source_abspath`
 
+#### Scenario: 素材库/数据集页可查看服务器源目录
+- **WHEN** 硬链接入库成功写入 Asset
+- **THEN** MUST 同时写入显式 `source_root`（当次 `media_root` 或 `yolo_root`）；MUST NOT 依赖事后从绝对路径猜测根目录
+- **WHEN** 用户打开素材库详情，且存在主归属为本库、`origin=ingest` 且 `source_root` 非空的素材
+- **THEN** 页面展示这些 `source_root`（去重，可复制）
+- **WHEN** 素材仅通过 `library_assets` 挂到本库、或历史行无 `source_root`
+- **THEN** MUST NOT 因此展示服务器源目录（禁止路径剥皮 / dirname 兜底）
+- **WHEN** 用户打开曾成功执行服务器加载且 `ingest_runs.dataset_id` 指向该集的数据集
+- **THEN** 页面展示该任务的 `media_root` / `yolo_root`
+- **WHEN** 数据集成员仅来自素材库勾选入集（无绑定本集的 ingest 任务）
+- **THEN** MUST NOT 因成员上的路径字段而展示服务器源目录
+
 #### Scenario: 产品内删除不碰源文件
 - **WHEN** 已硬链接入库的素材在产品中被删除，或 Blob 被覆盖写入
 - **THEN** 源目录中的原文件仍存在且字节不变

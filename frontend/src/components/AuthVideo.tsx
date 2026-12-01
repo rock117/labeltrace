@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { assetContentUrl } from '../lib/api'
+import { logWarn } from '../lib/log'
 
 type Props = {
   assetId: string
@@ -51,8 +52,9 @@ export function AuthVideo({
       ctx.drawImage(video, 0, 0)
       setFrameUrl(canvas.toDataURL('image/jpeg', 0.85))
       setT(video.currentTime)
-    } catch {
-      /* ignore */
+    } catch (err) {
+      // canvas 跨域/未就绪等：截帧失败可降级，不打断播放
+      logWarn('auth_video_grab_frame_failed', err, { assetId })
     }
   }
 
@@ -93,7 +95,10 @@ export function AuthVideo({
       playsInline
       preload="metadata"
       onLoadedData={() => setReady(true)}
-      onError={() => setError(true)}
+      onError={() => {
+        logWarn('auth_video_load_failed', undefined, { assetId })
+        setError(true)
+      }}
       onPlay={() => setPaused(false)}
       onPause={() => setPaused(true)}
       onSeeked={playerOnly ? undefined : grabFrame}

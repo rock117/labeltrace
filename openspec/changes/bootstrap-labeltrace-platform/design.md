@@ -627,6 +627,7 @@ services:
 | 边界 | HTTP 层统一异常映射（领域错误 → 4xx；未预期 → 500 + 日志）；任务 handler 失败 → `jobs.status=failed` + `error_message` |
 | 对外 | 客户端可见 `detail`/`code`；内部堆栈只进日志；内网可将异常类型/摘要放入 `details` 便于排障 |
 | 可恢复 | IO/外部依赖失败显式重试或失败终态，不假装成功 |
+| 前端 | 禁止空 `catch`；API/业务失败须 `logError`/`logWarn`（`frontend/src/lib/log.ts`）并可 toast/空态；有意降级 MUST 注释理由，不可把失败伪装成空成功。见 rule `no-silent-errors` |
 
 **日志（须能快速排错）：**
 
@@ -636,6 +637,7 @@ services:
 | 请求 | 每个 HTTP 请求分配 `request_id`（响应头回传）；出入站记 method/path/status/latency |
 | 任务 | enqueue / claim / succeed / fail 必须打日志；失败带 `exc_info` |
 | 级别 | 业务拒绝用 warning；系统故障用 error；禁止用 print 代替 logger |
+| 前端 | `api()` 非 2xx 在抛错前记 `api_error`（path/status/code）；页面降级 catch 记稳定 msg key |
 | 敏感 | 不记密码、完整对象存储密钥；文件路径可记 storage_key |
 
 **DB 会话 / 连接池（禁止用连接陪跑长任务）：**
@@ -687,6 +689,22 @@ Project
 
 - **[取舍] theme 不进 session** → 同设备未登录也应可切主题；账号级偏好若日后上云再议。  
 - **[风险] 扁平 key 回潮** → code review / rule 拦；旧 key 只做一次性迁移删除。
+
+### D13. 禁止推测性假设（明确字段，提前失败）
+
+**动机：** 「服务器源目录」曾用共享挂载素材的 `source_abspath`、路径 dirname 兜底、数据集成员路径反推，导致非导入库/集误显示。根因是**用旁路数据猜测业务结论**。
+
+**原则：**
+
+1. 业务结论（归属、来源、能否操作）MUST 有**显式字段或显式关联**作唯一依据。  
+2. 缺依据时：空展示 / 4xx / 可读错误；MUST NOT 静默猜。  
+3. 共享可见（如 `library_assets`）≠ 主归属 / 导入来源。  
+4. 入库时把结论写死（如 Asset.`source_root` = 当次 `media_root`/`yolo_root`），读取只信该字段；禁止再从绝对路径「剥」根目录。
+
+**Cursor rule：** `no-speculative-inference`。与 D11「禁止静默吞错」、`no-silent-domain-create` 同族：不确定就暴露，不凑合。
+
+- **[风险] 历史行无新字段** → 不回填猜测；旧数据不展示源目录，直至重新走显式入库写入。  
+- **[取舍] 不写模糊兼容** → 短期少显示，换长期正确。
 
 ## Migration Plan
 

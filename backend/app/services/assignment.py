@@ -85,6 +85,7 @@ def resolve_assignee_user_id(
         if u is not None:
             target_uid = str(u.id)
     except ValueError:
+        # 非 UUID：按 username 解析（预期路径，非错误）
         pass
     if target_uid is None:
         u = db.scalar(select(User).where(User.username == raw))

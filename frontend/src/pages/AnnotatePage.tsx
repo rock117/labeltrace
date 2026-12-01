@@ -443,11 +443,10 @@ function AnnotateInner() {
               { id: dsOfVer.id, name: dsOfVer.name },
               { projectId },
             )
-          } catch {
-            setStoredDataset(
-              { id: ver.dataset_id, name: '' },
-              { projectId },
-            )
+          } catch (e) {
+            // 未校验归属则禁止写入 storage，避免把猜测当真相
+            setStoredDataset(null, { projectId })
+            appToast.error(formatError(e))
           }
           let idx = 0
           if (assetParam) {

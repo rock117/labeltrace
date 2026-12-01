@@ -55,7 +55,8 @@ def ensure_video_poster(asset: Asset, *, at_sec: float | None = None) -> bytes:
             try:
                 tmp_p.unlink(missing_ok=True)
             except OSError:
-                pass
+                # 临时封面文件清理失败不影响主流程
+                logger.warning("poster_tmp_cleanup_failed path=%s", tmp_p)
 
     store.put(key, data, content_type="image/jpeg")
     logger.info(
@@ -137,7 +138,8 @@ def try_write_poster_from_path(
             try:
                 tmp_p.unlink(missing_ok=True)
             except OSError:
-                pass
+                # 临时封面文件清理失败不影响主流程
+                logger.warning("poster_tmp_cleanup_failed path=%s", tmp_p)
 
 
 def get_poster_for_member(

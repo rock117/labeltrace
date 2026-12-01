@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
+import { logError } from '../lib/log'
 import { useAppStore } from '../store/appStore'
 
 export type ProjectRole = 'owner' | 'annotator' | 'viewer'
@@ -32,7 +33,9 @@ export function useProjectRoles(projectId?: string | null) {
       const members = await api<Member[]>(`/v1/projects/${pid}/members`)
       const mine = members.find((m) => m.user_id === me.id)
       setRoles((mine?.roles ?? []).map(String))
-    } catch {
+    } catch (err) {
+      // 角色加载失败时降级为空角色（只读），须记日志便于追溯
+      logError('project_roles_load_failed', err, { projectId: pid })
       setRoles([])
     } finally {
       setLoading(false)

@@ -308,6 +308,49 @@ def get_dataset(
     return _dataset_out(db, ds)
 
 
+class DatasetIngestRootsOut(BaseModel):
+    """数据集相关的服务器源目录：加载任务根 + 成员硬链接源根。"""
+
+    roots: list[str]
+
+
+@router.get(
+    "/datasets/{dataset_id}/ingest-roots",
+    response_model=DatasetIngestRootsOut,
+)
+def list_dataset_ingest_roots(
+    dataset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetIngestRootsOut:
+    """只采用明确绑定本数据集的服务器加载任务根目录。
+
+    不根据成员素材的 source_abspath 反推：成员可能来自素材库共享/入集，
+    其路径属于素材库导入，不是「本数据集从服务器导入」。
+    """
+    from app.models.ingest_run import IngestRun
+
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+
+    roots: set[str] = set()
+    for run in db.scalars(
+        select(IngestRun).where(
+            IngestRun.dataset_id == dataset_id,
+            IngestRun.status == "succeeded",
+        )
+    ).all():
+        if run.media_root:
+            roots.add(run.media_root)
+        if run.yolo_root:
+            roots.add(run.yolo_root)
+    return DatasetIngestRootsOut(roots=sorted(roots))
+
+
 class DatasetPatch(BaseModel):
     name: str | None = None
     enabled_annotation_types: list[str] | None = Field(

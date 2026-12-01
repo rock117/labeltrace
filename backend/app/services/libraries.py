@@ -79,18 +79,8 @@ def delete_library(
             select(LibraryAsset).where(LibraryAsset.library_id.in_(library_ids))
         ).all()
     )
+    # 删除范围只信 library_assets；禁止用 assets.library_id 兜底扩大删除集
     asset_ids = {link.asset_id for link in links}
-    # 兼容尚未回填挂载表、仅写了 assets.library_id 的行
-    legacy_ids = set(
-        db.scalars(
-            select(Asset.id).where(
-                Asset.library_id.in_(library_ids),
-                Asset.library_visible.is_(True),
-                Asset.media_kind.in_(("image", "video")),
-            )
-        ).all()
-    )
-    asset_ids |= legacy_ids
     media = (
         list(
             db.scalars(
@@ -160,14 +150,17 @@ def delete_library(
         db.delete(asset)
     db.flush()
 
-    # 共享素材：若主展示库落在被删子树内，改指其它仍挂载的库
+    # 共享素材：主归属落在被删子树内时，改指仍挂载中最早的一条（显式策略）
     for aid in shared_ids:
         asset = db.get(Asset, aid)
         if asset is None:
             continue
         if asset.library_id is None or asset.library_id in library_id_set:
             remain = db.scalar(
-                select(LibraryAsset).where(LibraryAsset.asset_id == aid).limit(1)
+                select(LibraryAsset)
+                .where(LibraryAsset.asset_id == aid)
+                .order_by(LibraryAsset.created_at.asc())
+                .limit(1)
             )
             asset.library_id = remain.library_id if remain else None
 

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -101,14 +101,15 @@ def list_ingests(
     project_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    dataset_id: Annotated[UUID | None, Query()] = None,
 ) -> list[IngestOut]:
     m = get_membership(db, project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
+    stmt = select(IngestRun).where(IngestRun.project_id == project_id)
+    if dataset_id is not None:
+        stmt = stmt.where(IngestRun.dataset_id == dataset_id)
     rows = db.scalars(
-        select(IngestRun)
-        .where(IngestRun.project_id == project_id)
-        .order_by(IngestRun.created_at.desc())
-        .limit(50)
+        stmt.order_by(IngestRun.created_at.desc()).limit(50)
     ).all()
     return [_out(r) for r in rows]

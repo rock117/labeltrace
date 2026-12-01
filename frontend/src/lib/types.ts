@@ -21,6 +21,8 @@ export type Asset = {
   project_id: string
   media_kind: 'image' | 'video' | 'frame'
   library_id: string | null
+  /** 列表接口：当前浏览的素材库（挂载）；可与 library_id 主归属不同 */
+  mounted_library_id?: string | null
   library_visible: boolean
   origin: string
   content_hash: string

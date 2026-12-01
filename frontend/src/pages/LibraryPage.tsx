@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
+import { logWarn } from '../lib/log'
 import type {
   Asset,
   AssetsPage,
@@ -28,6 +29,7 @@ import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
 import { Modal } from '../components/Modal'
 import { ServerIngestPanel } from '../components/ServerIngestPanel'
+import { ServerSourceRoots } from '../components/ServerSourceRoots'
 import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import {
@@ -76,6 +78,7 @@ function LibraryInner() {
   const [projectTags, setProjectTags] = useState<Tag[]>([])
   const [targetDatasetId, setTargetDatasetId] = useState('')
   const [loading, setLoading] = useState(true)
+  const [ingestRoots, setIngestRoots] = useState<string[]>([])
   const { is, run } = useActionPending()
   const [uploadProgress, setUploadProgress] = useState<{
     index: number
@@ -188,7 +191,7 @@ function LibraryInner() {
           `/v1/libraries/${libraryId}/assets?media_kind=${other}&limit=1&offset=0`,
         ),
       ])
-      if (seq != null && seq !== navSeqRef.current) return
+      if (seq != null && seq !== navSeqRef.current) return data
       setAssets(data.items)
       setTotal(data.total)
       setPage(pageIndex)
@@ -199,6 +202,7 @@ function LibraryInner() {
         setImageCount(data.total)
         setVideoCount(otherPage.total)
       }
+      return data
     },
     [],
   )
@@ -258,10 +262,9 @@ function LibraryInner() {
       setFrames([])
       setSelected(new Set())
       const prevVideo = getStoredLibraryVideo()
+      // 仅同一视频可复用上次任务；禁止空 id 把任务粘到别的视频上
       const savedJobId =
-        prevVideo && (prevVideo.id === video.id || !prevVideo.id)
-          ? prevVideo.extractJobId
-          : null
+        prevVideo && prevVideo.id === video.id ? prevVideo.extractJobId : null
       setStoredLibraryVideo(
         {
           id: video.id,
@@ -277,7 +280,8 @@ function LibraryInner() {
             jobs.find(
               (j) =>
                 j.id === savedJobId &&
-                (!j.project_id || j.project_id === projectId),
+                j.project_id != null &&
+                j.project_id === projectId,
             )) ||
           jobs[0] ||
           null
@@ -330,33 +334,54 @@ function LibraryInner() {
         setExtractJob(null)
         setFrames([])
         setVideoJobs([])
+        setIngestRoots([])
         if (!next) setChildLibraries([])
       })
       try {
         if (next) {
           setStoredLibrary({ id: next.id, name: next.name }, { projectId })
-          const [kids] = await Promise.all([
+          const [kids, assetsPage, roots] = await Promise.all([
             loadChildren(next.id),
             loadAssetsPage(next.id, browseKind, 0, seq),
+            api<{ roots: string[] }>(
+              `/v1/libraries/${next.id}/ingest-roots`,
+            ).then(
+              (r) => r.roots || [],
+              (e) => {
+                // 源目录辅助信息失败不阻塞进入库；api() 已记日志
+                appToast.error(formatError(e))
+                return [] as string[]
+              },
+            ),
           ])
           if (seq !== navSeqRef.current) return
           setChildLibraries(kids)
+          setIngestRoots(roots)
           if (opts?.restoreVideo) {
             const hint = getStoredLibraryVideo()
             if (hint?.id) {
-              try {
-                const video = await api<Asset>(`/v1/assets/${hint.id}`)
-                if (seq !== navSeqRef.current) return
-                if (
-                  video.project_id === projectId &&
-                  video.library_id === next.id &&
-                  video.media_kind === 'video'
-                ) {
-                  await selectVideo(video)
-                  return
+              // 以本库当前列表挂载为准，不把主归属 library_id 当成「在本库」
+              const mounted =
+                browseKind === 'video' &&
+                assetsPage?.items.some((a) => a.id === hint.id)
+              if (mounted) {
+                try {
+                  const video = await api<Asset>(`/v1/assets/${hint.id}`)
+                  if (seq !== navSeqRef.current) return
+                  if (
+                    video.project_id === projectId &&
+                    video.media_kind === 'video'
+                  ) {
+                    await selectVideo(video)
+                    return
+                  }
+                } catch (err) {
+                  // 缓存的视频归属/类型失效：清空本地选中，不阻塞进入素材库
+                  logWarn('library_restore_video_failed', err, {
+                    assetId: hint.id,
+                    projectId,
+                  })
                 }
-              } catch {
-                /* 失效则清空 */
               }
               if (seq !== navSeqRef.current) return
               setStoredLibraryVideo(null, { projectId })
@@ -407,8 +432,9 @@ function LibraryInner() {
                 : dsList[0]?.id || '',
             )
           }
-        } catch {
-          /* 数据集/标签列表失败不阻塞素材库 */
+        } catch (err) {
+          // 辅助列表失败不阻塞素材库主流程
+          logWarn('library_datasets_tags_load_failed', err, { projectId })
         }
       } catch (e) {
         if (!cancelled) appToast.error(formatError(e))
@@ -427,13 +453,22 @@ function LibraryInner() {
     const seq = navSeqRef.current
     try {
       if (at) {
-        const [kids] = await Promise.all([
+        const [kids, , roots] = await Promise.all([
           loadChildren(at.id),
           loadAssetsPage(at.id, browseKind, page, seq),
+          api<{ roots: string[] }>(`/v1/libraries/${at.id}/ingest-roots`).then(
+            (r) => r.roots || [],
+            (e) => {
+              // 源目录辅助信息失败不阻塞刷新；api() 已记日志
+              appToast.error(formatError(e))
+              return [] as string[]
+            },
+          ),
         ])
         // 用户已切走素材库则丢弃过期刷新，避免写回旧列表
         if (seq !== navSeqRef.current || libraryRef.current?.id !== at.id) return
         setChildLibraries(kids)
+        setIngestRoots(roots)
       } else {
         const kids = await loadChildren(null)
         if (seq !== navSeqRef.current || libraryRef.current != null) return
@@ -1198,6 +1233,10 @@ function LibraryInner() {
         </section>
       ) : (
         <>
+          <ServerSourceRoots
+            paths={ingestRoots}
+            label="服务器源目录（仅本库主归属的硬链接入库）"
+          />
           <div className="lt-library-layout">
             <div className="lt-library-main">
             <section className="lt-panel lt-library-dirs">

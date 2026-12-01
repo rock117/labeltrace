@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
+import { logWarn } from '../lib/log'
 import type { Project } from '../lib/types'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
@@ -109,7 +110,11 @@ export function ProjectsPage() {
               const roster = await api<Member[]>(`/v1/projects/${p.id}/members`)
               const mine = roster.find((m) => m.user_id === me.id)
               return [p.id, (mine?.roles ?? []).map(String)] as const
-            } catch {
+            } catch (err) {
+              // 单项目成员失败不阻塞项目列表；角色按空降级
+              logWarn('project_member_roles_load_failed', err, {
+                projectId: p.id,
+              })
               return [p.id, [] as string[]] as const
             }
           }),
