@@ -40,6 +40,8 @@ class PublishIn(BaseModel):
     split_val: float = Field(0.2, ge=0, le=1, alias="splitVal")
     split_test: float = Field(0.1, ge=0, le=1, alias="splitTest")
     split_seed: int | None = Field(None, alias="splitSeed")
+    # random：按比例随机写划分；preserve：保留工作区已有 train|val|test（导入包迁入）
+    split_mode: str = Field("random", alias="splitMode")
 
     model_config = {"populate_by_name": True}
 
@@ -164,6 +166,7 @@ def create_version(
         split_val=body.split_val,
         split_test=body.split_test,
         split_seed=body.split_seed,
+        split_mode=body.split_mode,
     )
     ds = db.get(Dataset, dataset_id)
     return _outs(db, [ver], {dataset_id: ds.name} if ds else None)[0]

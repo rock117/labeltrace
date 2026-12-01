@@ -277,17 +277,20 @@ function VersionDetailInner() {
               '首版'
             )}
           </dd>
-          {(ratios || counts || split?.seed != null) && (
+          {(ratios || counts || split?.seed != null || split?.mode) && (
             <>
               <dt style={{ color: 'var(--lt-fg-muted)' }}>划分</dt>
               <dd style={{ margin: 0 }}>
+                {split?.mode === 'preserve' ? '保留工作区 · ' : ''}
                 {ratios
                   ? `train ${fmtRatio(ratios.train)} / val ${fmtRatio(ratios.val)} / test ${fmtRatio(ratios.test)}`
                   : ''}
                 {counts
                   ? ` · ${counts.train ?? 0}/${counts.val ?? 0}/${counts.test ?? 0} 张`
                   : ''}
-                {` · seed ${split?.seed ?? '—'}`}
+                {split?.mode === 'preserve'
+                  ? ''
+                  : ` · seed ${split?.seed ?? '—'}`}
               </dd>
             </>
           )}

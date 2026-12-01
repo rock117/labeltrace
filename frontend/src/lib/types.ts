@@ -218,6 +218,7 @@ export type Version = {
     removed?: number
     changedAnnotations?: number
     split?: {
+      mode?: 'random' | 'preserve' | string
       seed?: number | null
       ratios?: { train?: number; val?: number; test?: number }
       counts?: { train?: number; val?: number; test?: number }

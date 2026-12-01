@@ -88,8 +88,50 @@ def assign_random_splits(
         member.split = split
     db.flush()
     return {
+        "mode": "random",
         "seed": seed,
         "ratios": {"train": train, "val": val, "test": test},
+        "counts": counts,
+    }
+
+
+def snapshot_existing_splits(db: Session, dataset_id: UUID) -> dict[str, Any]:
+    """发版时保留工作区已有 train|val|test；有 unassigned/非法值则拒绝。
+
+    用于 YOLO 导入/服务器加载等已带划分的数据集，避免随机发版冲掉包内划分。
+    """
+    members = list(
+        db.scalars(
+            select(DatasetAsset).where(DatasetAsset.dataset_id == dataset_id)
+        ).all()
+    )
+    counts = {"train": 0, "val": 0, "test": 0}
+    bad = 0
+    for m in members:
+        sp = (m.split or "").strip()
+        if sp in counts:
+            counts[sp] += 1
+        else:
+            bad += 1
+    if bad:
+        raise ValidationAppError(
+            f"保留工作区划分失败：尚有 {bad} 名成员未划分为 train/val/test"
+            "（常见于手建入集未发版随机划分）。请改用随机划分发版，或先补齐划分。"
+        )
+    n = sum(counts.values())
+    ratios = (
+        {
+            "train": counts["train"] / n,
+            "val": counts["val"] / n,
+            "test": counts["test"] / n,
+        }
+        if n > 0
+        else {"train": 0.0, "val": 0.0, "test": 0.0}
+    )
+    return {
+        "mode": "preserve",
+        "seed": None,
+        "ratios": ratios,
         "counts": counts,
     }
 
@@ -221,6 +263,7 @@ def publish_version(
     split_val: float = 0.2,
     split_test: float = 0.1,
     split_seed: int | None = None,
+    split_mode: str = "random",
 ) -> DatasetVersion:
     ds = db.get(Dataset, dataset_id)
     if ds is None:
@@ -247,14 +290,20 @@ def publish_version(
             .limit(1)
         )
 
-    split_meta = assign_random_splits(
-        db,
-        dataset_id,
-        train=split_train,
-        val=split_val,
-        test=split_test,
-        seed=split_seed,
-    )
+    mode = (split_mode or "random").strip().lower()
+    if mode == "preserve":
+        split_meta = snapshot_existing_splits(db, dataset_id)
+    elif mode == "random":
+        split_meta = assign_random_splits(
+            db,
+            dataset_id,
+            train=split_train,
+            val=split_val,
+            test=split_test,
+            seed=split_seed,
+        )
+    else:
+        raise ValidationAppError("split_mode 须为 random 或 preserve")
 
     manifest = _build_manifest(db, dataset_id)
     member_sources = build_member_sources(db, dataset_id)

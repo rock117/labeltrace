@@ -375,3 +375,97 @@ def test_new_dataset_enables_all_project_classes() -> None:
             f"/api/v1/datasets/{created.json()['id']}", headers=_h("admin")
         ).json()
         assert [c["id"] for c in again["classes"]] == [c1, c2, c3]
+
+
+def test_publish_preserve_workspace_splits() -> None:
+    png = b"\x89PNG\r\n\x1a\n" + b"\x04" * 48
+    with TestClient(app) as client:
+        pid = client.post(
+            "/api/v1/projects", json={"name": "保留划分"}, headers=_h("admin")
+        ).json()["id"]
+        lib = client.post(
+            f"/api/v1/projects/{pid}/libraries",
+            json={"name": "图"},
+            headers=_h("admin"),
+        ).json()["id"]
+        a1 = client.post(
+            f"/api/v1/libraries/{lib}/assets",
+            headers=_h("admin"),
+            files={"file": ("a.png", png, "image/png")},
+        ).json()["id"]
+        a2 = client.post(
+            f"/api/v1/libraries/{lib}/assets",
+            headers=_h("admin"),
+            files={"file": ("b.png", png + b"1", "image/png")},
+        ).json()["id"]
+        ds = client.post(
+            f"/api/v1/projects/{pid}/datasets",
+            json={"name": "导入态", "enabled_annotation_types": ["rect"]},
+            headers=_h("admin"),
+        ).json()["id"]
+        cid = client.post(
+            f"/api/v1/projects/{pid}/classes",
+            json={"name": "目标"},
+            headers=_h("admin"),
+        ).json()["id"]
+        client.put(
+            f"/api/v1/datasets/{ds}/classes",
+            json={"classIds": [cid]},
+            headers=_h("admin"),
+        )
+        client.post(
+            f"/api/v1/datasets/{ds}/assets",
+            json={"asset_ids": [a1, a2]},
+            headers=_h("admin"),
+        )
+        for aid in (a1, a2):
+            assert (
+                client.put(
+                    f"/api/v1/datasets/{ds}/assets/{aid}/annotation",
+                    json={
+                        "shapes": {"format": "xyxy_abs", "items": []},
+                        "status": "submitted",
+                    },
+                    headers=_h("admin"),
+                ).status_code
+                == 200
+            )
+
+        # 入集默认未划分 → preserve 应失败
+        bad = client.post(
+            f"/api/v1/datasets/{ds}/versions",
+            json={"name": "v-bad", "splitMode": "preserve"},
+            headers=_h("admin"),
+        )
+        assert bad.status_code == 422, bad.text
+
+        # 先随机写成全 train，再 preserve 发版应沿用
+        ok_random = client.post(
+            f"/api/v1/datasets/{ds}/versions",
+            json={
+                "name": "v0",
+                "splitMode": "random",
+                "splitTrain": 1.0,
+                "splitVal": 0.0,
+                "splitTest": 0.0,
+            },
+            headers=_h("admin"),
+        )
+        assert ok_random.status_code == 201, ok_random.text
+        assert ok_random.json()["change_summary"]["split"]["counts"]["train"] == 2
+
+        preserved = client.post(
+            f"/api/v1/datasets/{ds}/versions",
+            json={"name": "v1", "splitMode": "preserve"},
+            headers=_h("admin"),
+        )
+        assert preserved.status_code == 201, preserved.text
+        split = preserved.json()["change_summary"]["split"]
+        assert split["mode"] == "preserve"
+        assert split["counts"] == {"train": 2, "val": 0, "test": 0}
+        assert split.get("seed") is None
+        man = client.get(
+            f"/api/v1/versions/{preserved.json()['id']}/manifest",
+            headers=_h("admin"),
+        ).json()
+        assert {e["split"] for e in man["entries"]} == {"train"}

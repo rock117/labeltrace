@@ -47,6 +47,7 @@ function VersionsInner() {
   const [parentLoading, setParentLoading] = useState(false)
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
+  const [splitMode, setSplitMode] = useState<'random' | 'preserve'>('random')
   const [splitTrain, setSplitTrain] = useState(0.7)
   const [splitVal, setSplitVal] = useState(0.2)
   const [splitTest, setSplitTest] = useState(0.1)
@@ -78,6 +79,7 @@ function VersionsInner() {
     setPublishDatasetId(initial)
     setName('')
     setNote('')
+    setSplitMode('random')
     setSplitTrain(0.7)
     setSplitVal(0.2)
     setSplitTest(0.1)
@@ -176,7 +178,8 @@ function VersionsInner() {
   }, [publishOpen, publishDatasetId])
 
   const publish = async () => {
-    if (!publishDatasetId || !name.trim() || !splitOk) return
+    if (!publishDatasetId || !name.trim()) return
+    if (splitMode === 'random' && !splitOk) return
     await run('publish', async () => {
       try {
         const parent = parentVersion?.id ?? null
@@ -188,6 +191,7 @@ function VersionsInner() {
               name: name.trim(),
               note: note.trim() || null,
               parent_id: parent,
+              split_mode: splitMode,
               split_train: splitTrain,
               split_val: splitVal,
               split_test: splitTest,
@@ -201,8 +205,15 @@ function VersionsInner() {
           { projectId },
         )
         setPublishOpen(false)
+        const counts = ver.change_summary?.split?.counts
         appToast.success(
-          `已发版 ${ver.name}（${ver.entry_count} 条）· 按 ${splitTrain}/${splitVal}/${splitTest} 随机划分`,
+          splitMode === 'preserve'
+            ? `已发版 ${ver.name}（保留工作区划分` +
+                (counts
+                  ? ` ${counts.train ?? 0}/${counts.val ?? 0}/${counts.test ?? 0}`
+                  : '') +
+                `）`
+            : `已发版 ${ver.name}（${ver.entry_count} 条）· 按 ${splitTrain}/${splitVal}/${splitTest} 随机划分`,
         )
         // 发版后切到该数据集过滤，便于立刻看到新版本
         if (filterDatasetId !== publishDatasetId) {
@@ -332,7 +343,7 @@ function VersionsInner() {
                 is('publish') ||
                 !publishDatasetId ||
                 !name.trim() ||
-                !splitOk
+                (splitMode === 'random' && !splitOk)
               }
               onClick={() => void publish()}
             >
@@ -379,75 +390,146 @@ function VersionsInner() {
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
-          <div>
-            <div
+          <fieldset style={{ margin: 0, border: 'none', padding: 0 }}>
+            <legend
               style={{
                 fontSize: 13,
                 color: 'var(--lt-fg-muted)',
                 marginBottom: 6,
               }}
             >
-              划分比例（之和须为 1）
+              划分方式
+            </legend>
+            <div style={{ display: 'grid', gap: 6 }}>
+              <label
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  alignItems: 'flex-start',
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="splitMode"
+                  checked={splitMode === 'random'}
+                  onChange={() => setSplitMode('random')}
+                  style={{ marginTop: 3 }}
+                />
+                <span>
+                  <strong>按比例随机划分</strong>
+                  <span style={{ color: 'var(--lt-fg-subtle)' }}>
+                    （手建标注主路径）
+                  </span>
+                </span>
+              </label>
+              <label
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  alignItems: 'flex-start',
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="splitMode"
+                  checked={splitMode === 'preserve'}
+                  onChange={() => setSplitMode('preserve')}
+                  style={{ marginTop: 3 }}
+                />
+                <span>
+                  <strong>保留工作区已有划分</strong>
+                  <span style={{ color: 'var(--lt-fg-subtle)' }}>
+                    （YOLO 导入 / 服务器加载的 train·val·test）
+                  </span>
+                </span>
+              </label>
             </div>
-            <div
+          </fieldset>
+          {splitMode === 'random' ? (
+            <div>
+              <div
+                style={{
+                  fontSize: 13,
+                  color: 'var(--lt-fg-muted)',
+                  marginBottom: 6,
+                }}
+              >
+                划分比例（之和须为 1）
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                }}
+              >
+                <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                  train
+                  <input
+                    className="lt-input"
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={splitTrain}
+                    onChange={(e) => setSplitTrain(Number(e.target.value))}
+                    style={{ width: 72, marginLeft: 6 }}
+                  />
+                </label>
+                <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                  val
+                  <input
+                    className="lt-input"
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={splitVal}
+                    onChange={(e) => setSplitVal(Number(e.target.value))}
+                    style={{ width: 72, marginLeft: 6 }}
+                  />
+                </label>
+                <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                  test
+                  <input
+                    className="lt-input"
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={splitTest}
+                    onChange={(e) => setSplitTest(Number(e.target.value))}
+                    style={{ width: 72, marginLeft: 6 }}
+                  />
+                </label>
+                <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                  seed
+                  <input
+                    className="lt-input"
+                    type="number"
+                    value={splitSeed}
+                    onChange={(e) => setSplitSeed(Number(e.target.value))}
+                    style={{ width: 80, marginLeft: 6 }}
+                  />
+                </label>
+              </div>
+            </div>
+          ) : (
+            <p
               style={{
-                display: 'flex',
-                gap: 8,
-                flexWrap: 'wrap',
-                alignItems: 'center',
+                margin: 0,
+                fontSize: 13,
+                color: 'var(--lt-fg-subtle)',
               }}
             >
-              <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                train
-                <input
-                  className="lt-input"
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={splitTrain}
-                  onChange={(e) => setSplitTrain(Number(e.target.value))}
-                  style={{ width: 72, marginLeft: 6 }}
-                />
-              </label>
-              <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                val
-                <input
-                  className="lt-input"
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={splitVal}
-                  onChange={(e) => setSplitVal(Number(e.target.value))}
-                  style={{ width: 72, marginLeft: 6 }}
-                />
-              </label>
-              <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                test
-                <input
-                  className="lt-input"
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={splitTest}
-                  onChange={(e) => setSplitTest(Number(e.target.value))}
-                  style={{ width: 72, marginLeft: 6 }}
-                />
-              </label>
-              <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                seed
-                <input
-                  className="lt-input"
-                  type="number"
-                  value={splitSeed}
-                  onChange={(e) => setSplitSeed(Number(e.target.value))}
-                  style={{ width: 80, marginLeft: 6 }}
-                />
-              </label>
-            </div>
-          </div>
+              将冻结当前工作区每张图的 train/val/test。若仍有未划分成员，发版会失败。
+            </p>
+          )}
           <p
             style={{
               margin: 0,
@@ -459,9 +541,9 @@ function VersionsInner() {
             {parentLoading
               ? '加载中…'
               : (parentVersion?.name ?? '（首版无父）')}
-            {' · '}
-            比例之和 {splitSum}
-            {!splitOk ? '（请调整为 1）' : ''}
+            {splitMode === 'random'
+              ? ` · 比例之和 ${splitSum}${!splitOk ? '（请调整为 1）' : ''}`
+              : ' · 保留已有划分'}
             {' · '}
             未提交完会被拒绝
           </p>
