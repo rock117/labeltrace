@@ -21,6 +21,7 @@ export function AppShell() {
   const projectName = useAppStore((s) => s.projectName)
   const location = useLocation()
   const onProjects = location.pathname === '/projects'
+  const onAnnotate = location.pathname.startsWith('/annotate')
 
   const browseRootNav = (to: string) =>
     to === '/library' || to === '/datasets'
@@ -102,7 +103,7 @@ export function AppShell() {
             </button>
           </div>
         </header>
-        <main className="lt-content">
+        <main className={onAnnotate ? 'lt-content lt-content-annotate' : 'lt-content'}>
           <Outlet />
         </main>
       </div>

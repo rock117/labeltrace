@@ -838,77 +838,89 @@ function AnnotateInner() {
 
   if (!versionParam && !datasetParam) {
     return (
-      <StateBlock
-        title="未选择数据集"
-        description="请先在数据集页创建或打开一个数据集；或从版本页查看快照。"
-        action={
-          <Link to="/datasets" className="lt-btn lt-btn-primary">
-            前往数据集
-          </Link>
-        }
-      />
+      <div style={{ padding: '1.25rem' }}>
+        <StateBlock
+          title="未选择数据集"
+          description="请先在数据集页创建或打开一个数据集；或从版本页查看快照。"
+          action={
+            <Link to="/datasets" className="lt-btn lt-btn-primary">
+              前往数据集
+            </Link>
+          }
+        />
+      </div>
     )
   }
 
-  if (loading && !asset) return <LoadingBlock label="加载标注台…" />
+  if (loading && !asset) {
+    return (
+      <div style={{ padding: '1.25rem' }}>
+        <LoadingBlock label="加载标注台…" />
+      </div>
+    )
+  }
 
   if (loadFailed && !asset) {
     return (
-      <StateBlock
-        title="加载失败"
-        description="请返回数据集页重新打开，或刷新重试。"
-        action={
-          <Link to="/datasets" className="lt-btn lt-btn-primary">
-            前往数据集
-          </Link>
-        }
-      />
+      <div style={{ padding: '1.25rem' }}>
+        <StateBlock
+          title="加载失败"
+          description="请返回数据集页重新打开，或刷新重试。"
+          action={
+            <Link to="/datasets" className="lt-btn lt-btn-primary">
+              前往数据集
+            </Link>
+          }
+        />
+      </div>
     )
   }
 
   if (members.length === 0) {
     return (
-      <StateBlock
-        title={
-          readOnly
-            ? '该版本没有成员'
-            : memberScope === 'mine' || !isOwner
-              ? '没有分给你的成员'
-              : '数据集没有可标注成员'
-        }
-        description={
-          readOnly
-            ? '此快照为空。'
-            : memberScope === 'mine' || !isOwner
-              ? '请让负责人在数据集页把图片分配给你，或（负责人）切换到「全部」。'
-              : '请先将审查剩余帧或图片加入数据集。'
-        }
-        action={
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {isOwner && !editLocked ? (
-              <button
-                type="button"
-                className="lt-btn"
-                onClick={() =>
-                  setMemberScope((s) => (s === 'mine' ? 'all' : 'mine'))
+      <div style={{ padding: '1.25rem' }}>
+        <StateBlock
+          title={
+            readOnly
+              ? '该版本没有成员'
+              : memberScope === 'mine' || !isOwner
+                ? '没有分给你的成员'
+                : '数据集没有可标注成员'
+          }
+          description={
+            readOnly
+              ? '此快照为空。'
+              : memberScope === 'mine' || !isOwner
+                ? '请让负责人在数据集页把图片分配给你，或（负责人）切换到「全部」。'
+                : '请先将审查剩余帧或图片加入数据集。'
+          }
+          action={
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {isOwner && !editLocked ? (
+                <button
+                  type="button"
+                  className="lt-btn"
+                  onClick={() =>
+                    setMemberScope((s) => (s === 'mine' ? 'all' : 'mine'))
+                  }
+                >
+                  {memberScope === 'mine' ? '查看全部' : '只看我的'}
+                </button>
+              ) : null}
+              <Link
+                to={
+                  readOnly
+                    ? `/versions?dataset=${version?.dataset_id ?? ''}`
+                    : '/datasets'
                 }
+                className="lt-btn lt-btn-primary"
               >
-                {memberScope === 'mine' ? '查看全部' : '只看我的'}
-              </button>
-            ) : null}
-            <Link
-              to={
-                readOnly
-                  ? `/versions?dataset=${version?.dataset_id ?? ''}`
-                  : '/datasets'
-              }
-              className="lt-btn lt-btn-primary"
-            >
-              返回
-            </Link>
-          </div>
-        }
-      />
+                返回
+              </Link>
+            </div>
+          }
+        />
+      </div>
     )
   }
 
@@ -916,53 +928,40 @@ function AnnotateInner() {
   const nh = asset?.height || 480
 
   return (
-    <div>
-      <div className="lt-page-head">
-        <div>
-          <h1 style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 }}>
-            <span
-              style={{
-                fontSize: '0.72em',
-                fontWeight: 600,
-                color: 'var(--lt-fg-muted)',
-                letterSpacing: '0.02em',
-              }}
-            >
-              标注台
-            </span>
-            <span className="lt-muted" aria-hidden>
-              /
-            </span>
-            <span title={readOnly ? '当前版本' : '当前数据集'}>
-              {titleName}
-            </span>
-          </h1>
-          <p>
-            <span className="lt-badge" style={{ marginRight: 8 }}>
-              {readOnly
-                ? '版本 · 只读'
-                : isViewerOnly
-                  ? '工作区 · 只读'
-                  : '工作区 · 可编辑'}
-            </span>
-            {filterPos >= 0
-              ? `筛选 ${filterPos + 1}/${filteredMemberIndices.length} · `
-              : ''}
-            {`全局 ${index + 1}/${members.length}`}
-            {` · 已提交 ${progress.submitted}`}
-            {progress.draft > 0 ? ` · 草稿 ${progress.draft}` : ''}
-            {progress.unlabeled > 0
-              ? ` · 未标注 ${progress.unlabeled}`
-              : ''}
-            {` / 共 ${progress.total}`}
-            {!editLocked
-              ? dirty
-                ? ' · 已画框（编辑中）· 点下一张即提交本张'
-                : ' · 上一张/下一张按当前筛选翻页'
-              : ''}
-          </p>
+    <div className="lt-annotate-stage">
+      <header className="lt-annotate-topbar">
+        <div
+          className="lt-annotate-topbar-title"
+          title={readOnly ? '当前版本' : '当前数据集'}
+        >
+          <span className="lt-ann-kicker">标注台</span>
+          <span aria-hidden>/</span>
+          <span
+            style={{
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              maxWidth: 'min(360px, 40vw)',
+            }}
+          >
+            {titleName}
+          </span>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <span className="lt-badge">
+          {readOnly
+            ? '版本 · 只读'
+            : isViewerOnly
+              ? '工作区 · 只读'
+              : '可编辑'}
+        </span>
+        <span className="lt-annotate-topbar-meta">
+          {filterPos >= 0
+            ? `${filterPos + 1}/${filteredMemberIndices.length}`
+            : `${index + 1}/${members.length}`}
+          {` · ${progress.submitted}/${progress.total} 已提交`}
+          {dirty && !editLocked ? ' · 编辑中' : ''}
+        </span>
+        <div className="lt-annotate-topbar-actions">
           {isOwner && !editLocked ? (
             <button
               type="button"
@@ -972,7 +971,7 @@ function AnnotateInner() {
               }
               title="负责人可切换只看自己的分配或全部成员"
             >
-              {memberScope === 'mine' ? '范围：只看我的' : '范围：全部'}
+              {memberScope === 'mine' ? '只看我的' : '全部'}
             </button>
           ) : null}
           {readOnly ? (
@@ -981,7 +980,7 @@ function AnnotateInner() {
                 to={`/versions?dataset=${version?.dataset_id ?? ''}`}
                 className="lt-btn"
               >
-                返回版本列表
+                版本列表
               </Link>
               {canWrite ? (
                 <button
@@ -1012,27 +1011,19 @@ function AnnotateInner() {
             type="button"
             className="lt-btn"
             disabled={saving || loading || !canGoPrevInFilter}
-            title={
-              !canGoPrevInFilter
-                ? '已是当前筛选的第一张'
-                : '按当前筛选（全部/未标/草稿/已提交）翻到上一张'
-            }
+            title="上一张"
             onClick={() => void go(-1)}
           >
-            上一张
+            ←
           </button>
           <button
             type="button"
             className="lt-btn lt-btn-primary"
             disabled={saving || loading || !canGoNextInFilter}
-            title={
-              !canGoNextInFilter
-                ? '已是当前筛选的最后一张'
-                : '按当前筛选翻到下一张；有改动时会先提交本张'
-            }
+            title="下一张（有改动时先提交本张）"
             onClick={() => void go(1)}
           >
-            下一张
+            →
           </button>
           {!editLocked ? (
             <>
@@ -1040,67 +1031,67 @@ function AnnotateInner() {
                 type="button"
                 className="lt-btn"
                 disabled={saving || loading || progress.unlabeled === 0}
-                title="跳到下一张尚未标注的图片"
+                title="跳到下一张尚未标注"
                 onClick={() => void goNextUnlabeled()}
               >
-                下一张未标注
-                {progress.unlabeled > 0 ? `（${progress.unlabeled}）` : ''}
+                下一未标
               </button>
               <button
                 type="button"
                 className="lt-btn"
                 disabled={saving || !dirty}
-                title="中途停手：存为草稿（不算发版就绪）"
+                title="存为草稿"
                 onClick={() => void save('draft')}
               >
-                仅存草稿
+                草稿
               </button>
               <button
                 type="button"
-                className="lt-btn"
+                className="lt-btn lt-btn-primary"
                 disabled={saving}
-                title="提交本张并留在当前图"
+                title="提交本张"
                 onClick={() => void save('submitted')}
               >
-                提交本张
+                提交
               </button>
               <button
                 type="button"
                 className="lt-btn"
-                disabled={
-                  saving ||
-                  (progress.draft === 0 && !dirty)
-                }
-                title="将所有草稿改为已提交；未标注的图片不变"
+                disabled={saving || (progress.draft === 0 && !dirty)}
+                title="提交全部草稿"
                 onClick={() => void submitAllDrafts()}
               >
-                提交全部草稿
-                {progress.draft > 0 ? `（${progress.draft}）` : ''}
+                全部草稿
+                {progress.draft > 0 ? ` ${progress.draft}` : ''}
               </button>
             </>
           ) : null}
         </div>
-      </div>
+      </header>
 
-
-      <div className="lt-annotate-layout">
+      <div className="lt-annotate-body">
         <aside className="lt-filmstrip-wrap" aria-label="全部图片">
           <div className="lt-filmstrip-head">
-            <span>图片</span>
+            <span>队列</span>
             <span
-              className="lt-muted mono"
+              className="mono"
+              style={{ color: 'var(--lt-fg-muted)' }}
               title={`已提交 ${progress.submitted} · 草稿 ${progress.draft} · 未标注 ${progress.unlabeled}`}
             >
               {progress.submitted}/{progress.total}
             </span>
           </div>
-          <div className="lt-filmstrip-filters" role="tablist" aria-label="按状态筛选">
+          <div
+            className="lt-filmstrip-filters"
+            role="tablist"
+            aria-label="按状态筛选"
+          >
             {(
               [
                 ['all', '全部', progress.total],
                 ['none', '未标', progress.unlabeled],
                 ['draft', '草稿', progress.draft],
-                ['submitted', '已提交', progress.submitted],
+                ['submitted', '已交', progress.submitted],
               ] as const
             ).map(([key, label, count]) => (
               <button
@@ -1120,7 +1111,7 @@ function AnnotateInner() {
             {filteredMemberIndices.length === 0 ? (
               <div className="lt-filmstrip-empty">
                 {memberFilter === 'none'
-                  ? '没有未标注图片'
+                  ? '没有未标注'
                   : memberFilter === 'draft'
                     ? '没有草稿'
                     : memberFilter === 'submitted'
@@ -1157,225 +1148,212 @@ function AnnotateInner() {
           </div>
         </aside>
 
-        <div style={{ minWidth: 0 }}>
+        <div className="lt-annotate-canvas-col">
           {!editLocked && tools.length > 0 ? (
-            <div style={{ marginBottom: 8 }}>
-              <div
+            <div
+              className="lt-annotate-toolbar"
+              role="toolbar"
+              aria-label="标注工具"
+            >
+              {tools.map((t) => (
+                <button
+                  key={t.type}
+                  type="button"
+                  className={`lt-annotate-tool${activeTool === t.type ? ' active' : ''}`}
+                  onClick={() => setActiveTool(t.type)}
+                  title={t.shortcut ? `${t.hint}（${t.shortcut}）` : t.hint}
+                >
+                  {t.shortcut ? (
+                    <span className="lt-ann-key">{t.shortcut}</span>
+                  ) : null}
+                  {t.label}
+                </button>
+              ))}
+              <span
                 style={{
-                  display: 'flex',
-                  gap: 6,
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                }}
-              >
-                <span className="lt-muted" style={{ marginRight: 4 }}>
-                  工具
-                </span>
-                {tools.map((t) => (
-                  <button
-                    key={t.type}
-                    type="button"
-                    className="lt-btn"
-                    style={{
-                      background:
-                        activeTool === t.type
-                          ? 'var(--lt-accent-soft)'
-                          : undefined,
-                      color:
-                        activeTool === t.type ? 'var(--lt-accent)' : undefined,
-                    }}
-                    onClick={() => setActiveTool(t.type)}
-                    title={
-                      t.shortcut
-                        ? `${t.hint}（${t.shortcut}）`
-                        : t.hint
-                    }
-                  >
-                    {t.label}
-                    {t.shortcut ? (
-                      <span
-                        className="mono"
-                        style={{ opacity: 0.55, marginLeft: 4 }}
-                      >
-                        {t.shortcut}
-                      </span>
-                    ) : null}
-                  </button>
-                ))}
-              </div>
-              <p
-                style={{
-                  margin: '6px 0 0',
-                  fontSize: 12,
+                  marginLeft: 8,
+                  fontSize: 11,
                   color: 'var(--lt-fg-muted)',
                 }}
+                title={toolHint(tools, activeTool)}
               >
                 {toolHint(tools, activeTool)}
-                {activeTool === 'classification'
-                  ? ' · 再点一次取消标签'
-                  : activeTool === 'polygon'
-                    ? ''
-                    : ' · Del 删选中 / 末条'}
-              </p>
+              </span>
             </div>
           ) : null}
-          {imageUrl && asset ? (
-            <AnnotatorCanvas
-              imageUrl={imageUrl}
-              naturalWidth={nw}
-              naturalHeight={nh}
-              shapes={shapes}
-              classes={classes}
-              activeClassId={activeClassId}
-              activeTool={activeTool}
-              readOnly={editLocked}
-              selectedIndex={selectedShape}
-              onSelect={setSelectedShape}
-              onChange={markShapes}
-            />
-          ) : (
-            <LoadingBlock />
-          )}
+          <div className="lt-annotate-canvas-wrap">
+            {imageUrl && asset ? (
+              <AnnotatorCanvas
+                imageUrl={imageUrl}
+                naturalWidth={nw}
+                naturalHeight={nh}
+                shapes={shapes}
+                classes={classes}
+                activeClassId={activeClassId}
+                activeTool={activeTool}
+                readOnly={editLocked}
+                selectedIndex={selectedShape}
+                onSelect={setSelectedShape}
+                onChange={markShapes}
+              />
+            ) : (
+              <LoadingBlock />
+            )}
+          </div>
         </div>
 
-        <aside className="lt-panel" style={{ padding: '0.85rem' }}>
-          <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.9rem' }}>
-            {activeTool === 'classification' ? '整图标签' : '类别'}
-          </h3>
-          {classes.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--lt-fg-subtle)', fontSize: 13 }}>
-              本数据集还没启用类别。请先在 YOLO类别页创建；已有类别可在数据集页重新勾选。
-            </p>
-          ) : (
-            <div style={{ display: 'grid', gap: 4 }}>
-              {classes.map((c, i) => {
-                const tagged = shapes.some(
-                  (s) =>
-                    s.type === 'classification' && s.classId === c.id,
-                )
-                const active =
-                  activeTool === 'classification'
-                    ? tagged
-                    : activeClassId === c.id
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className="lt-btn"
-                    disabled={editLocked}
-                    style={{
-                      justifyContent: 'flex-start',
-                      borderLeft: `3px solid ${classColorCss(c, i)}`,
-                      background: active
-                        ? 'var(--lt-accent-soft)'
-                        : undefined,
-                    }}
-                    onClick={() =>
-                      !editLocked && toggleClassification(c.id)
-                    }
-                  >
-                    <span className="mono" style={{ opacity: 0.7 }}>
-                      {i + 1}
-                    </span>{' '}
-                    {c.name}
-                    {activeTool === 'classification' && tagged ? (
-                      <span style={{ marginLeft: 'auto', fontSize: 12 }}>
-                        ✓
-                      </span>
-                    ) : null}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-
-          <h3 style={{ margin: '1rem 0 0.5rem', fontSize: '0.9rem' }}>血缘</h3>
-          {lineage?.mediaKind === 'frame' ? (
-            <div style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-              <div>
-                源视频{' '}
-                <span className="mono">{lineage.parentVideoId?.slice(0, 8)}…</span>
-              </div>
-              <div>
-                帧号 <strong>{lineage.frameIndex ?? '—'}</strong>
-              </div>
-            </div>
-          ) : (
-            <div style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-              {lineage?.mediaKind || asset?.media_kind} · {lineage?.origin}
-            </div>
-          )}
-
-          <h3 style={{ margin: '1rem 0 0.5rem', fontSize: '0.9rem' }}>标注列表</h3>
-          {shapes.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--lt-fg-subtle)', fontSize: 13 }}>
-              {editLocked
-                ? readOnly
-                  ? '该帧在快照中无标注'
-                  : '只读角色不可编辑标注'
-                : '选择工具后在画布标注；分类工具点右侧类别'}
-            </p>
-          ) : (
-            <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13 }}>
-              {shapes.map((s, i) => {
-                const cls = classes.find((c) => c.id === s.classId)
-                const idx = classes.findIndex((c) => c.id === s.classId)
-                const on = selectedShape === i
-                return (
-                  <li key={i}>
+        <aside className="lt-annotate-side" aria-label="类别与标注">
+          <div className="lt-ann-section">
+            <h3>{activeTool === 'classification' ? '整图标签' : '类别'}</h3>
+            {classes.length === 0 ? (
+              <p style={{ margin: 0, color: 'var(--lt-fg-subtle)', fontSize: 12 }}>
+                本集未启用类别。请到 YOLO类别 / 数据集页配置。
+              </p>
+            ) : (
+              <div style={{ display: 'grid', gap: 4 }}>
+                {classes.map((c, i) => {
+                  const tagged = shapes.some(
+                    (s) =>
+                      s.type === 'classification' && s.classId === c.id,
+                  )
+                  const active =
+                    activeTool === 'classification'
+                      ? tagged
+                      : activeClassId === c.id
+                  return (
                     <button
+                      key={c.id}
                       type="button"
-                      className="lt-btn"
+                      className={`lt-btn lt-annotate-class${active ? ' active' : ''}`}
+                      disabled={editLocked}
                       style={{
-                        width: '100%',
-                        justifyContent: 'flex-start',
-                        marginBottom: 4,
-                        background: on
-                          ? 'var(--lt-accent-soft)'
-                          : undefined,
+                        borderLeft: `3px solid ${classColorCss(c, i)}`,
                       }}
-                      onClick={() => setSelectedShape(i)}
+                      onClick={() =>
+                        !editLocked && toggleClassification(c.id)
+                      }
                     >
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          width: 8,
-                          height: 8,
-                          borderRadius: 2,
-                          background: classColorCss(cls, idx >= 0 ? idx : i),
-                          marginRight: 6,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span style={{ textAlign: 'left' }}>
-                        {cls?.name ?? s.classId.slice(0, 8)} ·{' '}
-                        {shapeSummary(s)}
-                      </span>
+                      <span className="mono" style={{ opacity: 0.7 }}>
+                        {i + 1}
+                      </span>{' '}
+                      {c.name}
+                      {activeTool === 'classification' && tagged ? (
+                        <span style={{ marginLeft: 'auto', fontSize: 12 }}>
+                          ✓
+                        </span>
+                      ) : null}
                     </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          {!editLocked ? (
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              <button
-                type="button"
-                className="lt-btn lt-btn-danger"
-                disabled={shapes.length === 0}
-                onClick={() => {
-                  if (selectedShape != null) {
-                    markShapes(shapes.filter((_, i) => i !== selectedShape))
-                    setSelectedShape(null)
-                  } else {
-                    markShapes(shapes.slice(0, -1))
-                  }
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
+            <h3>标注</h3>
+            {shapes.length === 0 ? (
+              <p style={{ margin: 0, color: 'var(--lt-fg-subtle)', fontSize: 12 }}>
+                {editLocked
+                  ? readOnly
+                    ? '快照中无标注'
+                    : '只读不可编辑'
+                  : '选工具后在画布绘制'}
+              </p>
+            ) : (
+              <ul
+                style={{
+                  margin: 0,
+                  padding: 0,
+                  listStyle: 'none',
+                  fontSize: 12,
                 }}
               >
-                {selectedShape != null ? '删除选中' : '撤销上一条'}
-              </button>
-            </div>
-          ) : null}
+                {shapes.map((s, i) => {
+                  const cls = classes.find((c) => c.id === s.classId)
+                  const idx = classes.findIndex((c) => c.id === s.classId)
+                  const on = selectedShape === i
+                  return (
+                    <li key={i}>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        style={{
+                          width: '100%',
+                          justifyContent: 'flex-start',
+                          marginBottom: 4,
+                          background: on
+                            ? 'var(--lt-accent-soft)'
+                            : undefined,
+                        }}
+                        onClick={() => setSelectedShape(i)}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            width: 8,
+                            height: 8,
+                            borderRadius: 2,
+                            background: classColorCss(
+                              cls,
+                              idx >= 0 ? idx : i,
+                            ),
+                            marginRight: 6,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span style={{ textAlign: 'left' }}>
+                          {cls?.name ?? s.classId.slice(0, 8)} ·{' '}
+                          {shapeSummary(s)}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            {!editLocked ? (
+              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-danger"
+                  disabled={shapes.length === 0}
+                  onClick={() => {
+                    if (selectedShape != null) {
+                      markShapes(
+                        shapes.filter((_, j) => j !== selectedShape),
+                      )
+                      setSelectedShape(null)
+                    } else {
+                      markShapes(shapes.slice(0, -1))
+                    }
+                  }}
+                >
+                  {selectedShape != null ? '删除选中' : '撤销上一条'}
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
+            <h3>来源</h3>
+            {lineage?.mediaKind === 'frame' ? (
+              <div style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
+                <div>
+                  视频{' '}
+                  <span className="mono">
+                    {lineage.parentVideoId?.slice(0, 8)}…
+                  </span>
+                </div>
+                <div>
+                  帧号 <strong>{lineage.frameIndex ?? '—'}</strong>
+                </div>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
+                {lineage?.mediaKind || asset?.media_kind} · {lineage?.origin}
+              </div>
+            )}
+          </div>
         </aside>
       </div>
     </div>

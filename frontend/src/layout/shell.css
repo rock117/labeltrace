@@ -181,6 +181,14 @@
   padding: 1.25rem;
 }
 
+/* 标注台：去掉内边距，交给沉浸式 stage 占满 */
+.lt-content-annotate {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .lt-page-head {
   display: flex;
   align-items: flex-start;

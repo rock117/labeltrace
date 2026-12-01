@@ -561,25 +561,184 @@
   font-size: 13px;
 }
 
-.lt-annotate-layout {
+/* —— 标注台（Roboflow 式布局；配色跟全站主题） —— */
+.lt-annotate-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--lt-bg);
+  color: var(--lt-fg);
+}
+
+.lt-annotate-topbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid var(--lt-border);
+  background: var(--lt-bg-elevated);
+  flex-shrink: 0;
+}
+
+.lt-annotate-topbar-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.lt-annotate-topbar-title .lt-ann-kicker {
+  font-size: 0.72em;
+  font-weight: 600;
+  color: var(--lt-fg-muted);
+}
+
+.lt-annotate-topbar-meta {
+  font-size: 12px;
+  color: var(--lt-fg-muted);
+  white-space: nowrap;
+}
+
+.lt-annotate-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.lt-annotate-body {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 132px) minmax(0, 1fr) minmax(0, 220px);
-  gap: 1rem;
-  align-items: start;
+  grid-template-columns: 148px minmax(0, 1fr) 240px;
+  gap: 0;
+}
+
+.lt-annotate-layout {
+  /* 兼容旧类名；实际布局用 lt-annotate-body */
+  display: contents;
+}
+
+.lt-annotate-canvas-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--lt-bg-canvas, var(--lt-bg-muted));
+  border-left: 1px solid var(--lt-border);
+  border-right: 1px solid var(--lt-border);
+}
+
+.lt-annotate-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--lt-border);
+  background: var(--lt-bg-elevated);
+  flex-shrink: 0;
+}
+
+.lt-annotate-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lt-fg-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lt-annotate-tool:hover {
+  color: var(--lt-fg);
+  background: var(--lt-bg-muted);
+}
+
+.lt-annotate-tool.active {
+  color: var(--lt-accent);
+  background: var(--lt-accent-soft);
+  border-color: color-mix(in srgb, var(--lt-accent) 35%, var(--lt-border));
+}
+
+.lt-annotate-tool .lt-ann-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--lt-bg-muted);
+  border: 1px solid var(--lt-border);
+  font-family: var(--lt-font-mono);
+  font-size: 10px;
+  color: var(--lt-fg);
+}
+
+.lt-annotate-canvas-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+}
+
+.lt-annotate-side {
+  background: var(--lt-bg-elevated);
+  border: none;
+  border-radius: 0;
+  padding: 0.75rem 0.85rem;
+  overflow: auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.lt-annotate-side h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lt-fg-muted);
+}
+
+.lt-annotate-side h3 + h3,
+.lt-annotate-side .lt-ann-section + .lt-ann-section {
+  margin-top: 1rem;
+}
+
+.lt-annotate-class {
+  justify-content: flex-start !important;
   width: 100%;
-  max-width: 100%;
+  font-size: 13px;
+}
+
+.lt-annotate-class.active {
+  background: var(--lt-accent-soft) !important;
 }
 
 .lt-filmstrip-wrap {
-  border: 1px solid var(--lt-border);
-  border-radius: var(--lt-radius-lg);
+  border: none;
+  border-radius: 0;
   background: var(--lt-bg-elevated);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 11rem);
-  position: sticky;
-  top: 0.75rem;
+  max-height: none;
+  height: 100%;
+  min-height: 0;
+  position: static;
   min-width: 0;
 }
 
@@ -593,6 +752,7 @@
   font-size: 12px;
   font-weight: 500;
   flex-shrink: 0;
+  color: var(--lt-fg);
 }
 
 .lt-filmstrip-filters {
@@ -664,14 +824,24 @@
   cursor: pointer;
 }
 
+@media (max-width: 1100px) {
+  .lt-annotate-body {
+    grid-template-columns: 120px minmax(0, 1fr) 200px;
+  }
+}
+
 @media (max-width: 960px) {
-  .lt-annotate-layout {
+  .lt-annotate-body {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 160px minmax(280px, 1fr) auto;
+    overflow: auto;
   }
 
   .lt-filmstrip-wrap {
     position: static;
-    max-height: 180px;
+    max-height: 160px;
+    height: auto;
+    border-bottom: 1px solid var(--lt-border);
   }
 
   .lt-filmstrip {
@@ -686,6 +856,11 @@
     width: 96px;
     aspect-ratio: auto;
     height: 64px;
+  }
+
+  .lt-annotate-canvas-col {
+    border-left: none;
+    border-right: none;
   }
 }
 
