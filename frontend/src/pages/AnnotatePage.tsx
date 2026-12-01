@@ -919,7 +919,24 @@ function AnnotateInner() {
     <div>
       <div className="lt-page-head">
         <div>
-          <h1>标注台</h1>
+          <h1 style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 }}>
+            <span
+              style={{
+                fontSize: '0.72em',
+                fontWeight: 600,
+                color: 'var(--lt-fg-muted)',
+                letterSpacing: '0.02em',
+              }}
+            >
+              标注台
+            </span>
+            <span className="lt-muted" aria-hidden>
+              /
+            </span>
+            <span title={readOnly ? '当前版本' : '当前数据集'}>
+              {titleName}
+            </span>
+          </h1>
           <p>
             <span className="lt-badge" style={{ marginRight: 8 }}>
               {readOnly
@@ -928,20 +945,16 @@ function AnnotateInner() {
                   ? '工作区 · 只读'
                   : '工作区 · 可编辑'}
             </span>
-            {titleName}
             {filterPos >= 0
-              ? ` · 筛选 ${filterPos + 1}/${filteredMemberIndices.length}`
+              ? `筛选 ${filterPos + 1}/${filteredMemberIndices.length} · `
               : ''}
-            {` · 全局 ${index + 1}/${members.length}`}
+            {`全局 ${index + 1}/${members.length}`}
             {` · 已提交 ${progress.submitted}`}
             {progress.draft > 0 ? ` · 草稿 ${progress.draft}` : ''}
             {progress.unlabeled > 0
               ? ` · 未标注 ${progress.unlabeled}`
               : ''}
             {` / 共 ${progress.total}`}
-            {tools.length === 0
-              ? ' · 无可启用工具'
-              : ` · ${tools.map((t) => t.label).join('/')}`}
             {!editLocked
               ? dirty
                 ? ' · 已画框（编辑中）· 点下一张即提交本张'
