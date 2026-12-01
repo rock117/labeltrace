@@ -17,6 +17,7 @@ _TABLE = (
     "主键：id。"
     "索引：project_id。"
     "关系：project_id → projects.id ON DELETE CASCADE；"
+    "created_by 逻辑对应用户 id（字符串），无数据库外键；"
     "被 dataset_class_refs、dataset_assets、annotations、dataset_versions 引用，ON DELETE CASCADE；"
     "被 dataset_imports.dataset_id、ingest_runs.dataset_id 引用，ON DELETE SET NULL。"
 )
@@ -46,6 +47,11 @@ class Dataset(Base):
         nullable=False,
         default=lambda: ["rect"],
         comment='启用的标注类型，如 ["rect"]',
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        comment="创建者 users.id 字符串；可空（历史行）；无数据库外键",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

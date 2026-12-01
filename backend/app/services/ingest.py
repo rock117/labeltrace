@@ -433,6 +433,7 @@ def create_ingest_run(
                 project_id=project_id,
                 name=dataset_name.strip(),
                 enabled_annotation_types=["rect"],
+                created_by=user_id,
             )
             db.add(ds)
             db.flush()

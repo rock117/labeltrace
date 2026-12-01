@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
+import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
 import type {
   Asset,
@@ -18,14 +19,12 @@ import { useActionPending } from '../hooks/useActionPending'
 import { AuthImage } from '../components/AuthImage'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
+import { Modal } from '../components/Modal'
 import { RequireProject } from '../components/RequireProject'
 import { ServerIngestPanel } from '../components/ServerIngestPanel'
 import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
-import {
-  getStoredDatasetId,
-  setStoredDataset,
-} from '../lib/workspaceStorage'
+import { setStoredDataset } from '../lib/workspaceStorage'
 
 async function listAllLibraries(projectId: string): Promise<Library[]> {
   const out: Library[] = []
@@ -41,9 +40,16 @@ async function listAllLibraries(projectId: string): Promise<Library[]> {
   return out
 }
 
+function formatCreatedAt(iso: string | null | undefined) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString()
+}
+
 function DatasetsInner() {
   const projectId = useAppStore((s) => s.projectId)!
   const me = useAppStore((s) => s.user)
+  const location = useLocation()
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [libraries, setLibraries] = useState<Library[]>([])
   const [libraryId, setLibraryId] = useState('')
@@ -52,13 +58,16 @@ function DatasetsInner() {
   const [extractJobs, setExtractJobs] = useState<ProjectExtractJob[]>([])
   const [pickedJobs, setPickedJobs] = useState<Set<string>>(new Set())
   const [pickedMembers, setPickedMembers] = useState<Set<string>>(new Set())
-  const [activeId, setActiveId] = useState<string | null>(getStoredDatasetId())
+  const [activeId, setActiveId] = useState<string | null>(null)
   const [active, setActive] = useState<Dataset | null>(null)
   const [members, setMembers] = useState<DatasetAsset[]>([])
   const [sources, setSources] = useState<MemberSource[]>([])
-  const [name, setName] = useState('')
   const [loading, setLoading] = useState(true)
   const { is, run } = useActionPending()
+  const [importOpen, setImportOpen] = useState(false)
+  const [importView, setImportView] = useState<'choose' | 'server' | 'zip'>(
+    'choose',
+  )
   const [importName, setImportName] = useState('')
   const [importProfile, setImportProfile] = useState<
     'detect' | 'segment' | 'obb' | 'pose'
@@ -199,22 +208,14 @@ function DatasetsInner() {
       setLibraryId((prev) =>
         prev && libraryList.some((lib) => lib.id === prev) ? prev : firstLibrary,
       )
-      const hint = getStoredDatasetId()
-      const prefer =
-        (hint && list.find((d) => d.id === hint)?.id) ||
-        list[0]?.id ||
-        null
-      if (prefer) await selectDataset(prefer)
-      else {
-        setStoredDataset(null, { projectId })
-        setActiveId(null)
-        setActive(null)
-        setMembers([])
-        setSources([])
-        setExtractJobs([])
-        setPickedJobs(new Set())
-        setPickedMembers(new Set())
-      }
+      // 打开数据集页始终落在列表；点进某行后再写 storage（标注台等仍可读）
+      setActiveId(null)
+      setActive(null)
+      setMembers([])
+      setSources([])
+      setExtractJobs([])
+      setPickedJobs(new Set())
+      setPickedMembers(new Set())
     } catch (e) {
       appToast.error(formatError(e))
     } finally {
@@ -222,29 +223,60 @@ function DatasetsInner() {
     }
   }, [projectId, selectDataset])
 
+  const leaveDataset = useCallback(() => {
+    setActiveId(null)
+    setActive(null)
+    setMembers([])
+    setSources([])
+    setExtractJobs([])
+    setPickedJobs(new Set())
+    setPickedMembers(new Set())
+  }, [])
+
   useEffect(() => {
     void reload()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅随项目切换
   }, [projectId])
 
+  useEffect(() => {
+    const st = location.state as BrowseRootState | null
+    if (st?.browseRoot) leaveDataset()
+  }, [location.state, leaveDataset])
+
+  const openImportModal = () => {
+    setImportView('choose')
+    setImportOpen(true)
+  }
+
+  const closeImportModal = () => {
+    setImportOpen(false)
+    setImportView('choose')
+  }
+
   const create = async () => {
-    if (!name.trim()) return
+    const next = await appPrompt({
+      title: '创建数据集',
+      label: '数据集名称',
+      confirmLabel: '创建',
+    })
+    if (next == null) return
+    const trimmed = next.trim()
+    if (!trimmed) return
     await run('create', async () => {
-    try {
-      const ds = await api<Dataset>(`/v1/projects/${projectId}/datasets`, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.trim(),
-          enabledAnnotationTypes: ['rect'],
-        }),
-      })
-      setName('')
-      setDatasets((prev) => [ds, ...prev])
-      await selectDataset(ds.id)
-      appToast.success(`已创建数据集 ${ds.name}`)
-    } catch (e) {
-      appToast.error(formatError(e))
-    }
+      try {
+        const ds = await api<Dataset>(`/v1/projects/${projectId}/datasets`, {
+          method: 'POST',
+          body: JSON.stringify({
+            name: trimmed,
+            enabledAnnotationTypes: ['rect'],
+          }),
+        })
+        setDatasets((prev) => [ds, ...prev])
+        await selectDataset(ds.id)
+        appToast.success(`已创建数据集 ${ds.name}`)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
     })
   }
 
@@ -282,6 +314,7 @@ function DatasetsInner() {
       const n = (row.stats?.images as number | undefined) ?? null
       const reused = (row.stats?.reused as number | undefined) ?? 0
       setImportName('')
+      closeImportModal()
       await reload()
       if (row.dataset_id) await selectDataset(row.dataset_id)
       appToast.success(
@@ -296,6 +329,9 @@ function DatasetsInner() {
     }
     })
   }
+
+  const typeLabel = (t: string) =>
+    ANNOTATION_TYPE_OPTIONS.find((o) => o.type === t)?.label ?? t
 
   const toggleJob = (id: string) => {
     setPickedJobs((prev) => {
@@ -505,216 +541,331 @@ function DatasetsInner() {
 
   return (
     <div>
-      <div className="lt-page-head">
-        <div>
-          <h1>数据集</h1>
-          <p>
-            图片/视频在素材库上传与抽帧审查；也可导入已有 YOLO zip；本页勾选抽帧任务或库内图片入集 →
-            标注 → 发版。
-          </p>
-        </div>
-      </div>
-
-      <ServerIngestPanel
-        projectId={projectId}
-        mode="dataset"
-        defaultDatasetId={activeId}
-        onSucceeded={() => void reload()}
-      />
-
-      {canWrite || isOwner ? (
-        <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-          {canWrite ? (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <input
-                className="lt-input"
-                placeholder="数据集名称"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void create()}
-              />
-              <button
-                type="button"
-                className="lt-btn lt-btn-primary"
-                disabled={is('create') || !name.trim()}
-                onClick={() => void create()}
-              >
-                创建
-              </button>
+      <div
+        className="lt-page-head"
+        style={active ? { alignItems: 'center' } : undefined}
+      >
+        {!active ? (
+          <>
+            <div>
+              <h1>数据集</h1>
+              <p>
+                图片/视频在素材库上传与抽帧审查；也可导入 YOLO。点进数据集后勾选任务或库内图片入集 →
+                标注 → 发版。
+              </p>
             </div>
-          ) : null}
-          {isOwner ? (
             <div
               style={{
                 display: 'flex',
                 gap: 8,
-                flexWrap: 'wrap',
                 alignItems: 'center',
-                marginTop: canWrite ? 12 : 0,
-                paddingTop: canWrite ? 12 : 0,
-                borderTop: canWrite ? '1px solid var(--lt-border)' : undefined,
+                flexShrink: 0,
               }}
             >
-              <span style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                导入 YOLO zip
-              </span>
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: 13,
-                  color: 'var(--lt-fg-muted)',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                剖面
-                <select
-                  className="lt-input"
-                  value={importProfile}
-                  disabled={is('import')}
-                  aria-label="导入剖面"
-                  onChange={(e) =>
-                    setImportProfile(
-                      e.target.value as 'detect' | 'segment' | 'obb' | 'pose',
-                    )
-                  }
-                  style={{ maxWidth: 140 }}
+              {canWrite ? (
+                <button
+                  type="button"
+                  className="lt-btn"
+                  disabled={is('create')}
+                  onClick={() => void create()}
                 >
-                  <option value="detect">检测框</option>
-                  <option value="segment">多边形分割</option>
-                  <option value="obb">旋转框</option>
-                  <option value="pose">关键点</option>
-                </select>
-              </label>
-              <input
-                className="lt-input"
-                placeholder="新建数据集名（可空，默认用文件名）"
-                value={importName}
-                onChange={(e) => setImportName(e.target.value)}
-                style={{ maxWidth: 260 }}
-              />
-              <label
-                className="lt-btn"
-                style={{ cursor: is('import') ? 'not-allowed' : 'pointer' }}
-              >
-                {is('import') ? '处理中…' : '选择 zip'}
-                <input
-                  type="file"
-                  accept=".zip,application/zip"
-                  disabled={is('import')}
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    e.target.value = ''
-                    if (f) void importYoloZip(f)
-                  }}
-                />
-              </label>
-              <span style={{ fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
-                需含 data.yaml + train|val|test/images|labels；与导出同剖面；仅负责人；导入图不进素材库
-              </span>
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <p
-          className="lt-panel"
-          style={{
-            padding: '0.85rem 1rem',
-            marginBottom: '1rem',
-            fontSize: 13,
-            color: 'var(--lt-fg-muted)',
-          }}
-        >
-          当前为只读角色：可浏览数据集与成员，不可创建、导入或改配置。
-        </p>
-      )}
-
-      {datasets.length === 0 ? (
-        <StateBlock title="暂无数据集" description="创建数据集后，可将审查剩余帧或上传图加入。" />
-      ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '220px 1fr',
-            gap: '1rem',
-            alignItems: 'start',
-          }}
-        >
-          <aside className="lt-panel" style={{ padding: '0.5rem' }}>
-            {datasets.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                className="lt-btn"
-                style={{
-                  width: '100%',
-                  justifyContent: 'flex-start',
-                  marginBottom: 4,
-                  background:
-                    d.id === active?.id ? 'var(--lt-accent-soft)' : undefined,
-                }}
-                onClick={() => void selectDataset(d.id)}
-              >
-                {d.name}
-              </button>
-            ))}
-          </aside>
-
-          {active ? (
-            <section>
-              <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-                <div
+                  {is('create') ? '创建中…' : '创建数据集'}
+                </button>
+              ) : null}
+              {isOwner ? (
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-primary"
+                  onClick={openImportModal}
+                >
+                  导入
+                </button>
+              ) : !canWrite ? (
+                <span
                   style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
+                    fontSize: 13,
+                    color: 'var(--lt-fg-muted)',
+                    alignSelf: 'center',
                   }}
                 >
-                  <div>
-                    <h2 style={{ margin: 0 }}>{active.name}</h2>
-                    <p style={{ margin: '0.25rem 0 0', color: 'var(--lt-fg-muted)' }}>
-                      类别：
-                      {active.classes.map((c) => c.name).join(', ') || '（无）'} ·
-                      工具：
-                      {active.enabled_annotation_types.join(', ')}
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    {canWrite ? (
-                      <button
-                        type="button"
-                        className="lt-btn"
-                        disabled={is('rename')}
-                        onClick={() => void renameDataset()}
-                      >
-                        重命名
-                      </button>
-                    ) : null}
-                    <Link to="/library" className="lt-btn">
-                      去素材库
-                    </Link>
-                    <Link
-                      to={`/annotate?dataset=${active.id}`}
-                      className="lt-btn"
-                    >
-                      打开标注台
-                    </Link>
-                    <Link
-                      to={`/versions?dataset=${active.id}`}
-                      className="lt-btn"
-                    >
-                      版本
-                    </Link>
-                  </div>
-                </div>
-              </div>
+                  只读：可浏览数据集
+                </span>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <>
+            <nav
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 4,
+                alignItems: 'center',
+                minWidth: 0,
+              }}
+            >
+              <button
+                type="button"
+                className="lt-btn lt-btn-ghost"
+                onClick={leaveDataset}
+              >
+                全部
+              </button>
+              <span className="lt-muted">/</span>
+              <span style={{ fontWeight: 600 }}>{active.name}</span>
+            </nav>
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                alignItems: 'center',
+                flexShrink: 0,
+                flexWrap: 'wrap',
+              }}
+            >
+              {canWrite ? (
+                <button
+                  type="button"
+                  className="lt-btn"
+                  disabled={is('rename')}
+                  onClick={() => void renameDataset()}
+                >
+                  重命名
+                </button>
+              ) : null}
+              {isOwner ? (
+                <button
+                  type="button"
+                  className="lt-btn"
+                  onClick={openImportModal}
+                >
+                  导入
+                </button>
+              ) : null}
+              <Link to="/library" className="lt-btn">
+                去素材库
+              </Link>
+              <Link
+                to={`/annotate?dataset=${active.id}`}
+                className="lt-btn lt-btn-primary"
+              >
+                打开标注台
+              </Link>
+              <Link to={`/versions?dataset=${active.id}`} className="lt-btn">
+                版本
+              </Link>
+            </div>
+          </>
+        )}
+      </div>
 
-              <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-                <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>标注类型</h3>
+      <Modal
+        open={importOpen}
+        title={
+          importView === 'server'
+            ? '从服务器加载 YOLO'
+            : importView === 'zip'
+              ? '导入 YOLO zip'
+              : '导入数据集'
+        }
+        wide={importView === 'server'}
+        onClose={closeImportModal}
+        footer={
+          importView !== 'choose' ? (
+            <button
+              type="button"
+              className="lt-btn"
+              onClick={() => setImportView('choose')}
+            >
+              返回
+            </button>
+          ) : null
+        }
+      >
+        {importView === 'choose' ? (
+          <div className="lt-add-choice">
+            {isOwner ? (
+              <button
+                type="button"
+                className="lt-add-choice-btn"
+                onClick={() => setImportView('server')}
+              >
+                <strong>从服务器加载</strong>
+                <span>
+                  填写服务器路径（含 data.yaml），硬链接进数据集；可新建或更新已有集
+                </span>
+              </button>
+            ) : null}
+            {isOwner ? (
+              <button
+                type="button"
+                className="lt-add-choice-btn"
+                onClick={() => setImportView('zip')}
+              >
+                <strong>导入 YOLO zip</strong>
+                <span>
+                  上传含 data.yaml + images/labels 的 zip；导入图不进素材库；仅负责人
+                </span>
+              </button>
+            ) : null}
+            {!isOwner ? (
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                当前角色不可导入；可浏览与配置已有数据集。
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {importView === 'server' ? (
+          <ServerIngestPanel
+            projectId={projectId}
+            mode="dataset"
+            embedded
+            defaultDatasetId={activeId}
+            onSucceeded={() => {
+              closeImportModal()
+              void reload()
+            }}
+          />
+        ) : null}
+        {importView === 'zip' ? (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 8,
+                alignItems: 'center',
+                fontSize: 13,
+                color: 'var(--lt-fg-muted)',
+              }}
+            >
+              剖面
+              <select
+                className="lt-input"
+                value={importProfile}
+                disabled={is('import')}
+                aria-label="导入剖面"
+                onChange={(e) =>
+                  setImportProfile(
+                    e.target.value as 'detect' | 'segment' | 'obb' | 'pose',
+                  )
+                }
+                style={{ maxWidth: 160 }}
+              >
+                <option value="detect">检测框</option>
+                <option value="segment">多边形分割</option>
+                <option value="obb">旋转框</option>
+                <option value="pose">关键点</option>
+              </select>
+            </label>
+            <input
+              className="lt-input"
+              placeholder="新建数据集名（可空，默认用文件名）"
+              value={importName}
+              onChange={(e) => setImportName(e.target.value)}
+              disabled={is('import')}
+            />
+            <label
+              className="lt-btn lt-btn-primary"
+              style={{
+                cursor: is('import') ? 'not-allowed' : 'pointer',
+                justifySelf: 'start',
+              }}
+            >
+              {is('import') ? '处理中…' : '选择 zip'}
+              <input
+                type="file"
+                accept=".zip,application/zip"
+                disabled={is('import')}
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) void importYoloZip(f)
+                }}
+              />
+            </label>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
+              需含 data.yaml + train|val|test/images|labels；与导出同剖面
+            </p>
+          </div>
+        ) : null}
+      </Modal>
+
+      {!active ? (
+        <section className="lt-panel" style={{ padding: '0.85rem' }}>
+          {datasets.length === 0 ? (
+            <StateBlock
+              title="暂无数据集"
+              description="点右上角「创建数据集」开始，或「导入」加载已有 YOLO。"
+            />
+          ) : (
+            <div className="lt-table-wrap">
+              <table className="lt-table">
+                <thead>
+                  <tr>
+                    <th>数据集名称</th>
+                    <th>图片</th>
+                    <th>已标注</th>
+                    <th>类别</th>
+                    <th>标注工具</th>
+                    <th>创建时间</th>
+                    <th>创建人</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {datasets.map((d) => (
+                    <tr
+                      key={d.id}
+                      onClick={() => void selectDataset(d.id)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{d.name}</div>
+                      </td>
+                      <td>{d.member_count ?? 0}</td>
+                      <td>
+                        {d.submitted_count ?? 0}
+                        <span
+                          style={{
+                            color: 'var(--lt-fg-subtle)',
+                            marginLeft: 4,
+                            fontSize: 12,
+                          }}
+                        >
+                          / {d.member_count ?? 0}
+                        </span>
+                      </td>
+                      <td>
+                        {d.classes.map((c) => c.name).join('、') || (
+                          <span style={{ color: 'var(--lt-fg-subtle)' }}>
+                            未启用
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        {(d.enabled_annotation_types?.length
+                          ? d.enabled_annotation_types
+                          : ['rect']
+                        )
+                          .map(typeLabel)
+                          .join('、')}
+                      </td>
+                      <td>{formatCreatedAt(d.created_at)}</td>
+                      <td>
+                        {d.created_by_username || d.created_by || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section>
+          <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>标注类型</h3>
                 <p
                   style={{
                     margin: '0 0 0.75rem',
@@ -1210,9 +1361,7 @@ function DatasetsInner() {
                   </div>
                 )}
               </div>
-            </section>
-          ) : null}
-        </div>
+        </section>
       )}
     </div>
   )

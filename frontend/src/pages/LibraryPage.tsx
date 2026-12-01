@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
+import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
 import type {
   Asset,
@@ -31,7 +32,6 @@ import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import {
   getStoredBrowseKind,
-  getStoredLibraryId,
   getStoredLibraryVideo,
   setStoredBrowseKind,
   setStoredExtractJobId,
@@ -52,6 +52,7 @@ function formatCreatedAt(iso?: string | null): string {
 
 function LibraryInner() {
   const projectId = useAppStore((s) => s.projectId)!
+  const location = useLocation()
   const { canWrite, isOwner } = useProjectRoles(projectId)
   const [trail, setTrail] = useState<Library[]>([])
   const [childLibraries, setChildLibraries] = useState<Library[]>([])
@@ -376,6 +377,11 @@ function LibraryInner() {
   )
 
   useEffect(() => {
+    const st = location.state as BrowseRootState | null
+    if (st?.browseRoot) void enterLibrary(null, [])
+  }, [location.state, enterLibrary])
+
+  useEffect(() => {
     let cancelled = false
     ;(async () => {
       setLoading(true)
@@ -403,20 +409,6 @@ function LibraryInner() {
           }
         } catch {
           /* 数据集/标签列表失败不阻塞素材库 */
-        }
-
-        const savedId = getStoredLibraryId()
-        if (savedId) {
-          try {
-            const f = await api<Library>(`/v1/libraries/${savedId}`)
-            if (!cancelled && f.project_id === projectId) {
-              await enterLibrary(f, [f], { restoreVideo: true })
-            } else {
-              setStoredLibrary(null, { projectId })
-            }
-          } catch {
-            setStoredLibrary(null, { projectId })
-          }
         }
       } catch (e) {
         if (!cancelled) appToast.error(formatError(e))

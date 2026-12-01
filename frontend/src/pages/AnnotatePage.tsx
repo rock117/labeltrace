@@ -933,7 +933,6 @@ function AnnotateInner() {
               ? ` · 筛选 ${filterPos + 1}/${filteredMemberIndices.length}`
               : ''}
             {` · 全局 ${index + 1}/${members.length}`}
-            {asset ? ` · ${asset.filename}` : ''}
             {` · 已提交 ${progress.submitted}`}
             {progress.draft > 0 ? ` · 草稿 ${progress.draft}` : ''}
             {progress.unlabeled > 0

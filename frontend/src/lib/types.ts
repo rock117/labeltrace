@@ -133,6 +133,13 @@ export type Dataset = {
   name: string
   classes: DatasetClass[]
   enabled_annotation_types: string[]
+  created_at?: string | null
+  created_by?: string | null
+  created_by_username?: string | null
+  /** 成员张数 */
+  member_count?: number
+  /** 已提交（submitted）张数 */
+  submitted_count?: number
 }
 
 export type DatasetAsset = {

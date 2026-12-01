@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import (
@@ -78,6 +79,12 @@ class DatasetOut(BaseModel):
     name: str
     classes: list[DatasetClassOut]
     enabled_annotation_types: list[str]
+    created_at: datetime | None = None
+    created_by: str | None = None
+    created_by_username: str | None = None
+    # 成员张数；submitted_count 为仍在集内且 annotation.status=submitted
+    member_count: int = 0
+    submitted_count: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -149,8 +156,55 @@ def _asset_out(
     )
 
 
-def _dataset_out(db: Session, ds: Dataset) -> DatasetOut:
+def _member_progress(
+    db: Session, dataset_ids: list[UUID]
+) -> dict[UUID, tuple[int, int]]:
+    """返回 dataset_id → (member_count, submitted_count)。"""
+    if not dataset_ids:
+        return {}
+    member_rows = db.execute(
+        select(DatasetAsset.dataset_id, func.count())
+        .where(DatasetAsset.dataset_id.in_(dataset_ids))
+        .group_by(DatasetAsset.dataset_id)
+    ).all()
+    members = {did: int(n) for did, n in member_rows}
+    submitted_rows = db.execute(
+        select(DatasetAsset.dataset_id, func.count())
+        .join(
+            Annotation,
+            (Annotation.dataset_id == DatasetAsset.dataset_id)
+            & (Annotation.asset_id == DatasetAsset.asset_id),
+        )
+        .where(
+            DatasetAsset.dataset_id.in_(dataset_ids),
+            Annotation.status == "submitted",
+        )
+        .group_by(DatasetAsset.dataset_id)
+    ).all()
+    submitted = {did: int(n) for did, n in submitted_rows}
+    return {
+        did: (members.get(did, 0), submitted.get(did, 0)) for did in dataset_ids
+    }
+
+
+def _dataset_out(
+    db: Session,
+    ds: Dataset,
+    *,
+    created_by_username: str | None = None,
+    member_count: int | None = None,
+    submitted_count: int | None = None,
+) -> DatasetOut:
     rows = classes_as_dicts(db, ds.id)
+    username = created_by_username
+    if username is None and ds.created_by:
+        username = usernames_for_ids(db, [ds.created_by]).get(ds.created_by)
+    if member_count is None or submitted_count is None:
+        prog = _member_progress(db, [ds.id]).get(ds.id, (0, 0))
+        if member_count is None:
+            member_count = prog[0]
+        if submitted_count is None:
+            submitted_count = prog[1]
     return DatasetOut(
         id=ds.id,
         project_id=ds.project_id,
@@ -165,7 +219,31 @@ def _dataset_out(db: Session, ds: Dataset) -> DatasetOut:
             for r in rows
         ],
         enabled_annotation_types=list(ds.enabled_annotation_types or ["rect"]),
+        created_at=ds.created_at,
+        created_by=ds.created_by,
+        created_by_username=username,
+        member_count=member_count,
+        submitted_count=submitted_count,
     )
+
+
+def _datasets_out(db: Session, datasets: list[Dataset]) -> list[DatasetOut]:
+    names = usernames_for_ids(
+        db, [ds.created_by for ds in datasets if ds.created_by]
+    )
+    progress = _member_progress(db, [ds.id for ds in datasets])
+    return [
+        _dataset_out(
+            db,
+            ds,
+            created_by_username=(
+                names.get(ds.created_by) if ds.created_by else None
+            ),
+            member_count=progress.get(ds.id, (0, 0))[0],
+            submitted_count=progress.get(ds.id, (0, 0))[1],
+        )
+        for ds in datasets
+    ]
 
 
 @router.post(
@@ -176,6 +254,7 @@ def _dataset_out(db: Session, ds: Dataset) -> DatasetOut:
 def create_dataset(
     project_id: UUID,
     body: DatasetCreate,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
     _: Annotated[Membership, Depends(require_project_role(*WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
 ) -> DatasetOut:
@@ -184,6 +263,7 @@ def create_dataset(
         project_id=project_id,
         name=body.name.strip(),
         enabled_annotation_types=types,
+        created_by=user.id,
     )
     db.add(ds)
     db.flush()
@@ -210,7 +290,7 @@ def list_datasets(
             .order_by(Dataset.created_at.desc())
         ).all()
     )
-    return [_dataset_out(db, ds) for ds in rows]
+    return _datasets_out(db, rows)
 
 
 @router.get("/datasets/{dataset_id}", response_model=DatasetOut)

@@ -11,6 +11,8 @@ const nav = [
   { to: '/versions', label: '版本' },
 ]
 
+export type BrowseRootState = { browseRoot: number }
+
 export function AppShell() {
   const theme = useAppStore((s) => s.theme)
   const flipTheme = useAppStore((s) => s.flipTheme)
@@ -19,6 +21,11 @@ export function AppShell() {
   const projectName = useAppStore((s) => s.projectName)
   const location = useLocation()
   const onProjects = location.pathname === '/projects'
+
+  const browseRootNav = (to: string) =>
+    to === '/library' || to === '/datasets'
+      ? ({ browseRoot: Date.now() } satisfies BrowseRootState)
+      : undefined
 
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />
@@ -56,6 +63,7 @@ export function AppShell() {
             <NavLink
               key={item.to}
               to={item.to}
+              state={browseRootNav(item.to)}
               className={({ isActive }) =>
                 isActive ? 'lt-nav-item active' : 'lt-nav-item'
               }

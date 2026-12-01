@@ -749,6 +749,7 @@ def create_dataset_import(
             project_id=project_id,
             name=dataset_name.strip(),
             enabled_annotation_types=[shape_type],
+            created_by=user_id,
         )
         db.add(ds)
         db.flush()
