@@ -7,11 +7,22 @@ import type {
   AssetLineage,
   Dataset,
   DatasetAsset,
+  DatasetAssetsPage,
   DatasetClass,
+  DatasetMemberStatusCounts,
   Version,
   VersionManifest,
   VersionManifestEntry,
 } from '../lib/types'
+import { ListPager } from '../components/ListPager'
+
+const MEMBER_PAGE_SIZE = 60
+const emptyStatusCounts = (): DatasetMemberStatusCounts => ({
+  all: 0,
+  none: 0,
+  draft: 0,
+  submitted: 0,
+})
 import {
   cloneShape,
   cloneShapes,
@@ -99,6 +110,10 @@ function AnnotateInner() {
     [],
   )
   const [members, setMembers] = useState<DatasetAsset[]>([])
+  const [membersTotal, setMembersTotal] = useState(0)
+  const [membersPage, setMembersPage] = useState(0)
+  const [statusCounts, setStatusCounts] =
+    useState<DatasetMemberStatusCounts>(emptyStatusCounts)
   const [index, setIndex] = useState(0)
   const [asset, setAsset] = useState<Asset | null>(null)
   const [lineage, setLineage] = useState<AssetLineage | null>(null)
@@ -372,24 +387,35 @@ function AnnotateInner() {
     [members, readOnly, snapshotEntries, dirty, index, shapes.length],
   )
 
-  const progress = useMemo(() => {
-    const total = members.length
-    let submitted = 0
-    let draft = 0
-    for (let i = 0; i < total; i++) {
-      const s = memberStatusAt(i)
-      if (s === 'submitted') submitted += 1
-      else if (s === 'draft') draft += 1
-    }
-    return {
-      total,
-      submitted,
-      draft,
-      unlabeled: Math.max(0, total - submitted - draft),
-    }
-  }, [members.length, memberStatusAt])
+  const progress = useMemo(
+    () => ({
+      total: statusCounts.all || membersTotal,
+      submitted: statusCounts.submitted,
+      draft: statusCounts.draft,
+      unlabeled: statusCounts.none,
+    }),
+    [statusCounts, membersTotal],
+  )
 
+  const membersPageCount = Math.max(
+    1,
+    Math.ceil(Math.max(membersTotal, 1) / MEMBER_PAGE_SIZE),
+  )
+
+  /** 工作区：服务端已按 ann_status 过滤，本页即筛选结果；版本快照仍本地筛。 */
   const filteredMemberIndices = useMemo(() => {
+    if (!readOnly) {
+      return members.map((_, i) => i).filter((i) => {
+        if (memberFilter === 'all') return true
+        const s = memberStatusAt(i)
+        const matches =
+          (memberFilter === 'none' && s === 'none') ||
+          (memberFilter === 'draft' && s === 'draft') ||
+          (memberFilter === 'submitted' && s === 'submitted')
+        if (i === index && dirty && !editLocked && !matches) return true
+        return matches
+      })
+    }
     return members
       .map((_, i) => i)
       .filter((i) => {
@@ -399,12 +425,10 @@ function AnnotateInner() {
           (memberFilter === 'none' && s === 'none') ||
           (memberFilter === 'draft' && s === 'draft') ||
           (memberFilter === 'submitted' && s === 'submitted')
-        // 仅「编辑中」的当前图临时留在筛选结果里，避免一画框就从「未标」消失；
-        // 一旦已提交/不再匹配，就不再塞进未标注等分组
         if (i === index && dirty && !editLocked && !matches) return true
         return matches
       })
-  }, [members, memberFilter, memberStatusAt, index, dirty, editLocked])
+  }, [members, memberFilter, memberStatusAt, index, dirty, editLocked, readOnly])
 
   useEffect(() => {
     if (tools.length === 0) return
@@ -523,9 +547,16 @@ function AnnotateInner() {
     setLoadFailed(false)
       try {
         if (versionParam) {
+          const qs = new URLSearchParams()
+          qs.set('ann_status', memberFilter)
+          qs.set('limit', String(MEMBER_PAGE_SIZE))
+          qs.set('offset', '0')
+          if (assetParam) qs.set('focus_asset_id', assetParam)
           const [ver, manifest] = await Promise.all([
             api<Version>(`/v1/versions/${versionParam}`),
-            api<VersionManifest>(`/v1/versions/${versionParam}/manifest`),
+            api<VersionManifest>(
+              `/v1/versions/${versionParam}/manifest?${qs}`,
+            ),
           ])
           if (cancelled) return
           setVersion(ver)
@@ -539,6 +570,13 @@ function AnnotateInner() {
             filename: e.filename,
           }))
           setMembers(mem)
+          setMembersTotal(manifest.total ?? entries.length)
+          setMembersPage(
+            Math.floor((manifest.offset ?? 0) / MEMBER_PAGE_SIZE),
+          )
+          if (manifest.status_counts) {
+            setStatusCounts(manifest.status_counts)
+          }
           // 版本浏览：校验所属数据集是否在当前项目
           try {
             const dsOfVer = await api<Dataset>(
@@ -548,6 +586,7 @@ function AnnotateInner() {
               setStoredDataset(null, { projectId })
               setVersion(null)
               setMembers([])
+              setMembersTotal(0)
               setParams({}, { replace: true })
               setLoadFailed(true)
               appToast.error('该版本不属于当前项目')
@@ -589,22 +628,31 @@ function AnnotateInner() {
             return
           }
           const scopeMine = !isOwner || memberScope === 'mine'
-          const mem = await api<DatasetAsset[]>(
-            `/v1/datasets/${datasetParam}/assets${scopeMine ? '?mine=1' : ''}`,
+          const qs = new URLSearchParams()
+          if (scopeMine) qs.set('mine', '1')
+          qs.set('ann_status', memberFilter)
+          qs.set('limit', String(MEMBER_PAGE_SIZE))
+          qs.set('offset', '0')
+          if (assetParam) qs.set('focus_asset_id', assetParam)
+          const page = await api<DatasetAssetsPage>(
+            `/v1/datasets/${datasetParam}/assets?${qs}`,
           )
           if (cancelled) return
           setDataset(ds)
-          setMembers(mem)
+          setMembers(page.items)
+          setMembersTotal(page.total)
+          setMembersPage(Math.floor(page.offset / MEMBER_PAGE_SIZE))
+          setStatusCounts(page.status_counts)
           setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
           let idx = 0
           if (assetParam) {
-            const found = mem.findIndex((m) => m.asset_id === assetParam)
+            const found = page.items.findIndex((m) => m.asset_id === assetParam)
             if (found >= 0) idx = found
           }
           await showMember({
             dsId: datasetParam,
             verId: null,
-            mem,
+            mem: page.items,
             entries: [],
             idx,
           })
@@ -621,13 +669,14 @@ function AnnotateInner() {
     return () => {
       cancelled = true
     }
-    // 仅随 dataset/version/项目/分配范围/角色 切换重载；asset 翻页走 go()
+    // 筛选/范围变化重拉成员页；单张 asset 翻页走 go()/胶片
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     datasetParam,
     versionParam,
     projectId,
     memberScope,
+    memberFilter,
     me?.id,
     isOwner,
     rolesLoading,
@@ -652,11 +701,24 @@ function AnnotateInner() {
       setDirty(false)
       dirtyRef.current = false
       const aid = asset.id
+      const prevStatus = members.find((m) => m.asset_id === aid)?.annotation_status
       setMembers((prev) =>
         prev.map((m) =>
           m.asset_id === aid ? { ...m, annotation_status: status } : m,
         ),
       )
+      setStatusCounts((c) => {
+        const next = { ...c }
+        const dec = (k: 'none' | 'draft' | 'submitted') => {
+          next[k] = Math.max(0, next[k] - 1)
+        }
+        if (prevStatus === 'submitted') dec('submitted')
+        else if (prevStatus === 'draft') dec('draft')
+        else dec('none')
+        if (status === 'submitted') next.submitted += 1
+        else next.draft += 1
+        return next
+      })
       if (!opts?.silent) {
         appToast.success(
           status === 'submitted'
@@ -724,6 +786,69 @@ function AnnotateInner() {
     }
   }, [])
 
+  const applyManifestPage = useCallback((manifest: VersionManifest) => {
+    const entries = manifest.entries ?? []
+    setSnapshotEntries(entries)
+    const mem: DatasetAsset[] = entries.map((e) => ({
+      asset_id: e.assetId,
+      split: e.split,
+      media_kind: e.mediaKind,
+      filename: e.filename,
+    }))
+    setMembers(mem)
+    setMembersTotal(manifest.total ?? entries.length)
+    setMembersPage(Math.floor((manifest.offset ?? 0) / MEMBER_PAGE_SIZE))
+    if (manifest.status_counts) setStatusCounts(manifest.status_counts)
+    return { mem, entries }
+  }, [])
+
+  const fetchMembersPage = useCallback(
+    async (
+      pageIndex: number,
+      opts?: { focusAssetId?: string | null },
+    ): Promise<{
+      mem: DatasetAsset[]
+      entries: VersionManifestEntry[]
+    } | null> => {
+      if (readOnly && versionParam) {
+        const qs = new URLSearchParams()
+        qs.set('ann_status', memberFilter)
+        qs.set('limit', String(MEMBER_PAGE_SIZE))
+        qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
+        if (opts?.focusAssetId) qs.set('focus_asset_id', opts.focusAssetId)
+        const manifest = await api<VersionManifest>(
+          `/v1/versions/${versionParam}/manifest?${qs}`,
+        )
+        return applyManifestPage(manifest)
+      }
+      if (!dataset?.id || readOnly) return null
+      const scopeMine = !isOwner || memberScope === 'mine'
+      const qs = new URLSearchParams()
+      if (scopeMine) qs.set('mine', '1')
+      qs.set('ann_status', memberFilter)
+      qs.set('limit', String(MEMBER_PAGE_SIZE))
+      qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
+      if (opts?.focusAssetId) qs.set('focus_asset_id', opts.focusAssetId)
+      const page = await api<DatasetAssetsPage>(
+        `/v1/datasets/${dataset.id}/assets?${qs}`,
+      )
+      setMembers(page.items)
+      setMembersTotal(page.total)
+      setMembersPage(Math.floor(page.offset / MEMBER_PAGE_SIZE))
+      setStatusCounts(page.status_counts)
+      return { mem: page.items, entries: [] }
+    },
+    [
+      dataset?.id,
+      readOnly,
+      isOwner,
+      memberScope,
+      memberFilter,
+      versionParam,
+      applyManifestPage,
+    ],
+  )
+
   const goTo = async (next: number) => {
     if (members.length === 0) return
     if (next < 0 || next >= members.length) return
@@ -753,60 +878,165 @@ function AnnotateInner() {
   )
   const canGoPrevInFilter =
     filterPos > 0 ||
-    (filterPos < 0 && filteredMemberIndices.some((i) => i < index))
+    (filterPos < 0 && filteredMemberIndices.some((i) => i < index)) ||
+    membersPage > 0
   const canGoNextInFilter =
     (filterPos >= 0 && filterPos < filteredMemberIndices.length - 1) ||
-    (filterPos < 0 && filteredMemberIndices.some((i) => i > index))
+    (filterPos < 0 && filteredMemberIndices.some((i) => i > index)) ||
+    (membersPage + 1) * MEMBER_PAGE_SIZE < membersTotal
 
-  /** 上一张/下一张：按当前筛选列表翻，不是全库顺序 */
+  /** 上一张/下一张：本页筛选内翻；到边则翻成员页 */
   const go = async (delta: number) => {
     const list = filteredMemberIndices
-    if (list.length === 0) return
+    if (list.length === 0 && readOnly) return
     const pos = list.indexOf(index)
     if (pos >= 0) {
       const nextPos = pos + delta
-      if (nextPos < 0 || nextPos >= list.length) return
-      await goTo(list[nextPos])
-      return
-    }
-    // 当前图不在筛选里（例如在「未标」下刚提交）：跳到筛选中相邻一张
-    if (delta > 0) {
-      const next = list.find((i) => i > index)
-      if (next == null) return
-      await goTo(next)
-    } else {
-      let prev: number | undefined
-      for (let k = list.length - 1; k >= 0; k--) {
-        if (list[k] < index) {
-          prev = list[k]
-          break
+      if (nextPos >= 0 && nextPos < list.length) {
+        await goTo(list[nextPos])
+        return
+      }
+    } else if (list.length > 0) {
+      if (delta > 0) {
+        const next = list.find((i) => i > index)
+        if (next != null) {
+          await goTo(next)
+          return
+        }
+      } else {
+        let prev: number | undefined
+        for (let k = list.length - 1; k >= 0; k--) {
+          if (list[k] < index) {
+            prev = list[k]
+            break
+          }
+        }
+        if (prev != null) {
+          await goTo(prev)
+          return
         }
       }
-      if (prev == null) return
-      await goTo(prev)
+    }
+    const nextPage = membersPage + (delta > 0 ? 1 : -1)
+    if (nextPage < 0 || nextPage * MEMBER_PAGE_SIZE >= membersTotal) return
+    setLoading(true)
+    try {
+      const ok = await flushOnNavigate()
+      if (!ok) return
+      const page = await fetchMembersPage(nextPage)
+      if (!page || page.mem.length === 0) return
+      const idx = delta > 0 ? 0 : page.mem.length - 1
+      await showMember({
+        dsId: dataset?.id ?? version?.dataset_id ?? null,
+        verId: versionParam,
+        mem: page.mem,
+        entries: readOnly ? page.entries : [],
+        idx,
+      })
+    } catch (e) {
+      appToast.error(formatError(e))
+    } finally {
+      setLoading(false)
     }
   }
 
   const goNextUnlabeled = async () => {
-    if (members.length === 0) return
-    for (let i = index + 1; i < members.length; i++) {
-      if (memberStatusAt(i) === 'none') {
-        await goTo(i)
+    if (readOnly) {
+      if (members.length === 0) return
+      for (let i = index + 1; i < members.length; i++) {
+        if (memberStatusAt(i) === 'none') {
+          await goTo(i)
+          return
+        }
+      }
+      for (let i = 0; i < index; i++) {
+        if (memberStatusAt(i) === 'none') {
+          await goTo(i)
+          return
+        }
+      }
+      appToast.info('没有未标注的图片了')
+      return
+    }
+    if (!dataset || statusCounts.none === 0) {
+      appToast.info('没有未标注的图片了')
+      return
+    }
+    setLoading(true)
+    try {
+      const ok = await flushOnNavigate()
+      if (!ok) return
+      const scopeMine = !isOwner || memberScope === 'mine'
+      const qs = new URLSearchParams()
+      if (scopeMine) qs.set('mine', '1')
+      qs.set('ann_status', 'none')
+      qs.set('limit', String(MEMBER_PAGE_SIZE))
+      qs.set('offset', '0')
+      const page = await api<DatasetAssetsPage>(
+        `/v1/datasets/${dataset.id}/assets?${qs}`,
+      )
+      if (page.items.length === 0) {
+        appToast.info('没有未标注的图片了')
         return
       }
-    }
-    for (let i = 0; i < index; i++) {
-      if (memberStatusAt(i) === 'none') {
-        await goTo(i)
+      // 不 setMemberFilter，避免与主加载 effect 抢跑；仅跳到未标页数据
+      setMembers(page.items)
+      setMembersTotal(page.total)
+      setMembersPage(0)
+      setStatusCounts(page.status_counts)
+      const curId = asset?.id
+      let idx = page.items.findIndex((m) => m.asset_id === curId)
+      if (idx >= 0 && idx + 1 < page.items.length) idx += 1
+      else if (idx >= 0) idx = 0
+      else idx = 0
+      if (page.items[idx]?.asset_id === curId && page.items.length === 1) {
+        appToast.info('没有未标注的图片了')
         return
       }
+      if (page.items[idx]?.asset_id === curId) {
+        idx = (idx + 1) % page.items.length
+      }
+      await showMember({
+        dsId: dataset.id,
+        verId: null,
+        mem: page.items,
+        entries: [],
+        idx,
+      })
+    } catch (e) {
+      appToast.error(formatError(e))
+    } finally {
+      setLoading(false)
     }
-    appToast.info('没有未标注的图片了')
+  }
+
+  const goMembersFilmPage = async (pageIndex: number) => {
+    if (!dataset && !versionParam) return
+    setLoading(true)
+    try {
+      const ok = await flushOnNavigate()
+      if (!ok) return
+      const page = await fetchMembersPage(pageIndex)
+      if (!page || page.mem.length === 0) return
+      await showMember({
+        dsId: dataset?.id ?? version?.dataset_id ?? null,
+        verId: versionParam,
+        mem: page.mem,
+        entries: readOnly ? page.entries : [],
+        idx: 0,
+      })
+    } catch (e) {
+      appToast.error(formatError(e))
+    } finally {
+      setLoading(false)
+    }
   }
 
   const submitAllDrafts = async () => {
     if (editLocked || !dataset) return
-    const draftN = members.filter((m) => m.annotation_status === 'draft').length
+    const draftN = readOnly
+      ? members.filter((m) => m.annotation_status === 'draft').length
+      : statusCounts.draft
     const dirtyCurrent = dirty
     if (draftN === 0 && !dirtyCurrent) {
       appToast.info('没有可提交的草稿')
@@ -844,6 +1074,11 @@ function AnnotateInner() {
             : m,
         ),
       )
+      setStatusCounts((c) => ({
+        ...c,
+        draft: 0,
+        submitted: c.submitted + c.draft,
+      }))
       appToast.success(
         r.updated > 0
           ? `已提交 ${r.updated} 张草稿` +
@@ -1126,9 +1361,7 @@ function AnnotateInner() {
               : '可编辑'}
         </span>
         <span className="lt-annotate-topbar-meta">
-          {filterPos >= 0
-            ? `${filterPos + 1}/${filteredMemberIndices.length}`
-            : `${index + 1}/${members.length}`}
+          {`${membersPage * MEMBER_PAGE_SIZE + index + 1}/${Math.max(membersTotal, 1)}`}
           {` · ${progress.submitted}/${progress.total} 已提交`}
           {dirty && !editLocked ? ' · 编辑中' : ''}
         </span>
@@ -1280,6 +1513,19 @@ function AnnotateInner() {
               </button>
             ))}
           </div>
+          {membersTotal > MEMBER_PAGE_SIZE ? (
+            <div style={{ padding: '0 0.5rem' }}>
+              <ListPager
+                page={membersPage}
+                pageCount={membersPageCount}
+                total={membersTotal}
+                pending={loading}
+                unit="张"
+                onPrev={() => void goMembersFilmPage(membersPage - 1)}
+                onNext={() => void goMembersFilmPage(membersPage + 1)}
+              />
+            </div>
+          ) : null}
           <div className="lt-filmstrip" ref={stripRef}>
             {filteredMemberIndices.length === 0 ? (
               <div className="lt-filmstrip-empty">
@@ -1297,6 +1543,7 @@ function AnnotateInner() {
                 const status = memberStatusAt(i)
                 const pending = dirty && i === index && !editLocked
                 const mark = statusLabel(status, pending)
+                const globalIdx = membersPage * MEMBER_PAGE_SIZE + i + 1
                 return (
                   <button
                     key={m.asset_id}
@@ -1308,7 +1555,7 @@ function AnnotateInner() {
                     onClick={() => void goTo(i)}
                   >
                     <AuthImage assetId={m.asset_id} alt={m.filename} />
-                    <span className="lt-filmstrip-idx">{i + 1}</span>
+                    <span className="lt-filmstrip-idx">{globalIdx}</span>
                     <span
                       className={`lt-filmstrip-mark${status === 'draft' ? ' draft' : ''}${status === 'none' ? ' none' : ''}${pending ? ' pending' : ''}`}
                     >

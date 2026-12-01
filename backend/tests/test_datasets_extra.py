@@ -3,6 +3,7 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from tests.page_items import page_items
 
 
 def _h(u: str) -> dict[str, str]:
@@ -78,7 +79,7 @@ def test_split_cross_project_and_hidden_only_dataset() -> None:
         )
         assert ok.status_code == 200
 
-        members = client.get(
+        members = page_items(client.get(
             f"/api/v1/datasets/{did}/assets", headers=_h("a")
-        ).json()
+        ).json())
         assert any(m["asset_id"] == img1 and m["split"] == "val" for m in members)

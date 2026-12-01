@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -128,14 +128,23 @@ def get_asset_tags(
     )
 
 
-@router.get("/projects/{project_id}/assets", response_model=list[dict])
+class TaggedAssetsPage(BaseModel):
+    items: list[dict]
+    total: int
+    limit: int
+    offset: int
+
+
+@router.get("/projects/{project_id}/assets", response_model=TaggedAssetsPage)
 def filter_assets_by_tags(
     project_id: UUID,
     _: Annotated[Membership, Depends(require_project_role(*ALL_ROLES))],
     db: Annotated[Session, Depends(get_db)],
     tag_ids: list[UUID] = Query(default=[]),
-) -> list[dict]:
-    """库可见素材；多 tag_ids 取交集。"""
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> TaggedAssetsPage:
+    """库可见素材；多 tag_ids 取交集。分页（D14）。"""
     stmt = select(Asset).where(
         Asset.project_id == project_id,
         Asset.library_visible.is_(True),
@@ -147,13 +156,23 @@ def filter_assets_by_tags(
                 select(AssetTag.asset_id).where(AssetTag.tag_id == tid)
             )
         )
-    assets = db.scalars(stmt.order_by(Asset.created_at.desc())).all()
-    return [
-        {
-            "id": a.id,
-            "filename": a.filename,
-            "media_kind": a.media_kind,
-            "library_id": a.library_id,
-        }
-        for a in assets
-    ]
+    total = int(
+        db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    )
+    assets = db.scalars(
+        stmt.order_by(Asset.created_at.desc()).offset(offset).limit(limit)
+    ).all()
+    return TaggedAssetsPage(
+        items=[
+            {
+                "id": a.id,
+                "filename": a.filename,
+                "media_kind": a.media_kind,
+                "library_id": a.library_id,
+            }
+            for a in assets
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )

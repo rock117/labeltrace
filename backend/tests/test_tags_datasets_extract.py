@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.media.ffmpeg import make_sample_video
+from tests.page_items import page_items
 
 
 def _h(u: str) -> dict[str, str]:
@@ -63,7 +64,7 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
             headers=_h("d1"),
         )
         assert filtered.status_code == 200
-        assert any(a["id"] == image["id"] for a in filtered.json())
+        assert any(a["id"] == image["id"] for a in page_items(filtered))
 
         vid = client.post(
             f"/api/v1/libraries/{fid}/assets",
@@ -111,9 +112,9 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
             headers=_h("d1"),
         )
         assert mix.status_code == 200
-        all_m = client.get(
+        all_m = page_items(client.get(
             f"/api/v1/datasets/{did}/assets", headers=_h("d1")
-        ).json()
+        ).json())
         kinds = {m["media_kind"] for m in all_m}
         assert "frame" in kinds and "image" in kinds
 

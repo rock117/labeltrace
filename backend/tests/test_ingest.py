@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.main import app
 from app.storage.factory import clear_blob_store_cache
+from tests.page_items import page_items
 
 PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
@@ -75,7 +76,7 @@ def test_ingest_library_hardlink_and_rerun(tmp_path: Path, monkeypatch) -> None:
             f"/api/v1/projects/{pid}/ingests", headers=_h("ing-owner")
         )
         assert listed.status_code == 200
-        assert any(r["id"] == ingest_id for r in listed.json())
+        assert any(r["id"] == ingest_id for r in page_items(listed))
 
         final = _poll(client, ingest_id, _h("ing-owner"))
         assert final["status"] == "succeeded", final
@@ -180,7 +181,7 @@ def test_ingest_yolo_update_and_forbidden(tmp_path: Path, monkeypatch) -> None:
         assert ds_id
         mem = client.get(f"/api/v1/datasets/{ds_id}/assets", headers=_h("yolo-owner"))
         assert mem.status_code == 200
-        assert len(mem.json()) == 1
+        assert len(page_items(mem)) == 1
 
         (yolo / "train" / "labels" / "a.txt").write_text("", encoding="utf-8")
         upd = client.post(

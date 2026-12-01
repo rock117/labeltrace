@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import type { Dataset, Version } from '../lib/types'
+import type { Dataset, Version, VersionsPage } from '../lib/types'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
 import { useProjectRoles } from '../hooks/useProjectRoles'
+import { ListPager } from '../components/ListPager'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { Modal } from '../components/Modal'
 import { RequireProject } from '../components/RequireProject'
 import { useAppStore } from '../store/appStore'
 import { appToast } from '../store/toastStore'
 import { setStoredDataset } from '../lib/workspaceStorage'
+
+const VERSION_PAGE_SIZE = 60
 
 function formatCreatedAt(iso: string | null | undefined): string {
   if (!iso) return '—'
@@ -41,6 +44,8 @@ function VersionsInner() {
 
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [versions, setVersions] = useState<Version[]>([])
+  const [versionsTotal, setVersionsTotal] = useState(0)
+  const [versionsPage, setVersionsPage] = useState(0)
   const [publishOpen, setPublishOpen] = useState(false)
   const [publishDatasetId, setPublishDatasetId] = useState('')
   const [parentVersion, setParentVersion] = useState<Version | null>(null)
@@ -96,27 +101,40 @@ function VersionsInner() {
     Math.round((splitTrain + splitVal + splitTest) * 1000) / 1000
   const splitOk = Math.abs(splitSum - 1) < 0.001
 
-  const reloadVersions = useCallback(async () => {
-    setLoading(true)
-    try {
-      const q = filterDatasetId
-        ? `?dataset_id=${encodeURIComponent(filterDatasetId)}`
-        : ''
-      const vers = await api<Version[]>(
-        `/v1/projects/${projectId}/versions${q}`,
-      )
-      setVersions(vers)
-      if (filterDatasetId) {
-        const ds = datasets.find((d) => d.id === filterDatasetId)
-        if (ds) setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
+  const versionsPageCount = Math.max(
+    1,
+    Math.ceil(versionsTotal / VERSION_PAGE_SIZE),
+  )
+
+  const reloadVersions = useCallback(
+    async (pageIndex = 0) => {
+      setLoading(true)
+      try {
+        const qs = new URLSearchParams()
+        if (filterDatasetId) qs.set('dataset_id', filterDatasetId)
+        qs.set('limit', String(VERSION_PAGE_SIZE))
+        qs.set('offset', String(pageIndex * VERSION_PAGE_SIZE))
+        const page = await api<VersionsPage>(
+          `/v1/projects/${projectId}/versions?${qs}`,
+        )
+        setVersions(page.items)
+        setVersionsTotal(page.total)
+        setVersionsPage(pageIndex)
+        if (filterDatasetId) {
+          const ds = datasets.find((d) => d.id === filterDatasetId)
+          if (ds) setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
+        }
+      } catch (e) {
+        appToast.error(formatError(e))
+        setVersions([])
+        setVersionsTotal(0)
+        setVersionsPage(0)
+      } finally {
+        setLoading(false)
       }
-    } catch (e) {
-      appToast.error(formatError(e))
-      setVersions([])
-    } finally {
-      setLoading(false)
-    }
-  }, [projectId, filterDatasetId, datasets])
+    },
+    [projectId, filterDatasetId, datasets],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -149,7 +167,7 @@ function VersionsInner() {
 
   useEffect(() => {
     if (listLoading) return
-    void reloadVersions()
+    void reloadVersions(0)
   }, [listLoading, reloadVersions])
 
   useEffect(() => {
@@ -159,9 +177,11 @@ function VersionsInner() {
     }
     let cancelled = false
     setParentLoading(true)
-    void api<Version[]>(`/v1/datasets/${publishDatasetId}/versions`)
-      .then((vers) => {
-        if (!cancelled) setParentVersion(vers[0] ?? null)
+    void api<VersionsPage>(
+      `/v1/datasets/${publishDatasetId}/versions?limit=1&offset=0`,
+    )
+      .then((page) => {
+        if (!cancelled) setParentVersion(page.items[0] ?? null)
       })
       .catch((e) => {
         if (!cancelled) {
@@ -551,9 +571,9 @@ function VersionsInner() {
       </Modal>
 
       <section className="lt-panel" style={{ padding: '0.85rem' }}>
-        {loading && versions.length === 0 ? (
+        {loading && versionsTotal === 0 ? (
           <LoadingBlock />
-        ) : versions.length === 0 ? (
+        ) : versionsTotal === 0 ? (
           <StateBlock
             title="尚无版本"
             description={
@@ -575,6 +595,15 @@ function VersionsInner() {
           />
         ) : (
           <div className="lt-table-wrap">
+            <ListPager
+              page={versionsPage}
+              pageCount={versionsPageCount}
+              total={versionsTotal}
+              pending={loading || is('versions')}
+              unit="个"
+              onPrev={() => void reloadVersions(versionsPage - 1)}
+              onNext={() => void reloadVersions(versionsPage + 1)}
+            />
             <table className="lt-table">
               <thead>
                 <tr>

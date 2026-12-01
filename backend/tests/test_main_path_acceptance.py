@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.media.ffmpeg import make_sample_video
+from tests.page_items import page_items
 
 
 def _h(user: str) -> dict[str, str]:
@@ -157,12 +158,9 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
         assert body["entry_count"] == remaining["total"]
         assert body["member_sources"]
         version_id = body["id"]
-        snap_count = len(
-            client.get(
-                f"/api/v1/versions/{version_id}/manifest", headers=_h("main")
-            ).json().get("entries")
-            or []
-        )
+        snap_count = client.get(
+            f"/api/v1/versions/{version_id}/manifest", headers=_h("main")
+        ).json()["total"]
 
         # 发版后追加不影响已发版本
         up_img = client.post(
@@ -179,7 +177,7 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
         manifest = client.get(
             f"/api/v1/versions/{version_id}/manifest", headers=_h("main")
         ).json()
-        assert len(manifest.get("entries") or []) == snap_count
+        assert manifest["total"] == snap_count
 
         # viewer 禁传
         client.post(

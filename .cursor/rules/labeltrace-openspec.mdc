@@ -21,3 +21,4 @@ alwaysApply: true
 12. **改码须同步 Spec（如有必要）**：若实现改变了业务规则、验收 Scenario、领域模型或对外 API/架构约定，MUST 同步更新本 change 下对应 `specs/**/spec.md`（及必要时 `design.md` / `tasks.md` / `docs/guides/`）。禁止只改代码让 spec 过期。纯重构、样式、排错且行为契约不变时可不动 spec。
 13. **表结构（D4）**：`backend/app/models/` 一文件一表。表注释写明主键、索引、表间关系，每个字段有注释。新表或改字段/主键/索引/外键时，同一任务更新注释并加迁移（见 rule `schema-one-table-per-file`）。
 14. **禁止推测性假设（D13）**：业务结论须有显式字段/关联；缺依据则空/报错，禁止路径猜测、共享挂载顶归属等不可靠兜底（见 rule `no-speculative-inference`）。
+15. **列表默认分页（D14）**：可增长对象列表 API+UI 必须分页；禁止无界一次拉满（见 rule `list-pagination`）。

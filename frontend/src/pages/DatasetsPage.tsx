@@ -4,14 +4,22 @@ import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
 import type {
   Asset,
+  AssetsPage,
   Dataset,
   DatasetAsset,
+  DatasetAssetsPage,
   Library,
   MemberSource,
   ProjectClass,
   ProjectExtractJob,
+  ProjectExtractJobsPage,
   ProjectMember,
 } from '../lib/types'
+import { ListPager } from '../components/ListPager'
+
+const LIBRARY_IMAGE_PAGE_SIZE = 60
+const MEMBER_PAGE_SIZE = 60
+const EXTRACT_JOB_PAGE_SIZE = 40
 import { ANNOTATION_TYPE_OPTIONS } from '../lib/annotationShapes'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
@@ -55,13 +63,19 @@ function DatasetsInner() {
   const [libraries, setLibraries] = useState<Library[]>([])
   const [libraryId, setLibraryId] = useState('')
   const [libraryImages, setLibraryImages] = useState<Asset[]>([])
+  const [libraryImageTotal, setLibraryImageTotal] = useState(0)
+  const [libraryImagePage, setLibraryImagePage] = useState(0)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [extractJobs, setExtractJobs] = useState<ProjectExtractJob[]>([])
+  const [extractJobsTotal, setExtractJobsTotal] = useState(0)
+  const [extractJobsPage, setExtractJobsPage] = useState(0)
   const [pickedJobs, setPickedJobs] = useState<Set<string>>(new Set())
   const [pickedMembers, setPickedMembers] = useState<Set<string>>(new Set())
   const [activeId, setActiveId] = useState<string | null>(null)
   const [active, setActive] = useState<Dataset | null>(null)
   const [members, setMembers] = useState<DatasetAsset[]>([])
+  const [membersTotal, setMembersTotal] = useState(0)
+  const [membersPage, setMembersPage] = useState(0)
   const [sources, setSources] = useState<MemberSource[]>([])
   const [ingestRoots, setIngestRoots] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -98,23 +112,61 @@ function DatasetsInner() {
     m.roles.some((r) => r === 'owner' || r === 'annotator'),
   )
 
+  const extractJobsPageCount = Math.max(
+    1,
+    Math.ceil(extractJobsTotal / EXTRACT_JOB_PAGE_SIZE),
+  )
+
   const loadExtractJobs = useCallback(
-    async (datasetId: string | null) => {
-      const q = datasetId ? `?status=succeeded&dataset_id=${datasetId}` : '?status=succeeded'
-      const jobs = await api<ProjectExtractJob[]>(
-        `/v1/projects/${projectId}/extract-jobs${q}`,
+    async (datasetId: string | null, pageIndex = 0, clearPicks = true) => {
+      const qs = new URLSearchParams()
+      qs.set('status', 'succeeded')
+      if (datasetId) qs.set('dataset_id', datasetId)
+      qs.set('limit', String(EXTRACT_JOB_PAGE_SIZE))
+      qs.set('offset', String(pageIndex * EXTRACT_JOB_PAGE_SIZE))
+      const page = await api<ProjectExtractJobsPage>(
+        `/v1/projects/${projectId}/extract-jobs?${qs}`,
       )
-      setExtractJobs(jobs)
-      setPickedJobs(new Set())
+      setExtractJobs(page.items)
+      setExtractJobsTotal(page.total)
+      setExtractJobsPage(pageIndex)
+      if (clearPicks) setPickedJobs(new Set())
     },
     [projectId],
   )
 
+  const goExtractJobsPage = (pageIndex: number) => {
+    if (!active) return
+    void run('extract-jobs', async () => {
+      try {
+        await loadExtractJobs(active.id, pageIndex, false)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const loadMembersPage = useCallback(
+    async (datasetId: string, pageIndex: number) => {
+      const offset = pageIndex * MEMBER_PAGE_SIZE
+      const page = await api<DatasetAssetsPage>(
+        `/v1/datasets/${datasetId}/assets?limit=${MEMBER_PAGE_SIZE}&offset=${offset}`,
+      )
+      setMembers(page.items)
+      setMembersTotal(page.total)
+      setMembersPage(pageIndex)
+      return page
+    },
+    [],
+  )
+
   const selectDataset = useCallback(
     async (id: string) => {
-      const [ds, mem, src, ingestRoots] = await Promise.all([
+      const [ds, memPage, src, ingestRoots] = await Promise.all([
         api<Dataset>(`/v1/datasets/${id}`),
-        api<DatasetAsset[]>(`/v1/datasets/${id}/assets`),
+        api<DatasetAssetsPage>(
+          `/v1/datasets/${id}/assets?limit=${MEMBER_PAGE_SIZE}&offset=0`,
+        ),
         api<MemberSource[]>(`/v1/datasets/${id}/member-sources`),
         api<{ roots: string[] }>(`/v1/datasets/${id}/ingest-roots`).then(
           (r) => r.roots || [],
@@ -130,6 +182,8 @@ function DatasetsInner() {
         setActiveId(null)
         setActive(null)
         setMembers([])
+        setMembersTotal(0)
+        setMembersPage(0)
         setSources([])
         setIngestRoots([])
         appToast.error('该数据集不属于当前项目，已清空选择')
@@ -142,14 +196,32 @@ function DatasetsInner() {
       setEnabledTypes(ds.enabled_annotation_types?.length
         ? [...ds.enabled_annotation_types]
         : ['rect'])
-      setMembers(mem)
+      setMembers(memPage.items)
+      setMembersTotal(memPage.total)
+      setMembersPage(0)
       setSources(src)
       setIngestRoots(ingestRoots)
       setPickedMembers(new Set())
       await loadExtractJobs(id)
-      return mem
+      return memPage.items
     },
     [loadExtractJobs, projectId],
+  )
+
+  const goMembersPage = (pageIndex: number) => {
+    if (!active) return
+    void run('members', async () => {
+      try {
+        await loadMembersPage(active.id, pageIndex)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const membersPageCount = Math.max(
+    1,
+    Math.ceil(membersTotal / MEMBER_PAGE_SIZE),
   )
 
   const saveEnabledClasses = async (classIds: string[]) => {
@@ -226,6 +298,8 @@ function DatasetsInner() {
       setMembers([])
       setSources([])
       setExtractJobs([])
+      setExtractJobsTotal(0)
+      setExtractJobsPage(0)
       setPickedJobs(new Set())
       setPickedMembers(new Set())
     } catch (e) {
@@ -242,6 +316,8 @@ function DatasetsInner() {
     setSources([])
     setIngestRoots([])
     setExtractJobs([])
+    setExtractJobsTotal(0)
+    setExtractJobsPage(0)
     setPickedJobs(new Set())
     setPickedMembers(new Set())
   }, [])
@@ -386,28 +462,54 @@ function DatasetsInner() {
     })
   }
 
-  const loadLibraryImages = useCallback(async (id: string) => {
-    if (!id) {
-      setLibraryImages([])
-      setPicked(new Set())
-      return
-    }
-    const page = await api<{ items: Asset[] }>(
-      `/v1/libraries/${id}/assets?media_kind=image&limit=200&offset=0`,
-    )
-    setLibraryImages(page.items)
-    setPicked(new Set())
-  }, [])
+  const libraryImagePageCount = Math.max(
+    1,
+    Math.ceil(libraryImageTotal / LIBRARY_IMAGE_PAGE_SIZE),
+  )
+
+  const loadLibraryImages = useCallback(
+    async (id: string, pageIndex: number, clearPicks: boolean) => {
+      if (!id) {
+        setLibraryImages([])
+        setLibraryImageTotal(0)
+        setLibraryImagePage(0)
+        if (clearPicks) setPicked(new Set())
+        return
+      }
+      const offset = pageIndex * LIBRARY_IMAGE_PAGE_SIZE
+      const page = await api<AssetsPage>(
+        `/v1/libraries/${id}/assets?media_kind=image&limit=${LIBRARY_IMAGE_PAGE_SIZE}&offset=${offset}`,
+      )
+      setLibraryImages(page.items)
+      setLibraryImageTotal(page.total)
+      setLibraryImagePage(pageIndex)
+      if (clearPicks) setPicked(new Set())
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!libraryId) {
       setLibraryImages([])
+      setLibraryImageTotal(0)
+      setLibraryImagePage(0)
       return
     }
-    void loadLibraryImages(libraryId).catch((e) =>
+    void loadLibraryImages(libraryId, 0, true).catch((e) =>
       appToast.error(formatError(e)),
     )
   }, [libraryId, loadLibraryImages])
+
+  const goLibraryImagePage = (pageIndex: number) => {
+    if (!libraryId) return
+    void run('lib-images', async () => {
+      try {
+        await loadLibraryImages(libraryId, pageIndex, false)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
 
   const togglePick = (id: string) => {
     setPicked((prev) => {
@@ -453,12 +555,23 @@ function DatasetsInner() {
     })
   }
 
+  const allPageMembersSelected =
+    members.length > 0 && members.every((m) => pickedMembers.has(m.asset_id))
+
   const toggleAllMembers = () => {
-    if (pickedMembers.size === members.length) {
-      setPickedMembers(new Set())
+    if (allPageMembersSelected) {
+      setPickedMembers((prev) => {
+        const next = new Set(prev)
+        for (const m of members) next.delete(m.asset_id)
+        return next
+      })
       return
     }
-    setPickedMembers(new Set(members.map((m) => m.asset_id)))
+    setPickedMembers((prev) => {
+      const next = new Set(prev)
+      for (const m of members) next.add(m.asset_id)
+      return next
+    })
   }
 
   const removeSelectedMembers = async () => {
@@ -1031,13 +1144,27 @@ function DatasetsInner() {
                     </button>
                   ) : null}
                 </div>
-                {extractJobs.length === 0 ? (
+                {extractJobsTotal === 0 ? (
                   <StateBlock
                     title="暂无成功的抽帧任务"
                     description="请先在素材库对视频抽帧并审查，再回到此处勾选任务入集。"
                   />
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <ListPager
+                      page={extractJobsPage}
+                      pageCount={extractJobsPageCount}
+                      total={extractJobsTotal}
+                      pending={is('extract-jobs')}
+                      unit="个"
+                      extra={
+                        pickedJobs.size > 0
+                          ? `已选 ${pickedJobs.size}（可跨页）`
+                          : undefined
+                      }
+                      onPrev={() => goExtractJobsPage(extractJobsPage - 1)}
+                      onNext={() => goExtractJobsPage(extractJobsPage + 1)}
+                    />
                     {extractJobs.map((j) => {
                       const on = pickedJobs.has(j.id)
                       const inDs = j.in_dataset_count ?? 0
@@ -1145,44 +1272,88 @@ function DatasetsInner() {
                     )}
                   </div>
                 </div>
-                {libraries.length > 0 && libraryImages.length === 0 ? (
+                {libraries.length > 0 && libraryImageTotal === 0 ? (
                   <StateBlock
                     title="该素材库没有图片"
                     description="到素材库上传图片，或换一个素材库；视频请抽帧后再入集。"
                   />
                 ) : null}
-                {libraryImages.length > 0 ? (
-                  <div className="lt-thumb-grid">
-                    {libraryImages.map((img) => {
-                      const already = members.some((m) => m.asset_id === img.id)
-                      const on = picked.has(img.id)
-                      return (
-                        <button
-                          key={img.id}
-                          type="button"
-                          className={`lt-thumb${on ? ' selected' : ''}`}
-                          disabled={already || !canWrite}
-                          title={
-                            already
-                              ? '已在数据集中'
-                              : !canWrite
-                                ? '只读角色不可入集'
-                                : img.filename
-                          }
-                          onClick={() => {
-                            if (!canWrite) return
-                            togglePick(img.id)
-                          }}
-                          style={{ opacity: already ? 0.45 : 1 }}
-                        >
-                          <AuthImage assetId={img.id} alt={img.filename} />
-                          <div className="lt-thumb-meta">
-                            {already ? '已入集' : img.filename}
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
+                {libraryImageTotal > 0 ? (
+                  <>
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        marginBottom: '0.75rem',
+                      }}
+                    >
+                      <span
+                        className="mono"
+                        style={{ fontSize: 12, color: 'var(--lt-fg-subtle)' }}
+                      >
+                        共 {libraryImageTotal} 张 · 第 {libraryImagePage + 1}/
+                        {libraryImagePageCount} 页
+                        {picked.size > 0
+                          ? ` · 已选 ${picked.size}（可跨页）`
+                          : ''}
+                      </span>
+                      <span style={{ flex: 1 }} />
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={is('lib-images') || libraryImagePage <= 0}
+                        onClick={() => goLibraryImagePage(libraryImagePage - 1)}
+                      >
+                        上一页
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={
+                          is('lib-images') ||
+                          libraryImagePage + 1 >= libraryImagePageCount
+                        }
+                        onClick={() => goLibraryImagePage(libraryImagePage + 1)}
+                      >
+                        下一页
+                      </button>
+                    </div>
+                    <div className="lt-thumb-grid">
+                      {libraryImages.map((img) => {
+                        const already = members.some(
+                          (m) => m.asset_id === img.id,
+                        )
+                        const on = picked.has(img.id)
+                        return (
+                          <button
+                            key={img.id}
+                            type="button"
+                            className={`lt-thumb${on ? ' selected' : ''}`}
+                            disabled={already || !canWrite}
+                            title={
+                              already
+                                ? '已在数据集中'
+                                : !canWrite
+                                  ? '只读角色不可入集'
+                                  : img.filename
+                            }
+                            onClick={() => {
+                              if (!canWrite) return
+                              togglePick(img.id)
+                            }}
+                            style={{ opacity: already ? 0.45 : 1 }}
+                          >
+                            <AuthImage assetId={img.id} alt={img.filename} />
+                            <div className="lt-thumb-meta">
+                              {already ? '已入集' : img.filename}
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </>
                 ) : null}
               </div>
 
@@ -1245,21 +1416,20 @@ function DatasetsInner() {
                   }}
                 >
                   <h3 style={{ margin: 0, fontSize: '0.95rem' }}>
-                    成员（{members.length}）
+                    成员（{membersTotal}）
                     {pickedMembers.size > 0
                       ? ` · 已选 ${pickedMembers.size}`
                       : ''}
                   </h3>
-                  {members.length > 0 ? (
+                  {membersTotal > 0 ? (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <button
                         type="button"
                         className="lt-btn"
                         onClick={toggleAllMembers}
+                        disabled={members.length === 0}
                       >
-                        {pickedMembers.size === members.length
-                          ? '取消全选'
-                          : '全选'}
+                        {allPageMembersSelected ? '取消本页' : '全选本页'}
                       </button>
                       {isOwner ? (
                         <>
@@ -1341,41 +1511,57 @@ function DatasetsInner() {
                 >
                   入集默认分给负责人；需要时多选后改分或清空。也可批量移出（只删引用）。划分在发版时指定。
                 </p>
-                {members.length === 0 ? (
+                {membersTotal === 0 ? (
                   <StateBlock
                     title="空数据集"
                     description="勾选抽帧任务加入剩余帧，或从素材库勾选上传图片。"
                   />
                 ) : (
-                  <div className="lt-thumb-grid">
-                    {members.map((m) => {
-                      const on = pickedMembers.has(m.asset_id)
-                      const who = m.assignee_username || '未分配'
-                      return (
-                        <button
-                          key={m.asset_id}
-                          type="button"
-                          className={`lt-thumb${on ? ' selected' : ''}`}
-                          title={`${m.filename} · ${who}`}
-                          onClick={() => toggleMember(m.asset_id)}
-                        >
-                          <AuthImage assetId={m.asset_id} alt={m.filename} />
-                          <div className="lt-thumb-meta">
-                            {m.filename}
-                            <div
-                              style={{
-                                fontSize: 11,
-                                color: 'var(--lt-fg-muted)',
-                                marginTop: 2,
-                              }}
-                            >
-                              {who}
+                  <>
+                    <ListPager
+                      page={membersPage}
+                      pageCount={membersPageCount}
+                      total={membersTotal}
+                      pending={is('members')}
+                      unit="张"
+                      extra={
+                        pickedMembers.size > 0
+                          ? `已选 ${pickedMembers.size}（可跨页）`
+                          : undefined
+                      }
+                      onPrev={() => goMembersPage(membersPage - 1)}
+                      onNext={() => goMembersPage(membersPage + 1)}
+                    />
+                    <div className="lt-thumb-grid">
+                      {members.map((m) => {
+                        const on = pickedMembers.has(m.asset_id)
+                        const who = m.assignee_username || '未分配'
+                        return (
+                          <button
+                            key={m.asset_id}
+                            type="button"
+                            className={`lt-thumb${on ? ' selected' : ''}`}
+                            title={`${m.filename} · ${who}`}
+                            onClick={() => toggleMember(m.asset_id)}
+                          >
+                            <AuthImage assetId={m.asset_id} alt={m.filename} />
+                            <div className="lt-thumb-meta">
+                              {m.filename}
+                              <div
+                                style={{
+                                  fontSize: 11,
+                                  color: 'var(--lt-fg-muted)',
+                                  marginTop: 2,
+                                }}
+                              >
+                                {who}
+                              </div>
                             </div>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
         </section>

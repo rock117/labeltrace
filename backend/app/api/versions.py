@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, get_current_user, get_membership
@@ -172,36 +172,56 @@ def create_version(
     return _outs(db, [ver], {dataset_id: ds.name} if ds else None)[0]
 
 
-@router.get("/datasets/{dataset_id}/versions", response_model=list[VersionOut])
+class VersionsPage(BaseModel):
+    items: list[VersionOut]
+    total: int
+    limit: int
+    offset: int
+
+
+@router.get("/datasets/{dataset_id}/versions", response_model=VersionsPage)
 def list_versions(
     dataset_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> list[VersionOut]:
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> VersionsPage:
     ds = db.get(Dataset, dataset_id)
     if ds is None:
         raise NotFoundError("数据集不存在")
     m = get_membership(db, ds.project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
+    base = select(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id)
+    total = int(
+        db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    )
     rows = list(
         db.scalars(
-            select(DatasetVersion)
-            .where(DatasetVersion.dataset_id == dataset_id)
-            .order_by(DatasetVersion.created_at.desc())
+            base.order_by(DatasetVersion.created_at.desc())
+            .offset(offset)
+            .limit(limit)
         ).all()
     )
-    return _outs(db, rows, {ds.id: ds.name})
+    return VersionsPage(
+        items=_outs(db, rows, {ds.id: ds.name}),
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
-@router.get("/projects/{project_id}/versions", response_model=list[VersionOut])
+@router.get("/projects/{project_id}/versions", response_model=VersionsPage)
 def list_project_versions(
     project_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     dataset_id: Annotated[UUID | None, Query()] = None,
-) -> list[VersionOut]:
-    """项目内全部数据集的版本（可按 dataset_id 过滤），按发版时间倒序。"""
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> VersionsPage:
+    """项目内全部数据集的版本（可按 dataset_id 过滤），按发版时间倒序。分页（D14）。"""
     project = db.get(Project, project_id)
     if project is None:
         raise NotFoundError("项目不存在")
@@ -216,18 +236,27 @@ def list_project_versions(
     if dataset_id is not None and not datasets:
         raise NotFoundError("数据集不存在或不属于本项目")
     if not datasets:
-        return []
+        return VersionsPage(items=[], total=0, limit=limit, offset=offset)
 
     ds_ids = [d.id for d in datasets]
     ds_names = {d.id: d.name for d in datasets}
+    base = select(DatasetVersion).where(DatasetVersion.dataset_id.in_(ds_ids))
+    total = int(
+        db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    )
     rows = list(
         db.scalars(
-            select(DatasetVersion)
-            .where(DatasetVersion.dataset_id.in_(ds_ids))
-            .order_by(DatasetVersion.created_at.desc())
+            base.order_by(DatasetVersion.created_at.desc())
+            .offset(offset)
+            .limit(limit)
         ).all()
     )
-    return _outs(db, rows, ds_names)
+    return VersionsPage(
+        items=_outs(db, rows, ds_names),
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/versions/{version_id}", response_model=VersionOut)
@@ -247,12 +276,46 @@ def get_version(
     return _outs(db, [v], {ds.id: ds.name})[0]
 
 
-@router.get("/versions/{version_id}/manifest")
+class VersionManifestStatusCounts(BaseModel):
+    all: int = 0
+    none: int = 0
+    draft: int = 0
+    submitted: int = 0
+
+
+class VersionManifestPage(BaseModel):
+    entries: list[Any]
+    total: int
+    limit: int
+    offset: int
+    status_counts: VersionManifestStatusCounts
+
+
+def _manifest_entry_status(entry: dict[str, Any]) -> str:
+    st = entry.get("annotationStatus") or entry.get("annotation_status")
+    if st == "submitted":
+        return "submitted"
+    if st == "draft":
+        return "draft"
+    items = ((entry.get("shapes") or {}).get("items")) or []
+    if items:
+        return "draft"
+    return "none"
+
+
+@router.get("/versions/{version_id}/manifest", response_model=VersionManifestPage)
 def get_manifest(
     version_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> dict[str, Any]:
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    focus_asset_id: Annotated[str | None, Query()] = None,
+    ann_status: Annotated[
+        Literal["all", "none", "draft", "submitted"], Query()
+    ] = "all",
+) -> VersionManifestPage:
+    """版本快照条目分页（D14）。manifest 仍存整包 JSON，响应只切一页。"""
     v = db.get(DatasetVersion, version_id)
     if v is None:
         raise NotFoundError("版本不存在")
@@ -261,7 +324,45 @@ def get_manifest(
     m = get_membership(db, ds.project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
-    return v.manifest or {"entries": []}
+    raw_entries = list((v.manifest or {}).get("entries") or [])
+    counts = VersionManifestStatusCounts()
+    filtered: list[Any] = []
+    for e in raw_entries:
+        if not isinstance(e, dict):
+            continue
+        key = _manifest_entry_status(e)
+        counts.all += 1
+        if key == "none":
+            counts.none += 1
+        elif key == "draft":
+            counts.draft += 1
+        else:
+            counts.submitted += 1
+        if ann_status != "all" and key != ann_status:
+            continue
+        filtered.append(e)
+    total = len(filtered)
+    page_offset = offset
+    if focus_asset_id:
+        focus_idx = next(
+            (
+                i
+                for i, e in enumerate(filtered)
+                if str(e.get("assetId") or e.get("asset_id") or "")
+                == focus_asset_id
+            ),
+            None,
+        )
+        if focus_idx is not None:
+            page_offset = (focus_idx // limit) * limit
+    page = filtered[page_offset : page_offset + limit]
+    return VersionManifestPage(
+        entries=page,
+        total=total,
+        limit=limit,
+        offset=page_offset,
+        status_counts=counts,
+    )
 
 
 class ApplyToWorkspaceOut(BaseModel):

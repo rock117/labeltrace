@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
 import { useProjectRoles } from '../hooks/useProjectRoles'
+import { ListPager } from './ListPager'
 import { appToast } from '../store/toastStore'
 
 export type IngestRun = {
@@ -19,6 +20,15 @@ export type IngestRun = {
   created_by: string
   created_at: string
 }
+
+type IngestsPage = {
+  items: IngestRun[]
+  total: number
+  limit: number
+  offset: number
+}
+
+const INGEST_PAGE_SIZE = 40
 
 function statusLabel(s: string): string {
   if (s === 'pending') return '排队中'
@@ -72,34 +82,45 @@ export function ServerIngestPanel({
   const [datasetName, setDatasetName] = useState('')
   const [datasetId, setDatasetId] = useState(defaultDatasetId || '')
   const [runs, setRuns] = useState<IngestRun[]>([])
+  const [runsTotal, setRunsTotal] = useState(0)
+  const [runsPage, setRunsPage] = useState(0)
   const statusByIdRef = useRef<Record<string, string>>({})
   const onSucceededRef = useRef(onSucceeded)
   onSucceededRef.current = onSucceeded
   const isLibrary = mode === 'library'
+  const runsPageCount = Math.max(1, Math.ceil(runsTotal / INGEST_PAGE_SIZE))
 
   useEffect(() => {
     setDatasetId(defaultDatasetId || '')
   }, [defaultDatasetId])
 
-  const reload = useCallback(async () => {
-    try {
-      const list = await api<IngestRun[]>(`/v1/projects/${projectId}/ingests`)
-      setRuns(list)
-    } catch (e) {
-      appToast.error(formatError(e))
-    }
-  }, [projectId])
+  const reload = useCallback(
+    async (pageIndex = 0) => {
+      try {
+        const offset = pageIndex * INGEST_PAGE_SIZE
+        const page = await api<IngestsPage>(
+          `/v1/projects/${projectId}/ingests?limit=${INGEST_PAGE_SIZE}&offset=${offset}`,
+        )
+        setRuns(page.items)
+        setRunsTotal(page.total)
+        setRunsPage(pageIndex)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    },
+    [projectId],
+  )
 
   useEffect(() => {
-    void reload()
+    void reload(0)
   }, [reload])
 
   useEffect(() => {
     const busy = runs.some((r) => r.status === 'pending' || r.status === 'running')
     if (!busy) return
-    const t = window.setInterval(() => void reload(), 1500)
+    const t = window.setInterval(() => void reload(runsPage), 1500)
     return () => window.clearInterval(t)
-  }, [runs, reload])
+  }, [runs, reload, runsPage])
 
   useEffect(() => {
     const prev = statusByIdRef.current
@@ -138,7 +159,7 @@ export function ServerIngestPanel({
           body: JSON.stringify(body),
         })
         appToast.info('已提交服务器加载任务')
-        setRuns((prev) => [row, ...prev.filter((r) => r.id !== row.id)])
+        await reload(0)
         if (row.status === 'succeeded') {
           onSucceededRef.current?.(row)
         }
@@ -206,48 +227,63 @@ export function ServerIngestPanel({
           {is('ingest') ? '提交中…' : '开始加载 / 更新'}
         </button>
       </div>
-      {runs.length > 0 ? (
-        <ul
-          style={{
-            listStyle: 'none',
-            margin: '0.85rem 0 0',
-            padding: 0,
-            display: 'grid',
-            gap: 8,
-          }}
-        >
-          {runs.map((r) => (
-            <li
-              key={r.id}
-              style={{
-                border: '1px solid var(--lt-border)',
-                borderRadius: 'var(--lt-radius)',
-                padding: '0.55rem 0.7rem',
-                fontSize: 13,
-              }}
-            >
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <span className="lt-badge">{statusLabel(r.status)}</span>
-                <span className="lt-muted">
-                  {new Date(r.created_at).toLocaleString()}
-                </span>
-              </div>
-              <div style={{ marginTop: 4, color: 'var(--lt-fg-muted)' }}>
-                {r.media_root ? `素材 ${r.media_root}` : ''}
-                {r.media_root && r.yolo_root ? ' · ' : ''}
-                {r.yolo_root ? `YOLO ${r.yolo_root}` : ''}
-              </div>
-              {statsLine(r.stats) ? (
-                <div style={{ marginTop: 2 }}>{statsLine(r.stats)}</div>
-              ) : null}
-              {r.error_message ? (
-                <div style={{ marginTop: 4, color: 'var(--lt-danger, #b42318)' }}>
-                  {r.error_message}
+      {runsTotal > 0 ? (
+        <div style={{ marginTop: '0.85rem' }}>
+          <ListPager
+            page={runsPage}
+            pageCount={runsPageCount}
+            total={runsTotal}
+            unit="条"
+            onPrev={() => void reload(runsPage - 1)}
+            onNext={() => void reload(runsPage + 1)}
+          />
+          <ul
+            style={{
+              listStyle: 'none',
+              margin: 0,
+              padding: 0,
+              display: 'grid',
+              gap: 8,
+            }}
+          >
+            {runs.map((r) => (
+              <li
+                key={r.id}
+                style={{
+                  border: '1px solid var(--lt-border)',
+                  borderRadius: 'var(--lt-radius)',
+                  padding: '0.55rem 0.7rem',
+                  fontSize: 13,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="lt-badge">{statusLabel(r.status)}</span>
+                  <span className="lt-muted">
+                    {new Date(r.created_at).toLocaleString()}
+                  </span>
                 </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+                <div style={{ marginTop: 4, color: 'var(--lt-fg-muted)' }}>
+                  {r.media_root ? `素材 ${r.media_root}` : ''}
+                  {r.media_root && r.yolo_root ? ' · ' : ''}
+                  {r.yolo_root ? `YOLO ${r.yolo_root}` : ''}
+                </div>
+                {statsLine(r.stats) ? (
+                  <div style={{ marginTop: 2 }}>{statsLine(r.stats)}</div>
+                ) : null}
+                {r.error_message ? (
+                  <div
+                    style={{
+                      marginTop: 4,
+                      color: 'var(--lt-danger, #b42318)',
+                    }}
+                  >
+                    {r.error_message}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : (
         <p
           style={{

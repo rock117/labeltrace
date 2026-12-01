@@ -167,9 +167,16 @@ def list_video_extract_jobs(
     )
 
 
+class ProjectExtractJobsPage(BaseModel):
+    items: list[ProjectExtractJobOut]
+    total: int
+    limit: int
+    offset: int
+
+
 @router.get(
     "/projects/{project_id}/extract-jobs",
-    response_model=list[ProjectExtractJobOut],
+    response_model=ProjectExtractJobsPage,
 )
 def list_project_extract_jobs(
     project_id: UUID,
@@ -183,20 +190,33 @@ def list_project_extract_jobs(
         UUID | None,
         Query(description="若提供，附带该数据集中已引用的帧数"),
     ] = None,
-) -> list[ProjectExtractJobOut]:
-    """项目内抽帧任务（新→旧），供数据集页按任务多选入集。"""
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ProjectExtractJobsPage:
+    """项目内抽帧任务（新→旧）分页，供数据集页按任务多选入集（D14）。"""
     if db.get(Project, project_id) is None:
         raise NotFoundError("项目不存在")
     m = get_membership(db, project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
 
-    stmt = select(FrameExtractJob).where(FrameExtractJob.project_id == project_id)
+    base = select(FrameExtractJob).where(FrameExtractJob.project_id == project_id)
     if status is not None:
-        stmt = stmt.where(FrameExtractJob.status == status)
-    jobs = list(db.scalars(stmt.order_by(FrameExtractJob.created_at.desc())).all())
+        base = base.where(FrameExtractJob.status == status)
+    total = int(
+        db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    )
+    jobs = list(
+        db.scalars(
+            base.order_by(FrameExtractJob.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        ).all()
+    )
     if not jobs:
-        return []
+        return ProjectExtractJobsPage(
+            items=[], total=total, limit=limit, offset=offset
+        )
 
     video_ids = {j.video_asset_id for j in jobs}
     videos = {
@@ -253,7 +273,9 @@ def list_project_extract_jobs(
                 created_at=j.created_at,
             )
         )
-    return out
+    return ProjectExtractJobsPage(
+        items=out, total=total, limit=limit, offset=offset
+    )
 
 
 @router.get("/extract-jobs/{extract_job_id}", response_model=ExtractJobOut)

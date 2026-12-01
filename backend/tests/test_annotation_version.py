@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.annotation.registry import INTERNAL_FORMAT, get_registry
 from app.main import app
+from tests.page_items import page_items
 
 
 def _h(u: str) -> dict[str, str]:
@@ -256,15 +257,15 @@ def test_annotation_isolation_publish_and_lineage() -> None:
             f"/api/v1/projects/{pid}/versions", headers=_h("admin")
         )
         assert proj_vers.status_code == 200, proj_vers.text
-        assert any(x["id"] == vid for x in proj_vers.json())
+        assert any(x["id"] == vid for x in page_items(proj_vers))
         filtered = client.get(
             f"/api/v1/projects/{pid}/versions",
             params={"dataset_id": d1},
             headers=_h("admin"),
         )
         assert filtered.status_code == 200
-        assert all(x["dataset_id"] == d1 for x in filtered.json())
-        assert any(x["id"] == vid for x in filtered.json())
+        assert all(x["dataset_id"] == d1 for x in page_items(filtered))
+        assert any(x["id"] == vid for x in page_items(filtered))
 
         # 改工作区后版本不变
         client.put(

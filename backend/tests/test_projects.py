@@ -69,9 +69,9 @@ def test_user_can_have_roles_across_projects() -> None:
 
     members = client.get(f"/api/v1/projects/{p2}/members", headers=_h("alice"))
     assert members.status_code == 200
-    by_user = {m["user_id"]: m["roles"] for m in members.json()}
-    assert by_user["alice"] == ["annotator"]
-    assert by_user["bob"] == ["owner"]
+    by_name = {m["username"]: m["roles"] for m in members.json()}
+    assert by_name["alice"] == ["annotator"]
+    assert by_name["bob"] == ["owner"]
 
     alice_projects = {
         p["id"] for p in client.get("/api/v1/projects", headers=_h("alice")).json()

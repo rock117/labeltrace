@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, get_current_user, get_membership
@@ -96,20 +96,38 @@ def get_ingest(
     return _out(run)
 
 
-@router.get("/projects/{project_id}/ingests", response_model=list[IngestOut])
+class IngestsPage(BaseModel):
+    items: list[IngestOut]
+    total: int
+    limit: int
+    offset: int
+
+
+@router.get("/projects/{project_id}/ingests", response_model=IngestsPage)
 def list_ingests(
     project_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     dataset_id: Annotated[UUID | None, Query()] = None,
-) -> list[IngestOut]:
+    limit: Annotated[int, Query(ge=1, le=200)] = 40,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> IngestsPage:
+    """项目入库记录分页（D14）；取代原先固定 limit 50 且无翻页。"""
     m = get_membership(db, project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
-    stmt = select(IngestRun).where(IngestRun.project_id == project_id)
+    base = select(IngestRun).where(IngestRun.project_id == project_id)
     if dataset_id is not None:
-        stmt = stmt.where(IngestRun.dataset_id == dataset_id)
+        base = base.where(IngestRun.dataset_id == dataset_id)
+    total = int(
+        db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    )
     rows = db.scalars(
-        stmt.order_by(IngestRun.created_at.desc()).limit(50)
+        base.order_by(IngestRun.created_at.desc()).offset(offset).limit(limit)
     ).all()
-    return [_out(r) for r in rows]
+    return IngestsPage(
+        items=[_out(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )

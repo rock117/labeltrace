@@ -18,6 +18,7 @@ from app.services.import_yolo import (
     yolo_line_to_obb,
     yolo_line_to_polygon,
 )
+from tests.page_items import page_items
 
 
 def _h(u: str) -> dict[str, str]:
@@ -161,9 +162,9 @@ def test_import_creates_hidden_assets_and_dedup() -> None:
         ).json()
         assert [c["id"] for c in vocab] == [class_id]
 
-        mem = client.get(
+        mem = page_items(client.get(
             f"/api/v1/datasets/{dataset_id}/assets", headers=_h("imp-owner")
-        ).json()
+        ).json())
         assert len(mem) == 2
 
         # 素材库不应出现导入图
@@ -277,9 +278,9 @@ def test_import_segment_profile() -> None:
         ds_id = r.json()["dataset_id"]
         ds = client.get(f"/api/v1/datasets/{ds_id}", headers=_h("imp-seg")).json()
         assert "polygon" in ds["enabled_annotation_types"]
-        mem = client.get(
+        mem = page_items(client.get(
             f"/api/v1/datasets/{ds_id}/assets", headers=_h("imp-seg")
-        ).json()
+        ).json())
         ann = client.get(
             f"/api/v1/datasets/{ds_id}/assets/{mem[0]['asset_id']}/annotation",
             headers=_h("imp-seg"),
@@ -318,10 +319,10 @@ def test_import_obb_and_pose_profiles() -> None:
             f"/api/v1/datasets/{r1.json()['dataset_id']}", headers=_h("imp-op")
         ).json()
         assert "obb" in ds1["enabled_annotation_types"]
-        mem1 = client.get(
+        mem1 = page_items(client.get(
             f"/api/v1/datasets/{r1.json()['dataset_id']}/assets",
             headers=_h("imp-op"),
-        ).json()
+        ).json())
         ann1 = client.get(
             f"/api/v1/datasets/{r1.json()['dataset_id']}/assets/{mem1[0]['asset_id']}/annotation",
             headers=_h("imp-op"),
@@ -342,10 +343,10 @@ def test_import_obb_and_pose_profiles() -> None:
             f"/api/v1/datasets/{r2.json()['dataset_id']}", headers=_h("imp-op")
         ).json()
         assert "keypoint" in ds2["enabled_annotation_types"]
-        mem2 = client.get(
+        mem2 = page_items(client.get(
             f"/api/v1/datasets/{r2.json()['dataset_id']}/assets",
             headers=_h("imp-op"),
-        ).json()
+        ).json())
         ann2 = client.get(
             f"/api/v1/datasets/{r2.json()['dataset_id']}/assets/{mem2[0]['asset_id']}/annotation",
             headers=_h("imp-op"),

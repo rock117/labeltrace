@@ -110,6 +110,21 @@ class DatasetAssetOut(BaseModel):
     assignee_username: str | None = None
 
 
+class DatasetMemberStatusCounts(BaseModel):
+    all: int = 0
+    none: int = 0
+    draft: int = 0
+    submitted: int = 0
+
+
+class DatasetAssetsPage(BaseModel):
+    items: list[DatasetAssetOut]
+    total: int
+    limit: int
+    offset: int
+    status_counts: DatasetMemberStatusCounts
+
+
 class AddExtractFramesIn(BaseModel):
     extract_job_id: UUID
     split: Split = "unassigned"
@@ -642,13 +657,46 @@ def assign_members(
     return out
 
 
-@router.get("/datasets/{dataset_id}/assets", response_model=list[DatasetAssetOut])
+def _ann_status_of(
+    raw: tuple[str, bool] | None,
+) -> Literal["draft", "submitted"] | None:
+    if raw is None:
+        return None
+    st, has_shapes = raw
+    if st == "submitted":
+        return "submitted"
+    if st == "draft" or has_shapes:
+        return "draft"
+    return None
+
+
+def _member_status_key(
+    ann_status: Literal["draft", "submitted"] | None,
+) -> Literal["none", "draft", "submitted"]:
+    if ann_status == "submitted":
+        return "submitted"
+    if ann_status == "draft":
+        return "draft"
+    return "none"
+
+
+@router.get("/datasets/{dataset_id}/assets", response_model=DatasetAssetsPage)
 def list_members(
     dataset_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     mine: Annotated[bool, Query()] = False,
-) -> list[DatasetAssetOut]:
+    ann_status: Annotated[
+        Literal["all", "none", "draft", "submitted"], Query()
+    ] = "all",
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    focus_asset_id: Annotated[UUID | None, Query()] = None,
+) -> DatasetAssetsPage:
+    """数据集成员分页列表（D14）。纯 annotator 默认只见自己的。
+
+    若传 focus_asset_id，则忽略传入的 offset，改为返回包含该素材的那一页。
+    """
     ds = db.get(Dataset, dataset_id)
     if ds is None:
         raise NotFoundError("数据集不存在")
@@ -672,36 +720,65 @@ def list_members(
         ).all():
             items = (ann.shapes or {}).get("items") or []
             status_map[ann.asset_id] = (ann.status or "", bool(items))
+
+    built: list[tuple[DatasetAsset, Literal["draft", "submitted"] | None]] = []
+    counts = DatasetMemberStatusCounts()
+    for r in rows:
+        st = _ann_status_of(status_map.get(r.asset_id))
+        key = _member_status_key(st)
+        counts.all += 1
+        if key == "none":
+            counts.none += 1
+        elif key == "draft":
+            counts.draft += 1
+        else:
+            counts.submitted += 1
+        if ann_status != "all" and key != ann_status:
+            continue
+        built.append((r, st))
+
+    total = len(built)
+    page_offset = offset
+    if focus_asset_id is not None:
+        focus_idx = next(
+            (
+                i
+                for i, (row, _) in enumerate(built)
+                if row.asset_id == focus_asset_id
+            ),
+            None,
+        )
+        if focus_idx is not None:
+            page_offset = (focus_idx // limit) * limit
+    page_rows = built[page_offset : page_offset + limit]
     name_map = usernames_for_ids(
-        db, [r.assignee_user_id for r in rows if r.assignee_user_id]
+        db, [r.assignee_user_id for r, _ in page_rows if r.assignee_user_id]
     )
     out: list[DatasetAssetOut] = []
-    for r in rows:
+    for r, st in page_rows:
         asset = db.get(Asset, r.asset_id)
         if asset is None:
             continue
-        raw = status_map.get(r.asset_id)
-        ann_status: Literal["draft", "submitted"] | None = None
-        if raw is not None:
-            st, has_shapes = raw
-            if st == "submitted":
-                ann_status = "submitted"
-            elif st == "draft" or has_shapes:
-                ann_status = "draft"
         out.append(
             _asset_out(
                 r.asset_id,
                 r.split,
                 asset.media_kind,
                 asset.filename,
-                annotation_status=ann_status,
+                annotation_status=st,
                 assignee_user_id=r.assignee_user_id,
                 assignee_username=name_map.get(r.assignee_user_id)
                 if r.assignee_user_id
                 else None,
             )
         )
-    return out
+    return DatasetAssetsPage(
+        items=out,
+        total=total,
+        limit=limit,
+        offset=page_offset,
+        status_counts=counts,
+    )
 
 
 @router.post(

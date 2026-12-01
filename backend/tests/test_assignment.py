@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app.main import app
+from tests.page_items import page_items
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x02" * 40
 
@@ -64,15 +65,15 @@ def test_assign_visibility_and_annotate_gate() -> None:
 
         # 入集默认分给 owner
         assert all(x["assignee_user_id"] == uid_boss for x in added.json())
-        mine_boss = client.get(
+        mine_boss = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets?mine=1", headers=_h("boss")
-        ).json()
+        ).json())
         assert len(mine_boss) == 3
 
         # 仍分给 owner：annotator 列表为空，写标注 403
-        empty = client.get(
+        empty = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets", headers=_h("ann_a")
-        ).json()
+        ).json())
         assert empty == []
         denied = client.put(
             f"/api/v1/datasets/{ds}/assets/{imgs[0]}/annotation",
@@ -116,14 +117,14 @@ def test_assign_visibility_and_annotate_gate() -> None:
             json={"assetIds": [imgs[2]], "assigneeUserId": uid_c},
         )
 
-        a_list = client.get(
+        a_list = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets", headers=_h("ann_a")
-        ).json()
+        ).json())
         assert {m["asset_id"] for m in a_list} == set(imgs[:2])
 
-        c_list = client.get(
+        c_list = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets", headers=_h("ann_c")
-        ).json()
+        ).json())
         assert {m["asset_id"] for m in c_list} == {imgs[2]}
 
         ok = client.put(
@@ -152,23 +153,23 @@ def test_assign_visibility_and_annotate_gate() -> None:
             headers=_h("boss"),
             json={"assetIds": [imgs[2]], "assigneeUserId": uid_a},
         )
-        a_after = client.get(
+        a_after = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets", headers=_h("ann_a")
-        ).json()
+        ).json())
         assert {m["asset_id"] for m in a_after} == set(imgs)
-        c_after = client.get(
+        c_after = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets", headers=_h("ann_c")
-        ).json()
+        ).json())
         assert c_after == []
 
         # owner 可看全部；转单后 mine=1 为空（都在 A 名下）
-        all_mem = client.get(
+        all_mem = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets", headers=_h("boss")
-        ).json()
+        ).json())
         assert len(all_mem) == 3
-        mine_boss_after = client.get(
+        mine_boss_after = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets?mine=1", headers=_h("boss")
-        ).json()
+        ).json())
         assert mine_boss_after == []
 
         # annotator 不能批量分配

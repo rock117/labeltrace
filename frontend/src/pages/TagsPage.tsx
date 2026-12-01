@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
-import type { Tag, TaggedAsset } from '../lib/types'
+import type { Tag, TaggedAsset, TaggedAssetsPage } from '../lib/types'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { appToast } from '../store/toastStore'
@@ -9,8 +9,11 @@ import { useActionPending } from '../hooks/useActionPending'
 import { useProjectRoles } from '../hooks/useProjectRoles'
 import { AuthImage } from '../components/AuthImage'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
+import { ListPager } from '../components/ListPager'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
+
+const PAGE_SIZE = 60
 
 function TagsInner() {
   const projectId = useAppStore((s) => s.projectId)!
@@ -18,12 +21,15 @@ function TagsInner() {
   const [tags, setTags] = useState<Tag[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [assets, setAssets] = useState<TaggedAsset[]>([])
+  const [assetsTotal, setAssetsTotal] = useState(0)
+  const [assetsPage, setAssetsPage] = useState(0)
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(true)
   const [assetsLoading, setAssetsLoading] = useState(false)
   const { is, run } = useActionPending()
 
   const active = tags.find((t) => t.id === activeId) ?? null
+  const assetsPageCount = Math.max(1, Math.ceil(assetsTotal / PAGE_SIZE))
 
   const reloadTags = useCallback(async () => {
     setLoading(true)
@@ -43,16 +49,21 @@ function TagsInner() {
   }, [projectId])
 
   const loadAssets = useCallback(
-    async (tagId: string) => {
+    async (tagId: string, pageIndex: number) => {
       setAssetsLoading(true)
       try {
-        const list = await api<TaggedAsset[]>(
-          `/v1/projects/${projectId}/assets?tag_ids=${encodeURIComponent(tagId)}`,
+        const offset = pageIndex * PAGE_SIZE
+        const page = await api<TaggedAssetsPage>(
+          `/v1/projects/${projectId}/assets?tag_ids=${encodeURIComponent(tagId)}&limit=${PAGE_SIZE}&offset=${offset}`,
         )
-        setAssets(list)
+        setAssets(page.items)
+        setAssetsTotal(page.total)
+        setAssetsPage(pageIndex)
       } catch (e) {
         appToast.error(formatError(e))
         setAssets([])
+        setAssetsTotal(0)
+        setAssetsPage(0)
       } finally {
         setAssetsLoading(false)
       }
@@ -65,9 +76,20 @@ function TagsInner() {
   }, [reloadTags])
 
   useEffect(() => {
-    if (activeId) void loadAssets(activeId)
-    else setAssets([])
+    if (activeId) void loadAssets(activeId, 0)
+    else {
+      setAssets([])
+      setAssetsTotal(0)
+      setAssetsPage(0)
+    }
   }, [activeId, loadAssets])
+
+  const goAssetsPage = (pageIndex: number) => {
+    if (!activeId) return
+    void run('tag-assets', async () => {
+      await loadAssets(activeId, pageIndex)
+    })
+  }
 
   const create = async () => {
     const next = name.trim()
@@ -99,7 +121,6 @@ function TagsInner() {
           </p>
         </div>
       </div>
-
 
       <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
         {canWrite ? (
@@ -178,12 +199,12 @@ function TagsInner() {
                       color: 'var(--lt-fg-muted)',
                     }}
                   >
-                    {assetsLoading ? '加载中…' : `${assets.length} 个素材`}
+                    {assetsLoading ? '加载中…' : `共 ${assetsTotal} 个素材`}
                   </span>
                 </h2>
-                {assetsLoading ? (
+                {assetsLoading && assets.length === 0 ? (
                   <LoadingBlock label="加载素材…" />
-                ) : assets.length === 0 ? (
+                ) : assetsTotal === 0 ? (
                   <StateBlock
                     title="该标签下还没有素材"
                     description="到素材库对视频或上传图片右键 → 打标签。"
@@ -194,22 +215,34 @@ function TagsInner() {
                     }
                   />
                 ) : (
-                  <div className="lt-media-grid">
-                    {assets.map((a) => (
-                      <div key={a.id} className="lt-media-card">
-                        <div className="lt-media-card-thumb">
-                          {a.media_kind === 'video' ? (
-                            <AuthVideoThumb assetId={a.id} />
-                          ) : (
-                            <AuthImage assetId={a.id} alt={a.filename} />
-                          )}
+                  <>
+                    <ListPager
+                      page={assetsPage}
+                      pageCount={assetsPageCount}
+                      total={assetsTotal}
+                      pending={is('tag-assets') || assetsLoading}
+                      unit="个"
+                      onPrev={() => goAssetsPage(assetsPage - 1)}
+                      onNext={() => goAssetsPage(assetsPage + 1)}
+                    />
+                    <div className="lt-media-grid">
+                      {assets.map((a) => (
+                        <div key={a.id} className="lt-media-card">
+                          <div className="lt-media-card-thumb">
+                            {a.media_kind === 'video' ? (
+                              <AuthVideoThumb assetId={a.id} />
+                            ) : (
+                              <AuthImage assetId={a.id} alt={a.filename} />
+                            )}
+                          </div>
+                          <div className="lt-media-card-meta" title={a.filename}>
+                            {a.media_kind === 'video' ? '视频' : '图片'} ·{' '}
+                            {a.filename}
+                          </div>
                         </div>
-                        <div className="lt-media-card-meta" title={a.filename}>
-                          {a.media_kind === 'video' ? '视频' : '图片'} · {a.filename}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  </>
                 )}
               </>
             ) : (

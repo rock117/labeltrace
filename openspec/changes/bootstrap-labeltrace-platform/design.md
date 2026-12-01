@@ -402,7 +402,8 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | PUT | `/datasets/{datasetId}/classes` | `{ classIds: uuid[] }` 按顺序启用词表子集；停用仍被本集标注引用的类别 → 409 |
 | PATCH | `/datasets/{datasetId}` | 可改 `name` 和/或 `enabledAnnotationTypes` |
 | PUT | `/datasets/{datasetId}/annotation-types` | `{ enabledAnnotationTypes }` 单独改启用类型（停用仍被引用 → 409） |
-| GET/POST/DELETE/PATCH | `/datasets/{datasetId}/assets...` | 成员与 split；PATCH 可改 `assigneeUserId`（仅 owner）；列表对纯 annotator 默认只返回自己的 |
+| GET | `/datasets/{datasetId}/assets` | 成员分页：`limit`/`offset`/`total`；可选 `mine`、`ann_status=all\|none\|draft\|submitted`；纯 annotator 默认只见自己的；可附 `status_counts` |
+| POST/DELETE/PATCH | `/datasets/{datasetId}/assets...` | 入集/移出/改 split 或 `assigneeUserId`（PATCH 分配仅 owner） |
 | POST | `/datasets/{datasetId}/assignments` | `{ assetIds, assigneeUserId|null }` 批量分配/清空（仅 owner） |
 | PUT | `/datasets/{datasetId}/assets/{assetId}/annotation` | shapes 每项必含 `type`；按启用类型 + Registry 校验 |
 | POST | `/datasets/{datasetId}/versions` | 快照含 `enabled_annotation_types` |
@@ -414,7 +415,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | POST | `/projects/{projectId}/dataset-imports` | multipart：YOLO zip + `datasetName` 或 `datasetId` + 可选 `profile`（detect/segment/obb/pose） |
 | POST | `/projects/{projectId}/ingests` | JSON：`media_root` / `yolo_root` / `datasetName|datasetId`；硬链接入库 Job（仅 owner） |
 | GET | `/ingests/{ingestId}` | 加载任务状态、stats、error |
-| GET | `/projects/{projectId}/ingests` | 该项目最近加载任务（关页可再查） |
+| GET | `/projects/{projectId}/ingests` | 入库记录分页 `limit`/`offset`/`total`（关页可再查） |
 | GET | `/dataset-imports/{importId}` | 状态与 stats（含 profile） |
 | GET | `/datasets/{datasetId}/imports` | 该数据集相关导入记录 |
 
@@ -425,7 +426,8 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/assets/{assetId}/lineage` | `{ origin, importId?, path?, tags, datasets[], versions[] }` |
-| GET | `/versions/{versionId}/manifest` | 快照条目 |
+| GET | `/versions/{versionId}/manifest` | 快照条目分页；可选 `ann_status` / `focus_asset_id`；附 `status_counts` |
+| GET | `/projects/{projectId}/extract-jobs` | 项目抽帧任务分页；可选 `status` / `dataset_id` |
 | POST | `/versions/{versionId}/apply-to-workspace` | 合并快照到所属数据集工作区（同 asset 覆盖标注→draft；缺则入集；多余成员保留） |
 
 #### 版本与导出
@@ -705,6 +707,21 @@ Project
 
 - **[风险] 历史行无新字段** → 不回填猜测；旧数据不展示源目录，直至重新走显式入库写入。  
 - **[取舍] 不写模糊兼容** → 短期少显示，换长期正确。
+
+### D14. 列表默认分页
+
+**原则：** 凡产品展示**可增长的一类对象**列表，API 与 UI MUST 分页（`limit`/`offset` + `total` 或等价游标）。默认页大小约 40–60，单次 `limit` 上限宜 ≤200。禁止无界 `.all()` 铺格子，禁止用很大固定 limit 且无翻页冒充完成。
+
+**已覆盖先例：** 素材库目录素材、抽帧候选帧、数据集「从素材库加入图片」。
+
+**须分页的主路径：** 数据集成员、标注台胶片（含版本快照）、按标签筛出的素材、项目/数据集版本列表、项目入库记录、项目级抽帧任务列表等。
+
+**允许不分页（须注明理由）：** 项目成员、YOLO 类别词表、标签名、标注类型枚举、单层子库目录、**单视频**下抽帧任务元数据条（通常个位数）；突变接口返回「本次涉及行」。
+
+**Cursor rule：** `list-pagination`。
+
+- **[风险] 旧客户端假定数组成员** → 列表 GET 统一 Page 形态；测试与前端同步改。  
+- **[取舍] 标注台不全量载入** → 「下一张未标注」与筛选走服务端 `ann_status` + 翻页，不用本地扫全表。
 
 ## Migration Plan
 

@@ -155,6 +155,28 @@ export type DatasetAsset = {
   assignee_username?: string | null
 }
 
+export type DatasetMemberStatusCounts = {
+  all: number
+  none: number
+  draft: number
+  submitted: number
+}
+
+export type DatasetAssetsPage = {
+  items: DatasetAsset[]
+  total: number
+  limit: number
+  offset: number
+  status_counts: DatasetMemberStatusCounts
+}
+
+export type TaggedAssetsPage = {
+  items: TaggedAsset[]
+  total: number
+  limit: number
+  offset: number
+}
+
 import type { AnnotationShapesPayload as AnnotationShapes } from './annotationShapes'
 
 export type ProjectMember = {
@@ -231,6 +253,13 @@ export type Version = {
   entry_count: number
 }
 
+export type VersionsPage = {
+  items: Version[]
+  total: number
+  limit: number
+  offset: number
+}
+
 export type VersionManifestEntry = {
   assetId: string
   contentHash?: string
@@ -245,6 +274,17 @@ export type VersionManifestEntry = {
 
 export type VersionManifest = {
   entries: VersionManifestEntry[]
+  total?: number
+  limit?: number
+  offset?: number
+  status_counts?: DatasetMemberStatusCounts
+}
+
+export type ProjectExtractJobsPage = {
+  items: ProjectExtractJob[]
+  total: number
+  limit: number
+  offset: number
 }
 
 export type AssetLineage = {

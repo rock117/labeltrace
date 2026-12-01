@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app.main import app
+from tests.page_items import page_items
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x02" * 40
 
