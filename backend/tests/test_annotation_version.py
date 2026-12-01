@@ -249,6 +249,22 @@ def test_annotation_isolation_publish_and_lineage() -> None:
         assert v1.json()["change_summary"]["added"] == 1
         assert v1.json()["classes"][0]["id"] == c1
         assert v1.json()["classes"][0]["name"] == "缺陷-A"
+        assert v1.json().get("created_by")
+        assert v1.json().get("dataset_name")
+
+        proj_vers = client.get(
+            f"/api/v1/projects/{pid}/versions", headers=_h("admin")
+        )
+        assert proj_vers.status_code == 200, proj_vers.text
+        assert any(x["id"] == vid for x in proj_vers.json())
+        filtered = client.get(
+            f"/api/v1/projects/{pid}/versions",
+            params={"dataset_id": d1},
+            headers=_h("admin"),
+        )
+        assert filtered.status_code == 200
+        assert all(x["dataset_id"] == d1 for x in filtered.json())
+        assert any(x["id"] == vid for x in filtered.json())
 
         # 改工作区后版本不变
         client.put(

@@ -10,6 +10,7 @@ import { TagsPage } from './pages/TagsPage'
 import { DatasetsPage } from './pages/DatasetsPage'
 import { AnnotatePage } from './pages/AnnotatePage'
 import { VersionsPage } from './pages/VersionsPage'
+import { VersionDetailPage } from './pages/VersionDetailPage'
 import { useAppStore } from './store/appStore'
 import './styles/tokens.css'
 import './styles/base.css'
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="datasets" element={<DatasetsPage />} />
           <Route path="annotate" element={<AnnotatePage />} />
           <Route path="versions" element={<VersionsPage />} />
+          <Route path="versions/:versionId" element={<VersionDetailPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

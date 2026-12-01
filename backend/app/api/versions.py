@@ -19,8 +19,10 @@ from app.db.session import get_db
 from app.jobs.service import JobService, get_job_service
 from app.models.dataset import Dataset
 from app.models.job import Job
+from app.models.project import Project
 from app.models.version import DatasetVersion
 from app.services.assets import content_disposition_attachment
+from app.services.assignment import usernames_for_ids
 from app.services.export_yolo import export_storage_key, normalize_export_profile
 from app.services.member_sources import build_member_sources
 from app.services.versions import apply_version_to_workspace, publish_version
@@ -50,6 +52,7 @@ class VersionClassOut(BaseModel):
 class VersionOut(BaseModel):
     id: UUID
     dataset_id: UUID
+    dataset_name: str | None = None
     name: str
     parent_id: UUID | None
     classes: list[VersionClassOut]
@@ -57,6 +60,7 @@ class VersionOut(BaseModel):
     member_sources: list[Any]
     change_summary: dict[str, Any] | None
     created_by: str
+    created_by_username: str | None = None
     note: str | None
     created_at: datetime
     entry_count: int = 0
@@ -77,11 +81,17 @@ def _normalize_version_classes(raw: Any) -> list[VersionClassOut]:
     return out
 
 
-def _out(v: DatasetVersion) -> VersionOut:
+def _out(
+    v: DatasetVersion,
+    *,
+    dataset_name: str | None = None,
+    created_by_username: str | None = None,
+) -> VersionOut:
     entries = (v.manifest or {}).get("entries") or []
     return VersionOut(
         id=v.id,
         dataset_id=v.dataset_id,
+        dataset_name=dataset_name,
         name=v.name,
         parent_id=v.parent_id,
         classes=_normalize_version_classes(v.classes),
@@ -89,10 +99,32 @@ def _out(v: DatasetVersion) -> VersionOut:
         member_sources=list(v.member_sources or []),
         change_summary=v.change_summary,
         created_by=v.created_by,
+        created_by_username=created_by_username,
         note=v.note,
         created_at=v.created_at,
         entry_count=len(entries),
     )
+
+
+def _outs(
+    db: Session,
+    rows: list[DatasetVersion],
+    dataset_names: dict[UUID, str] | None = None,
+) -> list[VersionOut]:
+    names = usernames_for_ids(db, [v.created_by for v in rows if v.created_by])
+    ds_names = dataset_names or {}
+    missing = {v.dataset_id for v in rows if v.dataset_id not in ds_names}
+    if missing:
+        for ds in db.scalars(select(Dataset).where(Dataset.id.in_(missing))).all():
+            ds_names[ds.id] = ds.name
+    return [
+        _out(
+            v,
+            dataset_name=ds_names.get(v.dataset_id),
+            created_by_username=names.get(v.created_by),
+        )
+        for v in rows
+    ]
 
 
 @router.get("/datasets/{dataset_id}/member-sources")
@@ -133,7 +165,8 @@ def create_version(
         split_test=body.split_test,
         split_seed=body.split_seed,
     )
-    return _out(ver)
+    ds = db.get(Dataset, dataset_id)
+    return _outs(db, [ver], {dataset_id: ds.name} if ds else None)[0]
 
 
 @router.get("/datasets/{dataset_id}/versions", response_model=list[VersionOut])
@@ -148,12 +181,50 @@ def list_versions(
     m = get_membership(db, ds.project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
-    rows = db.scalars(
-        select(DatasetVersion)
-        .where(DatasetVersion.dataset_id == dataset_id)
-        .order_by(DatasetVersion.created_at.desc())
-    ).all()
-    return [_out(v) for v in rows]
+    rows = list(
+        db.scalars(
+            select(DatasetVersion)
+            .where(DatasetVersion.dataset_id == dataset_id)
+            .order_by(DatasetVersion.created_at.desc())
+        ).all()
+    )
+    return _outs(db, rows, {ds.id: ds.name})
+
+
+@router.get("/projects/{project_id}/versions", response_model=list[VersionOut])
+def list_project_versions(
+    project_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    dataset_id: Annotated[UUID | None, Query()] = None,
+) -> list[VersionOut]:
+    """项目内全部数据集的版本（可按 dataset_id 过滤），按发版时间倒序。"""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise NotFoundError("项目不存在")
+    m = get_membership(db, project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+
+    ds_q = select(Dataset).where(Dataset.project_id == project_id)
+    if dataset_id is not None:
+        ds_q = ds_q.where(Dataset.id == dataset_id)
+    datasets = list(db.scalars(ds_q).all())
+    if dataset_id is not None and not datasets:
+        raise NotFoundError("数据集不存在或不属于本项目")
+    if not datasets:
+        return []
+
+    ds_ids = [d.id for d in datasets]
+    ds_names = {d.id: d.name for d in datasets}
+    rows = list(
+        db.scalars(
+            select(DatasetVersion)
+            .where(DatasetVersion.dataset_id.in_(ds_ids))
+            .order_by(DatasetVersion.created_at.desc())
+        ).all()
+    )
+    return _outs(db, rows, ds_names)
 
 
 @router.get("/versions/{version_id}", response_model=VersionOut)
@@ -170,7 +241,7 @@ def get_version(
     m = get_membership(db, ds.project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
-    return _out(v)
+    return _outs(db, [v], {ds.id: ds.name})[0]
 
 
 @router.get("/versions/{version_id}/manifest")

@@ -909,7 +909,9 @@ function AnnotateInner() {
               <Link
                 to={
                   readOnly
-                    ? `/versions?dataset=${version?.dataset_id ?? ''}`
+                    ? version?.id
+                      ? `/versions/${version.id}`
+                      : '/versions'
                     : '/datasets'
                 }
                 className="lt-btn lt-btn-primary"
@@ -976,10 +978,12 @@ function AnnotateInner() {
           {readOnly ? (
             <>
               <Link
-                to={`/versions?dataset=${version?.dataset_id ?? ''}`}
+                to={
+                  version?.id ? `/versions/${version.id}` : '/versions'
+                }
                 className="lt-btn"
               >
-                版本列表
+                版本详情
               </Link>
               {canWrite ? (
                 <button

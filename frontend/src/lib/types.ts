@@ -207,6 +207,7 @@ export type VersionClass = { id: string; name: string }
 export type Version = {
   id: string
   dataset_id: string
+  dataset_name?: string | null
   name: string
   parent_id: string | null
   classes: VersionClass[]
@@ -223,6 +224,7 @@ export type Version = {
     }
   } | null
   created_by: string
+  created_by_username?: string | null
   note: string | null
   created_at: string
   entry_count: number
