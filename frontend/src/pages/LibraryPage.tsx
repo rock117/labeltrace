@@ -243,6 +243,8 @@ function LibraryInner() {
 
   const navSeqRef = useRef(0)
   const libraryRef = useRef<Library | null>(null)
+  /** 已处理的侧栏「回顶层」token；避免 enterLibrary 引用变化时误重置当前库 */
+  const lastBrowseRootRef = useRef<number | null>(null)
 
   const loadChildren = useCallback(
     async (parentId: string | null) => {
@@ -481,7 +483,11 @@ function LibraryInner() {
 
   useEffect(() => {
     const st = location.state as BrowseRootState | null
-    if (st?.browseRoot) void enterLibrary(null, [])
+    const token = st?.browseRoot
+    // 侧栏点「素材库」会写入新 browseRoot；同一 token 勿因回调重建再 enterLibrary(null)
+    if (token == null || token === lastBrowseRootRef.current) return
+    lastBrowseRootRef.current = token
+    void enterLibrary(null, [])
   }, [location.state, enterLibrary])
 
   useEffect(() => {

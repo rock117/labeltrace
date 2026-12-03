@@ -61,6 +61,75 @@ def sha256_file(path: str, *, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+def estimate_frame_count(
+    *, duration_ms: int | None, fps: float | None
+) -> int | None:
+    """无容器 nb_frames 时按时长×帧率估算；不解码视频。"""
+    if (
+        duration_ms is None
+        or fps is None
+        or duration_ms <= 0
+        or not (fps > 0)
+    ):
+        return None
+    return max(1, int(round(duration_ms / 1000.0 * fps)))
+
+
+def backfill_missing_media_meta(
+    db: Session,
+    asset: Asset,
+    *,
+    size_hint: int | None = None,
+    commit: bool = False,
+) -> bool:
+    """补全历史素材缺失的 size_bytes / frame_count（上传去重命中或一次性回填）。
+
+    size：优先 size_hint（本次上传字节数），否则 BlobStore.try_local_path 取本地文件大小；
+    无本地路径时不猜。frame_count：仅 video，按时长×帧率估算，不跑 ffmpeg。
+    """
+    changed = False
+    if asset.size_bytes is None:
+        size: int | None = None
+        if size_hint is not None and size_hint >= 0:
+            size = int(size_hint)
+        else:
+            store = get_blob_store(asset.storage_backend)
+            local = store.try_local_path(asset.storage_key)
+            if local is not None:
+                try:
+                    size = int(local.stat().st_size)
+                except OSError:
+                    logger.warning(
+                        "asset_size_stat_failed asset_id=%s path=%s",
+                        asset.id,
+                        local,
+                    )
+                    size = None
+        if size is not None:
+            asset.size_bytes = size
+            changed = True
+    if asset.media_kind == "video" and asset.frame_count is None:
+        frames = estimate_frame_count(
+            duration_ms=asset.duration_ms, fps=asset.fps
+        )
+        if frames is not None:
+            asset.frame_count = frames
+            changed = True
+    if changed:
+        if commit:
+            db.commit()
+            db.refresh(asset)
+        else:
+            db.flush()
+        logger.info(
+            "asset_meta_backfilled asset_id=%s size_bytes=%s frame_count=%s",
+            asset.id,
+            asset.size_bytes,
+            asset.frame_count,
+        )
+    return changed
+
+
 def link_asset_to_library(
     db: Session,
     asset: Asset,
@@ -68,10 +137,12 @@ def link_asset_to_library(
     library_id: UUID,
     filename: str | None = None,
     commit: bool = True,
+    size_hint: int | None = None,
 ) -> Asset:
     """把已有 Asset 挂到素材库（多库可共享同一份 Blob / 同一 asset_id）。
 
     不移动、不复制对象；MinIO / local 均只保留一条 storage_key。
+    去重命中时可传 size_hint，顺带补全历史缺失的 size_bytes / frame_count。
     """
     if asset.media_kind not in ("image", "video"):
         raise ValidationAppError("仅 image/video 可挂入素材库")
@@ -88,6 +159,10 @@ def link_asset_to_library(
     existing_link = db.get(LibraryAsset, (library_id, asset.id))
     if existing_link is None:
         db.add(LibraryAsset(library_id=library_id, asset_id=asset.id))
+        changed = True
+    if backfill_missing_media_meta(
+        db, asset, size_hint=size_hint, commit=False
+    ):
         changed = True
     if changed:
         if commit:
@@ -151,7 +226,11 @@ def upload_image_to_library(
             user_id,
         )
         return link_asset_to_library(
-            db, existing, library_id=library.id, filename=name
+            db,
+            existing,
+            library_id=library.id,
+            filename=name,
+            size_hint=len(data),
         )
 
     backend = get_default_write_backend()
@@ -195,7 +274,11 @@ def upload_image_to_library(
         )
         if existing is not None:
             return link_asset_to_library(
-                db, existing, library_id=library.id, filename=name
+                db,
+                existing,
+                library_id=library.id,
+                filename=name,
+                size_hint=len(data),
             )
         raise
     db.refresh(asset)

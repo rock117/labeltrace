@@ -11,8 +11,8 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: labeltrace
     ports:
-      # 避开本机常驻 5432；宿主机开发连 5433
-      - "5433:5432"
+      # 避开本机常驻 5432；亦避开 Windows Hyper-V 动态保留段（本机曾见 5360–5659）
+      - "15432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

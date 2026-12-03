@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
@@ -327,9 +327,13 @@ function DatasetsInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅随项目切换
   }, [projectId])
 
+  const lastBrowseRootRef = useRef<number | null>(null)
   useEffect(() => {
     const st = location.state as BrowseRootState | null
-    if (st?.browseRoot) leaveDataset()
+    const token = st?.browseRoot
+    if (token == null || token === lastBrowseRootRef.current) return
+    lastBrowseRootRef.current = token
+    leaveDataset()
   }, [location.state, leaveDataset])
 
   const openImportModal = () => {

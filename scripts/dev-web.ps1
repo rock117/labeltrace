@@ -7,5 +7,5 @@ if (-not (Test-Path node_modules)) {
   npm install --registry=https://registry.npmmirror.com
 }
 
-Write-Host "Web http://127.0.0.1:5173"
+Write-Host "Web http://127.0.0.1:5173（端口被系统保留时自动顺延，以 Vite 输出为准）"
 npm run dev

@@ -6,7 +6,7 @@ React + TypeScript + Vite。完整启动与部署说明见：
 
 ```bash
 npm install
-npm run dev      # http://127.0.0.1:5173 ，/api → 后端 8001
+npm run dev      # http://127.0.0.1:5173（被占用/保留时自动顺延），/api → 后端 8001
 npm run build
 ```
 

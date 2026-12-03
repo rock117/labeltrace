@@ -32,7 +32,7 @@ powershell -File scripts/dev-api.ps1   # 另开终端
 powershell -File scripts/dev-web.ps1   # 另开终端
 ```
 
-- UI：http://127.0.0.1:5173  
+- UI：http://127.0.0.1:5173（端口被系统保留/占用时自动顺延，以 Vite 输出为准）
 
 详细说明：**→ [docs/guides/运行与部署.md](docs/guides/运行与部署.md)**
 

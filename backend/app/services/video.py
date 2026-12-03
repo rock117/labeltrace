@@ -66,7 +66,11 @@ def upload_video_to_library(
             digest,
         )
         return link_asset_to_library(
-            db, existing, library_id=library_pk, filename=name
+            db,
+            existing,
+            library_id=library_pk,
+            filename=name,
+            size_hint=len(data),
         )
 
     # 归还请求会话连接后再 probe/ffmpeg；Depends(get_db) finally 对已 close 会话安全
@@ -118,7 +122,11 @@ def upload_video_to_library(
         )
         if existing is not None:
             return link_asset_to_library(
-                write_db, existing, library_id=library_pk, filename=name
+                write_db,
+                existing,
+                library_id=library_pk,
+                filename=name,
+                size_hint=len(data),
             )
         asset = Asset(
             project_id=project_id,
@@ -156,7 +164,11 @@ def upload_video_to_library(
             )
             if existing is not None:
                 return link_asset_to_library(
-                    write_db, existing, library_id=library_pk, filename=name
+                    write_db,
+                    existing,
+                    library_id=library_pk,
+                    filename=name,
+                    size_hint=len(data),
                 )
             raise
         write_db.refresh(asset)
