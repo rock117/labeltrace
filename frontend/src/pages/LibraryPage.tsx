@@ -859,33 +859,34 @@ function LibraryInner() {
 
   const startExtract = async () => {
     if (!selectedVideo) return
-    appToast.info('抽帧任务已提交…', { id: 'extract', duration: 0 })
-    setFrames([])
-    setFramesTotal(0)
-    setFramesPage(0)
-    setSelected(new Set())
     await run('extract', async () => {
-    try {
-      const job = await api<ExtractJob>(
-        `/v1/assets/${selectedVideo.id}/extract-jobs`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            mode: 'stride_frames',
-            stride,
-          }),
-        },
-      )
-      setExtractJob(job)
-      setStoredExtractJobId(job.id, {
-        projectId,
-        videoId: selectedVideo.id,
-      })
-      await pollExtract(job.id)
-      await loadVideoJobs(selectedVideo.id)
-    } catch (e) {
-      appToast.error(formatError(e), { id: 'extract' })
-    }
+      try {
+        const job = await api<ExtractJob>(
+          `/v1/assets/${selectedVideo.id}/extract-jobs`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              mode: 'stride_frames',
+              stride,
+            }),
+          },
+        )
+        // 创建成功后再清审查区并提示；参数冲突拒绝时保留当前任务帧
+        appToast.info('抽帧任务已提交…', { id: 'extract', duration: 0 })
+        setFrames([])
+        setFramesTotal(0)
+        setFramesPage(0)
+        setSelected(new Set())
+        setExtractJob(job)
+        setStoredExtractJobId(job.id, {
+          projectId,
+          videoId: selectedVideo.id,
+        })
+        await pollExtract(job.id)
+        await loadVideoJobs(selectedVideo.id)
+      } catch (e) {
+        appToast.error(formatError(e), { id: 'extract' })
+      }
     })
   }
 

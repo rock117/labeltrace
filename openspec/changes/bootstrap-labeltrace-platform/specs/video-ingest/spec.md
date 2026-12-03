@@ -28,6 +28,12 @@
 - **WHEN** 用户对同一视频先后使用两种不同抽帧设置各执行一次
 - **THEN** 系统保留两次任务记录，并分别产出可区分的 frame 集合
 
+#### Scenario: 同一视频相同抽帧参数拒绝重复
+- **WHEN** 用户对某视频再次提交与已有任务（pending / running / succeeded）相同的抽帧参数（mode 与 stride 或 interval_ms，以及可选 max_frames）
+- **THEN** 系统拒绝创建新任务并返回可读错误；不新增任务、不重复落盘帧
+- **WHEN** 同参数的既有任务均已 failed
+- **THEN** 允许再次以相同参数创建任务（重试）
+
 #### Scenario: 帧可用于数据集与标注
 - **WHEN** 抽帧完成且经审查保留部分 frame
 - **THEN** 用户可将保留的 frame 加入数据集并在其上保存检测框标注

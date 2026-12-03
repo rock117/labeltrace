@@ -24,6 +24,40 @@ from app.storage.factory import get_blob_store, get_default_write_backend
 logger = get_logger("labeltrace.extract")
 
 
+def _normalized_max_frames(options: dict[str, Any] | None) -> int | None:
+    if not options:
+        return None
+    raw = options.get("max_frames")
+    if raw is None:
+        return None
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _extract_params_equivalent(
+    job: FrameExtractJob,
+    *,
+    mode: str,
+    stride: int | None,
+    interval_ms: int | None,
+    options: dict[str, Any] | None,
+) -> bool:
+    if job.mode != mode:
+        return False
+    if mode == "stride_frames":
+        if job.stride != stride:
+            return False
+    elif mode == "interval_ms":
+        if job.interval_ms != interval_ms:
+            return False
+    else:
+        return False
+    return _normalized_max_frames(job.options) == _normalized_max_frames(options)
+
+
 def create_extract_job(
     db: Session,
     *,
@@ -47,13 +81,36 @@ def create_extract_job(
     else:
         raise ValidationAppError("mode 须为 stride_frames 或 interval_ms")
 
+    opts = options or {}
+    # 同视频 + 同参数：pending/running/succeeded 拒绝；仅 failed 可重试
+    existing = list(
+        db.scalars(
+            select(FrameExtractJob).where(
+                FrameExtractJob.video_asset_id == video.id,
+                FrameExtractJob.status.in_(("pending", "running", "succeeded")),
+            )
+        ).all()
+    )
+    for job in existing:
+        if _extract_params_equivalent(
+            job,
+            mode=mode,
+            stride=stride,
+            interval_ms=interval_ms,
+            options=opts,
+        ):
+            raise ConflictError(
+                "该视频已有相同抽帧参数的任务，请改参数或打开已有任务审查",
+                details={"existing_extract_job_id": str(job.id)},
+            )
+
     extract = FrameExtractJob(
         project_id=video.project_id,
         video_asset_id=video.id,
         mode=mode,
         stride=stride,
         interval_ms=interval_ms,
-        options=options or {},
+        options=opts,
         status="pending",
         stats={},
         created_by=user_id,

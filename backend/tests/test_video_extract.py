@@ -82,6 +82,21 @@ def test_video_upload_extract_review_and_batch_delete(tmp_path: Path) -> None:
         assert status == "succeeded", body
         assert body["stats"].get("extracted_count", 0) >= 1
 
+        dup = client.post(
+            f"/api/v1/assets/{vid}/extract-jobs",
+            json={"mode": "stride_frames", "stride": 5, "max_frames": 4},
+            headers=_h("v1"),
+        )
+        assert dup.status_code == 409, dup.text
+        assert "相同抽帧参数" in dup.json()["detail"]
+
+        other = client.post(
+            f"/api/v1/assets/{vid}/extract-jobs",
+            json={"mode": "stride_frames", "stride": 7, "max_frames": 4},
+            headers=_h("v1"),
+        )
+        assert other.status_code == 201, other.text
+
         frames = client.get(
             f"/api/v1/extract-jobs/{extract_id}/frames", headers=_h("v1")
         )
