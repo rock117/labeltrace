@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import type { BrowseRootState } from '../layout/AppShell'
@@ -50,6 +50,83 @@ function formatCreatedAt(iso?: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString()
+}
+
+function formatBytes(n?: number | null): string | null {
+  if (n == null || !Number.isFinite(n) || n < 0) return null
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+function formatFrameCount(n?: number | null): string | null {
+  if (n == null || !Number.isFinite(n) || n <= 0) return null
+  return `${Math.round(n).toLocaleString()} 帧`
+}
+
+function formatDuration(ms?: number | null): string | null {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return null
+  const sec = ms / 1000
+  if (sec < 60) return `${sec.toFixed(1)}s`
+  const m = Math.floor(sec / 60)
+  const s = sec - m * 60
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`
+}
+
+function videoMetaLine(a: Asset): string {
+  const bits: string[] = []
+  const dur = formatDuration(a.duration_ms)
+  if (dur) bits.push(`时长 ${dur}`)
+  if (a.fps != null) bits.push(`${a.fps.toFixed(1)} fps`)
+  const frames = formatFrameCount(a.frame_count)
+  if (frames) bits.push(frames)
+  const size = formatBytes(a.size_bytes)
+  if (size) bits.push(size)
+  if (a.extracted) bits.push('已抽帧')
+  return bits.length > 0 ? bits.join(' · ') : '视频'
+}
+
+function VideoDetailMeta({ asset }: { asset: Asset }) {
+  const rows: { label: string; value: string }[] = []
+  const dur = formatDuration(asset.duration_ms)
+  if (dur) rows.push({ label: '时长', value: dur })
+  if (asset.fps != null) rows.push({ label: '帧率', value: `${asset.fps.toFixed(1)} fps` })
+  const frames = formatFrameCount(asset.frame_count)
+  if (frames) rows.push({ label: '帧数', value: frames })
+  const size = formatBytes(asset.size_bytes)
+  if (size) rows.push({ label: '大小', value: size })
+  if (asset.width && asset.height) {
+    rows.push({ label: '分辨率', value: `${asset.width}×${asset.height}` })
+  }
+  if (rows.length === 0) {
+    return (
+      <p style={{ margin: '0.5rem 0 0', fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
+        暂无时长等元数据（旧素材可重新入库后补全）
+      </p>
+    )
+  }
+  return (
+    <dl
+      style={{
+        margin: '0.5rem 0 0',
+        display: 'grid',
+        gridTemplateColumns: 'auto 1fr',
+        gap: '4px 12px',
+        fontSize: 12,
+        color: 'var(--lt-fg-muted)',
+      }}
+    >
+      {rows.map((r) => (
+        <Fragment key={r.label}>
+          <dt style={{ color: 'var(--lt-fg-subtle)' }}>{r.label}</dt>
+          <dd className="mono" style={{ margin: 0 }}>
+            {r.value}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  )
 }
 
 function LibraryInner() {
@@ -139,12 +216,13 @@ function LibraryInner() {
         kind: a.media_kind === 'video' ? 'video' : 'image',
         subtitle:
           a.media_kind === 'video'
-            ? a.duration_ms != null
-              ? `${(a.duration_ms / 1000).toFixed(1)}s`
-              : '视频'
-            : a.width && a.height
-              ? `${a.width}×${a.height}`
-              : undefined,
+            ? videoMetaLine(a)
+            : [
+                a.width && a.height ? `${a.width}×${a.height}` : null,
+                formatBytes(a.size_bytes),
+              ]
+                .filter(Boolean)
+                .join(' · ') || undefined,
       })),
     })
   }
@@ -1488,18 +1566,15 @@ function LibraryInner() {
                             <div className="lt-media-card-name">{a.filename}</div>
                             <div className="mono lt-media-card-sub">
                               {a.media_kind === 'video'
-                                ? a.duration_ms != null
-                                  ? `${(a.duration_ms / 1000).toFixed(1)}s`
-                                  : '视频'
-                                : a.width && a.height
-                                  ? `${a.width}×${a.height}`
-                                  : '图片'}
-                              {a.media_kind === 'video' && a.fps != null
-                                ? ` · ${a.fps.toFixed(1)} fps`
-                                : ''}
-                              {a.media_kind === 'video' && a.extracted
-                                ? ' · 已抽帧'
-                                : ''}
+                                ? videoMetaLine(a)
+                                : [
+                                    a.width && a.height
+                                      ? `${a.width}×${a.height}`
+                                      : '图片',
+                                    formatBytes(a.size_bytes),
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
                             </div>
                           </div>
                         </button>
@@ -1527,6 +1602,7 @@ function LibraryInner() {
                 <div className="lt-extract-workspace-top">
                   <div>
                     <AuthVideo assetId={selectedVideo.id} maxHeight={280} />
+                    <VideoDetailMeta asset={selectedVideo} />
                     <p
                       style={{
                         margin: '0.5rem 0 0',

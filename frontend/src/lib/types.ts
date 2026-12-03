@@ -38,6 +38,10 @@ export type Asset = {
   height: number | null
   duration_ms: number | null
   fps: number | null
+  /** 视频总帧数（容器声明或时长×帧率估算）；历史可空 */
+  frame_count?: number | null
+  /** 对象字节数；历史可空 */
+  size_bytes?: number | null
   parent_video_id: string | null
   frame_index: number | null
   extract_job_id: string | null

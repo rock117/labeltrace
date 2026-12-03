@@ -107,6 +107,17 @@ class Asset(Base):
     fps: Mapped[float | None] = mapped_column(
         Float, nullable=True, comment="视频帧率，video 使用"
     )
+    frame_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="视频总帧数；优先容器 nb_frames，否则按时长×帧率估算写入；"
+        "历史行可空。列表展示用，禁止运行时解码数帧",
+    )
+    size_bytes: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="对象字节数（上传 len 或入库文件 size）；历史行可空",
+    )
     library_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("libraries.id", ondelete="SET NULL"),

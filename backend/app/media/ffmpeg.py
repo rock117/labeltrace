@@ -23,6 +23,14 @@ class VideoMeta:
     height: int
     nb_frames: int | None
 
+    def resolved_frame_count(self) -> int | None:
+        """列表展示用总帧数：优先容器 nb_frames，否则时长×帧率估算。"""
+        if self.nb_frames is not None and self.nb_frames > 0:
+            return int(self.nb_frames)
+        if self.fps > 0 and self.duration_ms > 0:
+            return max(1, int(round(self.duration_ms / 1000.0 * self.fps)))
+        return None
+
 
 @dataclass(frozen=True)
 class ExtractedFrame:

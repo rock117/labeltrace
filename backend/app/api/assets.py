@@ -58,6 +58,8 @@ class AssetOut(BaseModel):
     height: int | None = None
     duration_ms: int | None = None
     fps: float | None = None
+    frame_count: int | None = None
+    size_bytes: int | None = None
     parent_video_id: UUID | None = None
     frame_index: int | None = None
     extract_job_id: UUID | None = None

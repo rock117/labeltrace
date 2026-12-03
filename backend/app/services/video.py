@@ -135,6 +135,8 @@ def upload_video_to_library(
             height=meta.height,
             duration_ms=meta.duration_ms,
             fps=meta.fps,
+            frame_count=meta.resolved_frame_count(),
+            size_bytes=len(data),
         )
         write_db.add(asset)
         try:
@@ -160,10 +162,13 @@ def upload_video_to_library(
         write_db.refresh(asset)
         write_db.expunge(asset)
         logger.info(
-            "video_uploaded asset_id=%s duration_ms=%s fps=%s %sx%s",
+            "video_uploaded asset_id=%s duration_ms=%s fps=%s frame_count=%s "
+            "size_bytes=%s %sx%s",
             asset.id,
             asset.duration_ms,
             asset.fps,
+            asset.frame_count,
+            asset.size_bytes,
             asset.width,
             asset.height,
         )

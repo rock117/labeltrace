@@ -321,6 +321,24 @@ def _hardlink_asset(
 
     size = _image_size_file(path) if media_kind == "image" else None
     w, h = size if size else (None, None)
+    try:
+        size_bytes = int(path.stat().st_size)
+    except OSError:
+        size_bytes = None
+    duration_ms = None
+    fps = None
+    frame_count = None
+    if media_kind == "video":
+        from app.media.ffmpeg import probe_video
+
+        try:
+            meta = probe_video(path)
+            w, h = meta.width, meta.height
+            duration_ms = meta.duration_ms
+            fps = meta.fps
+            frame_count = meta.resolved_frame_count()
+        except Exception:
+            logger.exception("ingest_video_probe_failed path=%s", path)
     asset = Asset(
         project_id=project_id,
         media_kind=media_kind,
@@ -337,6 +355,10 @@ def _hardlink_asset(
         width=w,
         height=h,
         mime=mime,
+        duration_ms=duration_ms,
+        fps=fps,
+        frame_count=frame_count,
+        size_bytes=size_bytes,
     )
     db.add(asset)
     db.flush()
@@ -348,7 +370,10 @@ def _hardlink_asset(
         from app.services.poster import try_write_poster_from_path
 
         try_write_poster_from_path(
-            path, storage_key=key, storage_backend=backend
+            path,
+            storage_key=key,
+            storage_backend=backend,
+            duration_ms=duration_ms,
         )
     return asset, "linked"
 
