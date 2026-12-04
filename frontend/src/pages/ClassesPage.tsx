@@ -213,68 +213,50 @@ function ClassesInner() {
                       <div style={{ fontWeight: 600 }}>{c.name}</div>
                     </td>
                     <td>
-                      {canWrite ? (
-                        <label
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            cursor: is(`color:${c.id}`)
-                              ? 'not-allowed'
-                              : 'pointer',
-                          }}
-                          title="修改颜色"
-                        >
-                          <span
-                            style={{
-                              width: 18,
-                              height: 18,
-                              borderRadius: 4,
-                              background: c.color || '#0f766e',
-                              border: '1px solid var(--lt-border)',
-                              display: 'inline-block',
-                            }}
-                          />
-                          <span className="mono" style={{ fontSize: 12 }}>
-                            {c.color || '—'}
-                          </span>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        {canWrite ? (
                           <input
                             type="color"
+                            title="修改颜色"
                             value={c.color || '#0f766e'}
                             disabled={is(`color:${c.id}`)}
-                            onChange={(e) => void changeColor(c, e.target.value)}
+                            onChange={(e) =>
+                              void changeColor(c, e.target.value)
+                            }
                             style={{
                               width: 28,
-                              height: 24,
+                              height: 28,
                               padding: 0,
-                              border: 'none',
+                              border: '1px solid var(--lt-border)',
+                              borderRadius: 4,
                               background: 'transparent',
+                              cursor: is(`color:${c.id}`)
+                                ? 'not-allowed'
+                                : 'pointer',
                             }}
                           />
-                        </label>
-                      ) : (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 8,
-                          }}
-                        >
+                        ) : (
                           <span
                             style={{
-                              width: 18,
-                              height: 18,
+                              width: 28,
+                              height: 28,
                               borderRadius: 4,
                               background: c.color || '#0f766e',
                               border: '1px solid var(--lt-border)',
                               display: 'inline-block',
                             }}
                           />
-                          <span className="mono" style={{ fontSize: 12 }}>
-                            {c.color || '—'}
-                          </span>
+                        )}
+                        <span className="mono" style={{ fontSize: 12 }}>
+                          {c.color || '—'}
                         </span>
-                      )}
+                      </span>
                     </td>
                     <td>
                       {c.created_by_username || c.created_by || '—'}
