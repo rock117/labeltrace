@@ -8,23 +8,22 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.media.ffmpeg import extract_frames_interval_range_ms, make_sample_video
+from app.media.ffmpeg import extract_frames_stride_range_ms, make_sample_video
 
 
 def _h(user: str) -> dict[str, str]:
     return {"X-User-Id": user}
 
 
-def test_extract_frames_interval_range_ms(tmp_path: Path) -> None:
+def test_extract_frames_stride_range_ms(tmp_path: Path) -> None:
     video = make_sample_video(tmp_path / "clip.mp4", seconds=2.0, fps=10)
     out = tmp_path / "frames"
-    frames = extract_frames_interval_range_ms(
+    frames = extract_frames_stride_range_ms(
         video,
         start_ms=200,
         end_ms=1200,
-        interval_ms=500,
+        stride=2,
         out_dir=out,
-        max_frames=4,
     )
     assert len(frames) >= 1
     assert frames[0].path.suffix.lower() == ".jpg"
@@ -85,13 +84,13 @@ def test_video_classify_segment_overlap_and_sample(tmp_path: Path) -> None:
                 "class_id": cid,
                 "start_ms": 0,
                 "end_ms": 1000,
-                "interval_ms": 400,
-                "max_frames": 4,
+                "frame_stride": 2,
             },
         )
         assert r1.status_code == 201, r1.text
         seg_id = r1.json()["id"]
         assert r1.json()["status"] == "draft"
+        assert r1.json()["frame_stride"] == 2
 
         r_overlap = client.post(
             f"/api/v1/datasets/{did}/video-classify-segments",
@@ -101,7 +100,7 @@ def test_video_classify_segment_overlap_and_sample(tmp_path: Path) -> None:
                 "class_id": cid,
                 "start_ms": 500,
                 "end_ms": 1500,
-                "interval_ms": 400,
+                "frame_stride": 1,
             },
         )
         assert r_overlap.status_code == 409, r_overlap.text

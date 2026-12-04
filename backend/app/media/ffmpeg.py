@@ -333,6 +333,89 @@ def extract_frames_interval_range_ms(
     return results
 
 
+def extract_frames_stride_range_ms(
+    video_path: Path,
+    *,
+    start_ms: int,
+    end_ms: int,
+    stride: int,
+    out_dir: Path,
+) -> list[ExtractedFrame]:
+    """在 [start_ms, end_ms) 内每隔 stride 帧取 1 帧；无帧数上限。"""
+    if start_ms < 0 or end_ms <= start_ms:
+        raise ValidationAppError("时间段无效：须满足 0 ≤ start_ms < end_ms")
+    if stride < 1:
+        raise ValidationAppError("stride 必须 >= 1")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    meta = probe_video(video_path)
+    ffmpeg = _bin("ffmpeg")
+    pattern = str(out_dir / "frame_%06d.jpg")
+    start_s = start_ms / 1000.0
+    end_s = end_ms / 1000.0
+    vf = f"select='not(mod(n\\,{stride}))',setpts=N/FRAME_RATE/TB"
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-ss",
+        f"{start_s:.3f}",
+        "-to",
+        f"{end_s:.3f}",
+        "-i",
+        str(video_path),
+        "-vf",
+        vf,
+        "-vsync",
+        "vfr",
+        "-q:v",
+        "2",
+        pattern,
+    ]
+
+    logger.info(
+        "ffmpeg_extract_stride_range_start start_ms=%s end_ms=%s stride=%s",
+        start_ms,
+        end_ms,
+        stride,
+    )
+    try:
+        # 长段逐帧可能较久；按段时长放宽超时
+        timeout_s = max(600, int((end_ms - start_ms) / 1000 * 30) + 120)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, check=False, timeout=timeout_s
+        )
+    except subprocess.TimeoutExpired as exc:
+        logger.exception("ffmpeg_extract_stride_range_timeout")
+        raise RuntimeError("ffmpeg 按时段按帧抽帧超时") from exc
+    if proc.returncode != 0:
+        logger.error(
+            "ffmpeg_extract_stride_range_failed code=%s stderr=%s",
+            proc.returncode,
+            (proc.stderr or "")[:800],
+        )
+        raise RuntimeError("ffmpeg 按时段按帧抽帧失败")
+
+    base_index = (
+        int(round(start_ms / 1000.0 * meta.fps))
+        if meta.fps and meta.fps > 0
+        else 0
+    )
+    files = sorted(out_dir.glob("frame_*.jpg"))
+    results: list[ExtractedFrame] = []
+    for i, fp in enumerate(files):
+        frame_index = base_index + i * stride
+        time_ms = (
+            int(frame_index / meta.fps * 1000)
+            if meta.fps and meta.fps > 0
+            else start_ms
+        )
+        time_ms = min(max(time_ms, start_ms), end_ms - 1)
+        results.append(
+            ExtractedFrame(frame_index=frame_index, time_ms=time_ms, path=fp)
+        )
+    logger.info("ffmpeg_extract_stride_range_ok count=%s", len(results))
+    return results
+
+
 def extract_poster_frame(
     video_path: Path,
     out_path: Path,

@@ -63,14 +63,11 @@ class VideoClassifySegment(Base):
     end_ms: Mapped[int] = mapped_column(
         Integer, nullable=False, comment="段终点毫秒（不含）；须 > start_ms"
     )
-    interval_ms: Mapped[int] = mapped_column(
+    frame_stride: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
-        default=1000,
-        comment="采样时间间隔毫秒",
-    )
-    max_frames: Mapped[int | None] = mapped_column(
-        Integer, nullable=True, comment="采样帧数上限；可空表示仅受间隔约束"
+        default=1,
+        comment="采样帧步长：段内每隔 N 帧取 1 帧；1=逐帧；无上限",
     )
     status: Mapped[str] = mapped_column(
         String(32),

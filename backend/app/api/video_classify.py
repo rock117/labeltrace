@@ -34,17 +34,14 @@ class SegmentCreate(BaseModel):
     class_id: UUID
     start_ms: int = Field(..., ge=0)
     end_ms: int = Field(..., ge=1)
-    interval_ms: int = Field(default=1000, ge=1)
-    max_frames: int | None = Field(default=60, ge=1)
+    frame_stride: int = Field(default=1, ge=1)
 
 
 class SegmentPatch(BaseModel):
     class_id: UUID | None = None
     start_ms: int | None = Field(default=None, ge=0)
     end_ms: int | None = Field(default=None, ge=1)
-    interval_ms: int | None = Field(default=None, ge=1)
-    max_frames: int | None = Field(default=None, ge=1)
-    clear_max_frames: bool = False
+    frame_stride: int | None = Field(default=None, ge=1)
 
 
 class SegmentOut(BaseModel):
@@ -54,8 +51,7 @@ class SegmentOut(BaseModel):
     class_id: UUID
     start_ms: int
     end_ms: int
-    interval_ms: int
-    max_frames: int | None
+    frame_stride: int
     status: str
     stats: dict[str, Any]
     error_message: str | None
@@ -125,8 +121,7 @@ def create_segment(
         class_id=body.class_id,
         start_ms=body.start_ms,
         end_ms=body.end_ms,
-        interval_ms=body.interval_ms,
-        max_frames=body.max_frames,
+        frame_stride=body.frame_stride,
         user_id=user.id,
         enqueue_job=None,
     )
@@ -143,8 +138,6 @@ def patch_segment(
     db: Annotated[Session, Depends(get_db)],
 ) -> VideoClassifySegment:
     _require_segment_member(db, segment_id, user, write=True)
-    max_frames_set = body.clear_max_frames or "max_frames" in body.model_fields_set
-    max_frames = None if body.clear_max_frames else body.max_frames
     return svc.update_segment(
         db,
         segment_id=segment_id,
@@ -152,9 +145,7 @@ def patch_segment(
         class_id=body.class_id,
         start_ms=body.start_ms,
         end_ms=body.end_ms,
-        interval_ms=body.interval_ms,
-        max_frames=max_frames,
-        max_frames_set=max_frames_set,
+        frame_stride=body.frame_stride,
     )
 
 
@@ -180,8 +171,5 @@ def sample_segment(
 ) -> VideoClassifySegment:
     _require_segment_member(db, segment_id, user, write=True)
     return svc.enqueue_sample(
-        db,
-        segment_id=segment_id,
-        user_id=user.id,
-        enqueue_job=jobs.enqueue,
+        db, segment_id=segment_id, user_id=user.id, enqueue_job=jobs.enqueue
     )

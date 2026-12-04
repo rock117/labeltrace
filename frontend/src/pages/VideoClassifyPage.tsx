@@ -36,8 +36,8 @@ import { useAppStore } from '../store/appStore'
 import { appToast } from '../store/toastStore'
 
 const VIDEO_PAGE = 40
-const DEFAULT_INTERVAL_MS = 1000
-const DEFAULT_MAX_FRAMES = 60
+/** 段内每隔 N 帧取 1 帧；1 = 逐帧 */
+const DEFAULT_FRAME_STRIDE = 1
 const MIN_SEGMENT_MS = 200
 
 function fmtMs(ms: number): string {
@@ -81,8 +81,7 @@ function VideoClassifyInner() {
   const [segments, setSegments] = useState<VideoClassifySegment[]>([])
   const [selectedSegId, setSelectedSegId] = useState<string | null>(null)
   const [activeClassId, setActiveClassId] = useState<string | null>(null)
-  const [intervalMs, setIntervalMs] = useState(DEFAULT_INTERVAL_MS)
-  const [maxFrames, setMaxFrames] = useState(DEFAULT_MAX_FRAMES)
+  const [frameStride, setFrameStride] = useState(DEFAULT_FRAME_STRIDE)
 
   const videoElRef = useRef<HTMLVideoElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
@@ -404,8 +403,7 @@ function VideoClassifyInner() {
                 class_id: activeClassId,
                 start_ms: startMs,
                 end_ms: b,
-                interval_ms: intervalMs,
-                max_frames: maxFrames,
+                frame_stride: frameStride,
               }),
             },
           )
@@ -430,8 +428,7 @@ function VideoClassifyInner() {
       activeClassId,
       editLocked,
       durationMs,
-      intervalMs,
-      maxFrames,
+      frameStride,
       run,
     ],
   )
@@ -1174,35 +1171,24 @@ function VideoClassifyInner() {
 
           <h3>采样参数</h3>
           <div className="lt-vcls-params">
-            <label>
-              间隔 (ms)
-              <input
-                type="number"
-                min={100}
-                step={100}
-                value={intervalMs}
-                disabled={editLocked}
-                onChange={(e) =>
-                  setIntervalMs(
-                    Math.max(100, Number(e.target.value) || DEFAULT_INTERVAL_MS),
-                  )
-                }
-              />
-            </label>
-            <label>
-              上限帧数
+            <label title="段内每隔 N 帧取 1 帧；1=逐帧；无数量上限">
+              每隔 N 帧
               <input
                 type="number"
                 min={1}
-                value={maxFrames}
+                step={1}
+                value={frameStride}
                 disabled={editLocked}
                 onChange={(e) =>
-                  setMaxFrames(
-                    Math.max(1, Number(e.target.value) || DEFAULT_MAX_FRAMES),
+                  setFrameStride(
+                    Math.max(1, Math.floor(Number(e.target.value) || DEFAULT_FRAME_STRIDE)),
                   )
                 }
               />
             </label>
+            <p className="lt-muted" style={{ fontSize: 12, margin: 0 }}>
+              1 = 段内每一帧都抽；例如 5 = 每 5 帧抽 1 张。无上限。
+            </p>
           </div>
 
           <h3>时间段</h3>

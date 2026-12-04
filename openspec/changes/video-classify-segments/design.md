@@ -17,8 +17,7 @@
 | video_asset_id | 源视频 |
 | class_id | 唯一类别 → project_classes |
 | start_ms / end_ms | 时间范围 |
-| interval_ms | 采样间隔，默认 1000 |
-| max_frames | 可选上限 |
+| frame_stride | 段内每隔 N 帧取 1 帧，默认 1（逐帧）；无数量上限 |
 | status | `draft` \| `sampling` \| `ready` \| `failed` |
 | stats / error_message | 计数与失败原因 |
 | job_id | 可选 jobs 引用 |
@@ -29,7 +28,7 @@
 ### D2. 采样
 
 - Job type：`video_classify_sample`，payload：`segment_id`。
-- ffmpeg：`-ss` / `-to` + `fps=1000/interval_ms`（或等价），落盘 jpg → BlobStore。
+- ffmpeg：`-ss` / `-to` + `select=not(mod(n\,frame_stride))`（段内按帧步长），落盘 jpg → BlobStore；**无** max_frames 截断。
 - 创建 `Asset(media_kind=frame, parent_video_id, frame_index, origin=extract, library_visible=false)`；`classify_segment_id` 逻辑字段（列或 stats 列表；P0 用列便于追溯）。
 - `DatasetAsset` + Annotation `shapes.items=[{type:classification, classId}]`，`status=submitted`。
 - 已 `ready` 的段：P0 **拒绝删除**（避免悬空来源）；`draft`/`failed` 可删。
@@ -59,5 +58,5 @@
 
 ## Risks
 
-- 长视频密采样帧过多 → 默认间隔 1s + max_frames
+- 长视频逐帧采样帧过多 → 默认 `frame_stride=1`，用户可调大步长（如 5/10）；产品不设硬上限，长段依赖超时与磁盘空间
 - 重叠校验半开区间 `[start, end)` 写清，避免边界双属

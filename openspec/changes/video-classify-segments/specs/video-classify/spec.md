@@ -40,7 +40,7 @@
 - **THEN** 系统拒绝创建视频分类段，并提示先在数据集启用整图分类
 
 ### Requirement: 段采样入集为分类帧
-系统 SHALL 支持将已保存的段异步采样为 `media_kind=frame` 素材：按明确间隔（如每隔 T 毫秒）在 `[start_ms, end_ms]` 内抽帧，写入 BlobStore，挂 `parent_video_id` 与帧序号/时间，加入该数据集成员，并为每帧写入恰好一条 `classification` 标注（`classId` 与段相同，status 默认 `submitted` 或产品约定的可发版状态）。采样 MUST NOT 静默创建数据集或类别。可选 `max_frames` 上限。采样进行中 UI MUST 显示进行态；成功后段状态为已采样，失败 MUST 可查错误且不假装成功。已采样段删除策略：P0 MUST 拒绝硬删已产出入集帧的段，或要求先处理成员（实现选一种并写清）；未采样段可删。
+系统 SHALL 支持将已保存的段异步采样为 `media_kind=frame` 素材：按**帧步长** `frame_stride`（每隔 N 帧取 1 帧；`1` 表示逐帧）在 `[start_ms, end_ms)` 内抽帧，写入 BlobStore，挂 `parent_video_id` 与帧序号/时间，加入该数据集成员，并为每帧写入恰好一条 `classification` 标注（`classId` 与段相同，status 默认 `submitted` 或产品约定的可发版状态）。采样 MUST NOT 静默创建数据集或类别。MUST NOT 设置采样帧数硬上限（由段时长与步长决定产出数量）。采样进行中 UI MUST 显示进行态；成功后段状态为已采样，失败 MUST 可查错误且不假装成功。已采样段删除策略：P0 MUST 拒绝硬删已产出入集帧的段，或要求先处理成员（实现选一种并写清）；未采样段可删。
 
 #### Scenario: 采样后可 classify 导出
 - **WHEN** 用户对若干段完成采样入集并提交成员，随后发版并导出 `classify`

@@ -79,8 +79,8 @@ export type VideoClassifySegment = {
   class_id: string
   start_ms: number
   end_ms: number
-  interval_ms: number
-  max_frames: number | null
+  /** 段内每隔 N 帧取 1 帧；1=逐帧；无上限 */
+  frame_stride: number
   status: 'draft' | 'sampling' | 'ready' | 'failed' | string
   stats: Record<string, unknown>
   error_message: string | null

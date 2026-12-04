@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import bind_context, get_logger, reset_context
 from app.db.session import SessionLocal
-from app.media.ffmpeg import extract_frames_interval_range_ms
+from app.media.ffmpeg import extract_frames_stride_range_ms
 from app.models.annotation import Annotation
 from app.models.asset import Asset
 from app.models.dataset import Dataset
@@ -105,8 +105,7 @@ def create_segment(
     class_id: UUID,
     start_ms: int,
     end_ms: int,
-    interval_ms: int,
-    max_frames: int | None,
+    frame_stride: int,
     user_id: str,
     enqueue_job,
 ) -> VideoClassifySegment:
@@ -124,10 +123,8 @@ def create_segment(
     if pc is None or pc.project_id != ds.project_id:
         raise ValidationAppError("类别不属于本项目")
     _validate_range(start_ms=start_ms, end_ms=end_ms, video=video)
-    if interval_ms < 1:
-        raise ValidationAppError("interval_ms 必须 >= 1")
-    if max_frames is not None and max_frames < 1:
-        raise ValidationAppError("max_frames 必须 >= 1")
+    if frame_stride < 1:
+        raise ValidationAppError("frame_stride 必须 >= 1")
     assert_no_overlap(
         db,
         dataset_id=dataset_id,
@@ -141,8 +138,7 @@ def create_segment(
         class_id=class_id,
         start_ms=start_ms,
         end_ms=end_ms,
-        interval_ms=interval_ms,
-        max_frames=max_frames,
+        frame_stride=frame_stride,
         status="draft",
         stats={},
         created_by=user_id,
@@ -167,9 +163,7 @@ def update_segment(
     class_id: UUID | None = None,
     start_ms: int | None = None,
     end_ms: int | None = None,
-    interval_ms: int | None = None,
-    max_frames: int | None = None,
-    max_frames_set: bool = False,
+    frame_stride: int | None = None,
 ) -> VideoClassifySegment:
     row = db.get(VideoClassifySegment, segment_id)
     if row is None:
@@ -189,18 +183,15 @@ def update_segment(
     next_class = class_id if class_id is not None else row.class_id
     next_start = start_ms if start_ms is not None else row.start_ms
     next_end = end_ms if end_ms is not None else row.end_ms
-    next_interval = interval_ms if interval_ms is not None else row.interval_ms
-    next_max = max_frames if max_frames_set else row.max_frames
+    next_stride = frame_stride if frame_stride is not None else row.frame_stride
 
     if class_id is not None:
         pc = db.get(ProjectClass, class_id)
         if pc is None or pc.project_id != ds.project_id:
             raise ValidationAppError("类别不属于本项目")
     _validate_range(start_ms=next_start, end_ms=next_end, video=video)
-    if next_interval < 1:
-        raise ValidationAppError("interval_ms 必须 >= 1")
-    if next_max is not None and next_max < 1:
-        raise ValidationAppError("max_frames 必须 >= 1")
+    if next_stride < 1:
+        raise ValidationAppError("frame_stride 必须 >= 1")
     assert_no_overlap(
         db,
         dataset_id=row.dataset_id,
@@ -212,8 +203,7 @@ def update_segment(
     row.class_id = next_class
     row.start_ms = next_start
     row.end_ms = next_end
-    row.interval_ms = next_interval
-    row.max_frames = next_max
+    row.frame_stride = next_stride
     if row.status == "failed":
         row.status = "draft"
         row.error_message = None
@@ -310,8 +300,7 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
         class_id = seg.class_id
         start_ms = seg.start_ms
         end_ms = seg.end_ms
-        interval_ms = seg.interval_ms
-        max_frames = seg.max_frames
+        frame_stride = seg.frame_stride
         created_by = seg.created_by
         db.close()
 
@@ -319,13 +308,12 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
         ext = Path(filename).suffix or ".mp4"
         work_dir = Path(tempfile.mkdtemp(prefix="lt-vcls-"))
         with video_store.local_file(storage_key, suffix=ext) as video_path:
-            frames = extract_frames_interval_range_ms(
+            frames = extract_frames_stride_range_ms(
                 video_path,
                 start_ms=start_ms,
                 end_ms=end_ms,
-                interval_ms=interval_ms,
+                stride=frame_stride,
                 out_dir=work_dir,
-                max_frames=max_frames,
             )
 
         write_db = SessionLocal()
@@ -418,7 +406,7 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
             seg2.status = "ready"
             seg2.stats = {
                 "sampled_count": created,
-                "interval_ms": interval_ms,
+                "frame_stride": frame_stride,
                 "start_ms": start_ms,
                 "end_ms": end_ms,
             }

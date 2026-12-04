@@ -59,8 +59,7 @@ def upgrade() -> None:
         sa.Column("class_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("start_ms", sa.Integer(), nullable=False),
         sa.Column("end_ms", sa.Integer(), nullable=False),
-        sa.Column("interval_ms", sa.Integer(), nullable=False, server_default="1000"),
-        sa.Column("max_frames", sa.Integer(), nullable=True),
+        sa.Column("frame_stride", sa.Integer(), nullable=False, server_default="1"),
         sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
         sa.Column(
             "stats",
@@ -134,11 +133,8 @@ def upgrade() -> None:
         "'段终点毫秒（不含）；须 > start_ms'"
     )
     op.execute(
-        "COMMENT ON COLUMN video_classify_segments.interval_ms IS '采样时间间隔毫秒'"
-    )
-    op.execute(
-        "COMMENT ON COLUMN video_classify_segments.max_frames IS "
-        "'采样帧数上限；可空表示仅受间隔约束'"
+        "COMMENT ON COLUMN video_classify_segments.frame_stride IS "
+        "'采样帧步长：段内每隔 N 帧取 1 帧；1=逐帧；无上限'"
     )
     op.execute(
         "COMMENT ON COLUMN video_classify_segments.status IS "
