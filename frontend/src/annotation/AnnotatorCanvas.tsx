@@ -164,9 +164,10 @@ export function AnnotatorCanvas({
       setViewport({ w: maxW, h: maxH })
       setFitScale(fs)
       setZoom(1)
+      // 水平居中、垂直贴顶（画布很高时勿垂直居中把图顶到中间）
       setPan({
         x: (maxW - naturalWidth * fs) / 2,
-        y: (maxH - naturalHeight * fs) / 2,
+        y: pad,
       })
     }
     fit()
@@ -291,7 +292,7 @@ export function AnnotatorCanvas({
         setZoom(1)
         setPan({
           x: (maxW - naturalWidth * fs) / 2,
-          y: (maxH - naturalHeight * fs) / 2,
+          y: 8,
         })
       }
     }

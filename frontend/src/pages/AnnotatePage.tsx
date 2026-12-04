@@ -43,6 +43,7 @@ import { useActionPending } from '../hooks/useActionPending'
 import { useProjectRoles } from '../hooks/useProjectRoles'
 import { AuthImage } from '../components/AuthImage'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
+import { Modal } from '../components/Modal'
 import { RequireProject } from '../components/RequireProject'
 import { useAppStore } from '../store/appStore'
 import { appConfirm } from '../store/dialogStore'
@@ -108,6 +109,7 @@ function AnnotateInner() {
 
   const [dataset, setDataset] = useState<Dataset | null>(null)
   const [datasetOptions, setDatasetOptions] = useState<Dataset[]>([])
+  const [datasetPickerOpen, setDatasetPickerOpen] = useState(false)
   const { is, run } = useActionPending()
   const [version, setVersion] = useState<Version | null>(null)
   const [snapshotEntries, setSnapshotEntries] = useState<VersionManifestEntry[]>(
@@ -770,11 +772,15 @@ function AnnotateInner() {
   /** 工作区切换数据集：先冲掉未保存，立刻进 loading，再写 storage + URL（换 id 清空 asset/version 子树）。 */
   const switchWorkspaceDataset = async (nextId: string) => {
     if (!projectId || !nextId || readOnly) return
-    if (nextId === datasetParam) return
+    if (nextId === datasetParam) {
+      setDatasetPickerOpen(false)
+      return
+    }
     const ok = await flushOnNavigate()
     if (!ok) return
     const meta = datasetOptions.find((d) => d.id === nextId)
     const name = meta?.name || ''
+    setDatasetPickerOpen(false)
     // 先卸掉当前画布，避免慢请求期间仍显示旧集内容
     setLoading(true)
     setLoadFailed(false)
@@ -800,33 +806,108 @@ function AnnotateInner() {
 
   const datasetSelectBusy = is('switch-dataset') || saving || loading
 
-  const renderDatasetSelect = (value: string | null) => (
-    <select
-      className="lt-select lt-annotate-dataset-select"
-      value={value || ''}
+  const renderDatasetTrigger = (label: string) => (
+    <button
+      type="button"
+      className="lt-btn lt-annotate-dataset-trigger"
       disabled={datasetSelectBusy}
-      aria-label="切换数据集"
+      aria-haspopup="dialog"
+      aria-expanded={datasetPickerOpen}
       aria-busy={datasetSelectBusy || undefined}
-      title={loading ? '正在加载数据集…' : '切换本项目数据集'}
-      onChange={(e) => {
-        const id = e.target.value
-        if (!id) return
-        void run('switch-dataset', async () => {
-          await switchWorkspaceDataset(id)
-        })
-      }}
+      title={loading ? '正在加载数据集…' : '打开弹层切换数据集'}
+      onClick={() => setDatasetPickerOpen(true)}
     >
-      {!value ? <option value="">选择数据集…</option> : null}
-      {value && !datasetOptions.some((d) => d.id === value) ? (
-        <option value={value}>{titleName}</option>
-      ) : null}
-      {datasetOptions.map((d) => (
-        <option key={d.id} value={d.id}>
-          {d.name}
-        </option>
-      ))}
-    </select>
+      <span className="lt-annotate-dataset-trigger-name">{label}</span>
+      <span className="lt-annotate-dataset-trigger-caret" aria-hidden>
+        ▾
+      </span>
+    </button>
   )
+
+  const datasetPickerModal =
+    !readOnly ? (
+      <Modal
+        open={datasetPickerOpen}
+        title="切换数据集"
+        onClose={() => {
+          if (!is('switch-dataset')) setDatasetPickerOpen(false)
+        }}
+        wide
+        footer={
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap',
+              justifyContent: 'flex-end',
+            }}
+          >
+            <Link
+              to="/datasets"
+              className="lt-btn"
+              onClick={() => setDatasetPickerOpen(false)}
+            >
+              前往数据集页
+            </Link>
+            <button
+              type="button"
+              className="lt-btn"
+              disabled={is('switch-dataset')}
+              onClick={() => setDatasetPickerOpen(false)}
+            >
+              取消
+            </button>
+          </div>
+        }
+      >
+        {datasetOptions.length === 0 ? (
+          <p style={{ margin: 0, color: 'var(--lt-fg-muted)' }}>
+            本项目暂无数据集，请先前往数据集页创建。
+          </p>
+        ) : (
+          <ul className="lt-annotate-dataset-picker">
+            {datasetOptions.map((d) => {
+              const current = d.id === datasetParam
+              const submitted = d.submitted_count ?? 0
+              const total = d.member_count ?? 0
+              return (
+                <li key={d.id}>
+                  <button
+                    type="button"
+                    className={
+                      current
+                        ? 'lt-annotate-dataset-picker-item current'
+                        : 'lt-annotate-dataset-picker-item'
+                    }
+                    disabled={datasetSelectBusy || current}
+                    onClick={() => {
+                      void run('switch-dataset', async () => {
+                        await switchWorkspaceDataset(d.id)
+                      })
+                    }}
+                  >
+                    <span className="lt-annotate-dataset-picker-name">
+                      {d.name}
+                      {current ? (
+                        <span className="lt-annotate-dataset-picker-badge">
+                          当前
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="lt-annotate-dataset-picker-meta mono">
+                      {submitted}/{total} 已提交
+                      {d.classes.length
+                        ? ` · ${d.classes.length} 类`
+                        : ' · 未启用类别'}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Modal>
+    ) : null
 
   /** 关页/刷新：尽力提交未保存改动（与切图一致，免最后一张再点提交）。 */
   const flushSubmitKeepalive = () => {
@@ -1324,31 +1405,36 @@ function AnnotateInner() {
 
   if (!versionParam && !datasetParam) {
     return (
-      <div style={{ padding: '1.25rem' }}>
-        <StateBlock
-          title="未选择数据集"
-          description={
-            datasetOptions.length > 0
-              ? '在下方选择本项目数据集进入标注，或前往数据集页管理。'
-              : '请先在数据集页创建数据集；或从版本页查看快照。'
-          }
-          action={
-            <div
-              style={{
-                display: 'flex',
-                gap: 8,
-                flexWrap: 'wrap',
-                alignItems: 'center',
-              }}
-            >
-              {datasetOptions.length > 0 ? renderDatasetSelect(null) : null}
-              <Link to="/datasets" className="lt-btn lt-btn-primary">
-                前往数据集
-              </Link>
-            </div>
-          }
-        />
-      </div>
+      <>
+        <div style={{ padding: '1.25rem' }}>
+          <StateBlock
+            title="未选择数据集"
+            description={
+              datasetOptions.length > 0
+                ? '点击下方按钮在弹层中选择本项目数据集，或前往数据集页管理。'
+                : '请先在数据集页创建数据集；或从版本页查看快照。'
+            }
+            action={
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                }}
+              >
+                {datasetOptions.length > 0
+                  ? renderDatasetTrigger('选择数据集…')
+                  : null}
+                <Link to="/datasets" className="lt-btn lt-btn-primary">
+                  前往数据集
+                </Link>
+              </div>
+            }
+          />
+        </div>
+        {datasetPickerModal}
+      </>
     )
   }
 
@@ -1384,59 +1470,64 @@ function AnnotateInner() {
 
   if (members.length === 0) {
     return (
-      <div style={{ padding: '1.25rem' }}>
-        <StateBlock
-          title={
-            readOnly
-              ? '该版本没有成员'
-              : memberScope === 'mine' || !isOwner
-                ? '没有分给你的成员'
-                : '数据集没有可标注成员'
-          }
-          description={
-            readOnly
-              ? '此快照为空。'
-              : memberScope === 'mine' || !isOwner
-                ? '请让负责人在数据集页把图片分配给你，或（负责人）切换到「全部」。'
-                : '请先将审查剩余帧或图片加入数据集；也可切换到其他数据集。'
-          }
-          action={
-            <div
-              style={{
-                display: 'flex',
-                gap: 8,
-                flexWrap: 'wrap',
-                alignItems: 'center',
-              }}
-            >
-              {!readOnly ? renderDatasetSelect(datasetParam) : null}
-              {isOwner && !editLocked ? (
-                <button
-                  type="button"
-                  className="lt-btn"
-                  onClick={() =>
-                    setMemberScope((s) => (s === 'mine' ? 'all' : 'mine'))
-                  }
-                >
-                  {memberScope === 'mine' ? '查看全部' : '只看我的'}
-                </button>
-              ) : null}
-              <Link
-                to={
-                  readOnly
-                    ? version?.id
-                      ? `/versions/${version.id}`
-                      : '/versions'
-                    : '/datasets'
-                }
-                className="lt-btn lt-btn-primary"
+      <>
+        <div style={{ padding: '1.25rem' }}>
+          <StateBlock
+            title={
+              readOnly
+                ? '该版本没有成员'
+                : memberScope === 'mine' || !isOwner
+                  ? '没有分给你的成员'
+                  : '数据集没有可标注成员'
+            }
+            description={
+              readOnly
+                ? '此快照为空。'
+                : memberScope === 'mine' || !isOwner
+                  ? '请让负责人在数据集页把图片分配给你，或（负责人）切换到「全部」。'
+                  : '请先将审查剩余帧或图片加入数据集；也可切换到其他数据集。'
+            }
+            action={
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                }}
               >
-                返回
-              </Link>
-            </div>
-          }
-        />
-      </div>
+                {!readOnly
+                  ? renderDatasetTrigger(dataset?.name || titleName)
+                  : null}
+                {isOwner && !editLocked ? (
+                  <button
+                    type="button"
+                    className="lt-btn"
+                    onClick={() =>
+                      setMemberScope((s) => (s === 'mine' ? 'all' : 'mine'))
+                    }
+                  >
+                    {memberScope === 'mine' ? '查看全部' : '只看我的'}
+                  </button>
+                ) : null}
+                <Link
+                  to={
+                    readOnly
+                      ? version?.id
+                        ? `/versions/${version.id}`
+                        : '/versions'
+                      : '/datasets'
+                  }
+                  className="lt-btn lt-btn-primary"
+                >
+                  返回
+                </Link>
+              </div>
+            }
+          />
+        </div>
+        {datasetPickerModal}
+      </>
     )
   }
 
@@ -1444,6 +1535,7 @@ function AnnotateInner() {
   const nh = asset?.height || 480
 
   return (
+    <>
     <div className="lt-annotate-stage">
       <header className="lt-annotate-topbar">
         <div
@@ -1464,7 +1556,7 @@ function AnnotateInner() {
               {titleName}
             </span>
           ) : (
-            renderDatasetSelect(datasetParam)
+            renderDatasetTrigger(dataset?.name || titleName)
           )}
         </div>
         <span className="lt-badge">
@@ -2021,6 +2113,8 @@ function AnnotateInner() {
         </aside>
       </div>
     </div>
+    {datasetPickerModal}
+    </>
   )
 }
 
