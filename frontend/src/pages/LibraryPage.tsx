@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
 import { logWarn } from '../lib/log'
@@ -34,8 +34,10 @@ import { appConfirm, appPrompt } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import {
   getStoredBrowseKind,
+  getStoredDatasetId,
   getStoredLibraryVideo,
   setStoredBrowseKind,
+  setStoredDataset,
   setStoredExtractJobId,
   setStoredLibrary,
   setStoredLibraryVideo,
@@ -132,6 +134,7 @@ function VideoDetailMeta({ asset }: { asset: Asset }) {
 function LibraryInner() {
   const projectId = useAppStore((s) => s.projectId)!
   const location = useLocation()
+  const navigate = useNavigate()
   const { canWrite, isOwner } = useProjectRoles(projectId)
   const [trail, setTrail] = useState<Library[]>([])
   const [childLibraries, setChildLibraries] = useState<Library[]>([])
@@ -184,6 +187,11 @@ function LibraryInner() {
   const [addOpen, setAddOpen] = useState(false)
   const [addView, setAddView] = useState<'choose' | 'server'>('choose')
   const [extractOpen, setExtractOpen] = useState(false)
+  /** 素材库视频 → 视频分类：先选集再跳转 */
+  const [videoClassifyPick, setVideoClassifyPick] = useState<{
+    video: Asset
+    datasetId: string
+  } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const currentParentId = library?.id ?? null
@@ -198,6 +206,46 @@ function LibraryInner() {
   const closeAddModal = () => {
     setAddOpen(false)
     setAddView('choose')
+  }
+
+  const classificationDatasets = datasets.filter((d) =>
+    (d.enabled_annotation_types || []).includes('classification'),
+  )
+
+  const openVideoClassifyPicker = (video: Asset) => {
+    const stored = getStoredDatasetId()
+    const preferred =
+      (stored && classificationDatasets.some((d) => d.id === stored)
+        ? stored
+        : null) ||
+      classificationDatasets[0]?.id ||
+      ''
+    setVideoClassifyPick({ video, datasetId: preferred })
+  }
+
+  const confirmVideoClassify = () => {
+    if (!videoClassifyPick?.datasetId) return
+    const ds = classificationDatasets.find(
+      (d) => d.id === videoClassifyPick.datasetId,
+    )
+    if (!ds) {
+      appToast.error('请选择已启用整图分类的数据集')
+      return
+    }
+    setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
+    setStoredLibraryVideo(
+      {
+        id: videoClassifyPick.video.id,
+        name: videoClassifyPick.video.filename,
+      },
+      { projectId },
+    )
+    const videoId = videoClassifyPick.video.id
+    const datasetId = ds.id
+    setVideoClassifyPick(null)
+    navigate(
+      `/annotate/video?dataset=${encodeURIComponent(datasetId)}&video=${encodeURIComponent(videoId)}`,
+    )
   }
 
   const openLibraryLightbox = (assetId: string) => {
@@ -1917,6 +1965,80 @@ function LibraryInner() {
           </Modal>
         </>
       )}
+      <Modal
+        open={videoClassifyPick != null}
+        title={
+          videoClassifyPick
+            ? `视频分类 · ${videoClassifyPick.video.filename}`
+            : '视频分类'
+        }
+        onClose={() => setVideoClassifyPick(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              className="lt-btn"
+              onClick={() => setVideoClassifyPick(null)}
+            >
+              取消
+            </button>
+            {classificationDatasets.length > 0 ? (
+              <button
+                type="button"
+                className="lt-btn lt-btn-primary"
+                disabled={!videoClassifyPick?.datasetId}
+                onClick={confirmVideoClassify}
+              >
+                进入视频分类
+              </button>
+            ) : (
+              <Link
+                to="/datasets"
+                className="lt-btn lt-btn-primary"
+                onClick={() => setVideoClassifyPick(null)}
+              >
+                去数据集启用整图分类
+              </Link>
+            )}
+          </>
+        }
+      >
+        {videoClassifyPick ? (
+          classificationDatasets.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+              本项目还没有启用「整图分类」的数据集。请先到数据集详情勾选整图分类，再从素材库对视频右键进入视频分类。不会自动创建数据集。
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gap: 10 }}>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                段标注会写入所选数据集；采样后帧进入该集并可发版导出 classify。
+              </p>
+              <label className="lt-field" style={{ display: 'grid', gap: 6 }}>
+                <span style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
+                  目标数据集
+                </span>
+                <select
+                  className="lt-select"
+                  value={videoClassifyPick.datasetId}
+                  onChange={(e) =>
+                    setVideoClassifyPick((prev) =>
+                      prev
+                        ? { ...prev, datasetId: e.target.value }
+                        : prev,
+                    )
+                  }
+                >
+                  {classificationDatasets.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )
+        ) : null}
+      </Modal>
       {assetMenu ? (
         <div
           className="lt-context-menu"
@@ -1925,16 +2047,28 @@ function LibraryInner() {
           onClick={(e) => e.stopPropagation()}
         >
           {assetMenu.asset.media_kind === 'video' ? (
-            <button
-              type="button"
-              onClick={() => {
-                const asset = assetMenu.asset
-                setAssetMenu(null)
-                void openExtractWorkspace(asset)
-              }}
-            >
-              抽帧
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const asset = assetMenu.asset
+                  setAssetMenu(null)
+                  void openExtractWorkspace(asset)
+                }}
+              >
+                抽帧
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const asset = assetMenu.asset
+                  setAssetMenu(null)
+                  openVideoClassifyPicker(asset)
+                }}
+              >
+                视频分类
+              </button>
+            </>
           ) : null}
           <button
             type="button"

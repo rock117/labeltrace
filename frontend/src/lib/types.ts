@@ -71,6 +71,24 @@ export type ExtractJob = {
   created_by: string
 }
 
+/** 视频分类时间段（单标签；采样后入集为 frame） */
+export type VideoClassifySegment = {
+  id: string
+  dataset_id: string
+  video_asset_id: string
+  class_id: string
+  start_ms: number
+  end_ms: number
+  interval_ms: number
+  max_frames: number | null
+  status: 'draft' | 'sampling' | 'ready' | 'failed' | string
+  stats: Record<string, unknown>
+  error_message: string | null
+  job_id: string | null
+  created_by: string
+  created_at?: string | null
+}
+
 /** 项目级抽帧任务（数据集入集用） */
 export type ProjectExtractJob = {
   id: string

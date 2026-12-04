@@ -67,8 +67,22 @@ def server_ingest_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, An
     return run_ingest(_UUID(str(raw)))
 
 
+def video_classify_sample_handler(
+    job_id: UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    from uuid import UUID as _UUID
+
+    from app.services.video_classify import run_video_classify_sample
+
+    raw = payload.get("segment_id")
+    if not raw:
+        raise ValueError("video_classify_sample 缺少 segment_id")
+    return run_video_classify_sample(_UUID(str(raw)))
+
+
 register_handler("echo", echo_handler)
 register_handler("frame_extract", frame_extract_handler)
 register_handler("yolo_export", yolo_export_handler)
 register_handler("yolo_import", yolo_import_handler)
 register_handler("server_ingest", server_ingest_handler)
+register_handler("video_classify_sample", video_classify_sample_handler)

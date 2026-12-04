@@ -339,6 +339,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | `version.py` | `dataset_versions` |
 | `dataset_import.py` | `dataset_imports` |
 | `frame_extract_job.py` | `frame_extract_jobs` |
+| `video_classify_segment.py` | `video_classify_segments` |
 | `ingest_run.py` | `ingest_runs` |
 | `job.py` | `jobs` |
 

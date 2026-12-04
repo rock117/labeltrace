@@ -1,0 +1,1349 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { classColorCss } from '../annotation/AnnotatorCanvas'
+import { AuthVideoThumb } from '../components/AuthVideoThumb'
+import { ListPager } from '../components/ListPager'
+import { LoadingBlock, StateBlock } from '../components/StateBlock'
+import { RequireProject } from '../components/RequireProject'
+import { formatError } from '../hooks/useAsync'
+import { useActionPending } from '../hooks/useActionPending'
+import { useProjectRoles } from '../hooks/useProjectRoles'
+import { api, assetContentUrl } from '../lib/api'
+import { logError } from '../lib/log'
+import type {
+  Asset,
+  AssetsPage,
+  Dataset,
+  DatasetClass,
+  Library,
+  VideoClassifySegment,
+} from '../lib/types'
+import {
+  getStoredDatasetId,
+  getStoredLibraryId,
+  setStoredDataset,
+  setStoredLibrary,
+  setStoredLibraryVideo,
+} from '../lib/workspaceStorage'
+import { useAppStore } from '../store/appStore'
+import { appToast } from '../store/toastStore'
+
+const VIDEO_PAGE = 40
+const DEFAULT_INTERVAL_MS = 1000
+const DEFAULT_MAX_FRAMES = 60
+const MIN_SEGMENT_MS = 200
+
+function fmtMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0:00'
+  const total = Math.floor(ms / 1000)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  const frac = Math.floor((ms % 1000) / 100)
+  return `${m}:${s.toString().padStart(2, '0')}.${frac}`
+}
+
+function statusLabel(s: string): string {
+  if (s === 'draft') return '草稿'
+  if (s === 'sampling') return '采样中'
+  if (s === 'ready') return '已入集'
+  if (s === 'failed') return '失败'
+  return s
+}
+
+function VideoClassifyInner() {
+  const projectId = useAppStore((s) => s.projectId)
+  const { canWrite, isViewerOnly, loading: rolesLoading } =
+    useProjectRoles(projectId)
+  const [params, setParams] = useSearchParams()
+  const datasetParam =
+    params.get('dataset') || getStoredDatasetId() || null
+  const videoParam = params.get('video')
+  const { is, run } = useActionPending()
+
+  const [dataset, setDataset] = useState<Dataset | null>(null)
+  const [loadingDs, setLoadingDs] = useState(true)
+  const [libraries, setLibraries] = useState<Library[]>([])
+  const [libraryId, setLibraryId] = useState<string | null>(
+    () => getStoredLibraryId(),
+  )
+  const [videos, setVideos] = useState<Asset[]>([])
+  const [videosTotal, setVideosTotal] = useState(0)
+  const [videosPage, setVideosPage] = useState(0)
+  const [loadingVideos, setLoadingVideos] = useState(false)
+  const [video, setVideo] = useState<Asset | null>(null)
+  const [segments, setSegments] = useState<VideoClassifySegment[]>([])
+  const [selectedSegId, setSelectedSegId] = useState<string | null>(null)
+  const [activeClassId, setActiveClassId] = useState<string | null>(null)
+  const [intervalMs, setIntervalMs] = useState(DEFAULT_INTERVAL_MS)
+  const [maxFrames, setMaxFrames] = useState(DEFAULT_MAX_FRAMES)
+
+  const videoElRef = useRef<HTMLVideoElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const [durationMs, setDurationMs] = useState(0)
+  const [currentMs, setCurrentMs] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  /** 已点「开始标注」的起点；null = 未在标注中 */
+  const [markStartMs, setMarkStartMs] = useState<number | null>(null)
+  /** 右侧时间段右键菜单（改分类） */
+  const [segMenu, setSegMenu] = useState<{
+    x: number
+    y: number
+    segId: string
+  } | null>(null)
+  /** 时间轴空白处 / 播放头拖拽 scrub */
+  const [scrubbing, setScrubbing] = useState(false)
+  const scrubRef = useRef<{ wasPlaying: boolean } | null>(null)
+  const dragRef = useRef<{
+    mode: 'move' | 'resize-start' | 'resize-end'
+    segId: string
+    originX: number
+    originMs: number
+    startMs: number
+    endMs: number
+    moved: boolean
+  } | null>(null)
+  const segmentsRef = useRef(segments)
+  segmentsRef.current = segments
+  const currentMsRef = useRef(currentMs)
+  currentMsRef.current = currentMs
+
+  const classes = useMemo(
+    () => (dataset?.classes ? [...dataset.classes] : []),
+    [dataset],
+  )
+  const classMap = useMemo(() => {
+    const m = new Map<string, DatasetClass>()
+    for (const c of classes) m.set(c.id, c)
+    return m
+  }, [classes])
+  const hasClassification = Boolean(
+    dataset?.enabled_annotation_types?.includes('classification'),
+  )
+  const editLocked = isViewerOnly || !canWrite
+
+  const selectedSeg = useMemo(
+    () => segments.find((s) => s.id === selectedSegId) ?? null,
+    [segments, selectedSegId],
+  )
+
+  const setVideoParam = useCallback(
+    (id: string | null) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (id) next.set('video', id)
+          else next.delete('video')
+          if (datasetParam) next.set('dataset', datasetParam)
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [datasetParam, setParams],
+  )
+
+  // 加载数据集
+  useEffect(() => {
+    if (!projectId || !datasetParam) {
+      setDataset(null)
+      setLoadingDs(false)
+      return
+    }
+    let cancelled = false
+    setLoadingDs(true)
+    void (async () => {
+      try {
+        const ds = await api<Dataset>(`/v1/datasets/${datasetParam}`)
+        if (cancelled) return
+        if (ds.project_id !== projectId) {
+          setDataset(null)
+          appToast.error('数据集不属于当前项目')
+          return
+        }
+        setDataset(ds)
+        setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
+        if (!activeClassId && ds.classes?.[0]) {
+          setActiveClassId(ds.classes[0].id)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          logError('video_classify_dataset_load_failed', err, {
+            datasetId: datasetParam,
+          })
+          setDataset(null)
+          appToast.error(formatError(err) || '加载数据集失败')
+        }
+      } finally {
+        if (!cancelled) setLoadingDs(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅跟 dataset/project
+  }, [projectId, datasetParam])
+
+  // 素材库列表
+  useEffect(() => {
+    if (!projectId) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const libs = await api<Library[]>(
+          `/v1/projects/${projectId}/libraries`,
+        )
+        if (cancelled) return
+        setLibraries(libs)
+        const stored = getStoredLibraryId()
+        const ok = stored && libs.some((l) => l.id === stored)
+        if (ok) setLibraryId(stored)
+        else if (libs[0]) {
+          setLibraryId(libs[0].id)
+          setStoredLibrary(libs[0].id, libs[0].name)
+        } else setLibraryId(null)
+      } catch (err) {
+        if (!cancelled) {
+          logError('video_classify_libraries_failed', err, { projectId })
+          appToast.error(formatError(err) || '加载素材库失败')
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
+
+  // 视频分页
+  useEffect(() => {
+    if (!libraryId) {
+      setVideos([])
+      setVideosTotal(0)
+      return
+    }
+    let cancelled = false
+    setLoadingVideos(true)
+    void (async () => {
+      try {
+        const page = await api<AssetsPage>(
+          `/v1/libraries/${libraryId}/assets?media_kind=video&limit=${VIDEO_PAGE}&offset=${videosPage * VIDEO_PAGE}`,
+        )
+        if (cancelled) return
+        setVideos(page.items)
+        setVideosTotal(page.total)
+        const lib = libraries.find((l) => l.id === libraryId)
+        if (lib) setStoredLibrary(lib.id, lib.name)
+      } catch (err) {
+        if (!cancelled) {
+          logError('video_classify_videos_failed', err, { libraryId })
+          appToast.error(formatError(err) || '加载视频失败')
+        }
+      } finally {
+        if (!cancelled) setLoadingVideos(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [libraryId, videosPage, libraries])
+
+  // 选中视频（URL / 列表）
+  useEffect(() => {
+    if (!videoParam) {
+      setVideo(null)
+      return
+    }
+    const fromList = videos.find((v) => v.id === videoParam)
+    if (fromList) {
+      setVideo(fromList)
+      setStoredLibraryVideo(fromList.id, fromList.filename)
+      setDurationMs(fromList.duration_ms ?? 0)
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      try {
+        const a = await api<Asset>(`/v1/assets/${videoParam}`)
+        if (cancelled) return
+        if (a.project_id !== projectId || a.media_kind !== 'video') {
+          setVideo(null)
+          setVideoParam(null)
+          return
+        }
+        setVideo(a)
+        setStoredLibraryVideo(a.id, a.filename)
+        setDurationMs(a.duration_ms ?? 0)
+      } catch (err) {
+        if (!cancelled) {
+          logError('video_classify_video_load_failed', err, {
+            videoId: videoParam,
+          })
+          setVideo(null)
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [videoParam, videos, projectId, setVideoParam])
+
+  const reloadSegments = useCallback(async () => {
+    if (!dataset?.id || !video?.id) {
+      setSegments([])
+      return
+    }
+    try {
+      const rows = await api<VideoClassifySegment[]>(
+        `/v1/datasets/${dataset.id}/video-classify-segments?video_asset_id=${video.id}`,
+      )
+      setSegments(rows)
+    } catch (err) {
+      logError('video_classify_segments_failed', err, {
+        datasetId: dataset.id,
+        videoId: video.id,
+      })
+      appToast.error(formatError(err) || '加载时间段失败')
+    }
+  }, [dataset?.id, video?.id])
+
+  useEffect(() => {
+    void reloadSegments()
+    setSelectedSegId(null)
+    setMarkStartMs(null)
+  }, [reloadSegments])
+
+  // 采样中轮询
+  useEffect(() => {
+    const sampling = segments.some((s) => s.status === 'sampling')
+    if (!sampling) return
+    const t = window.setInterval(() => {
+      void reloadSegments()
+    }, 1500)
+    return () => window.clearInterval(t)
+  }, [segments, reloadSegments])
+
+  const seekTo = (ms: number) => {
+    const el = videoElRef.current
+    if (!el) return
+    const maxMs =
+      durationMs > 0
+        ? durationMs
+        : Number.isFinite(el.duration)
+          ? Math.round(el.duration * 1000)
+          : Number.POSITIVE_INFINITY
+    const clamped = Math.max(0, Math.min(ms, maxMs))
+    el.currentTime = clamped / 1000
+    setCurrentMs(clamped)
+    currentMsRef.current = clamped
+  }
+
+  const togglePlay = useCallback(() => {
+    const el = videoElRef.current
+    if (!el) return
+    if (el.paused) void el.play()
+    else el.pause()
+  }, [])
+
+  const pxToMs = (clientX: number): number => {
+    const track = trackRef.current
+    if (!track || durationMs <= 0) return 0
+    const rect = track.getBoundingClientRect()
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+    return Math.round(ratio * durationMs)
+  }
+
+  /** 读播放器当前时刻；暂停/未播也可打点 */
+  const readPlayheadMs = () => {
+    const el = videoElRef.current
+    if (el && Number.isFinite(el.currentTime)) {
+      const ms = Math.max(0, Math.round(el.currentTime * 1000))
+      setCurrentMs(ms)
+      currentMsRef.current = ms
+      return ms
+    }
+    return currentMsRef.current
+  }
+
+  /** 按素材 fps 估一步（约一帧）；步进后暂停。与「播放」不冲突：再点播放从当前位置继续 */
+  const stepFrame = useCallback(
+    (dir: -1 | 1) => {
+      const el = videoElRef.current
+      if (!el) return
+      const fps = video?.fps && video.fps > 0 ? video.fps : 25
+      const stepMs = Math.max(1, Math.round(1000 / fps))
+      const cur = readPlayheadMs()
+      seekTo(cur + dir * stepMs)
+      if (!el.paused) el.pause()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [video?.fps, durationMs],
+  )
+
+  const createSegment = useCallback(
+    async (startMs: number, endMs: number) => {
+      if (!dataset || !video || !activeClassId || editLocked) return false
+      if (!(endMs > startMs)) return false
+      let b = endMs
+      if (durationMs > 0) b = Math.min(b, durationMs)
+      if (!(b > startMs)) return false
+      let ok = false
+      await run('create', async () => {
+        try {
+          const row = await api<VideoClassifySegment>(
+            `/v1/datasets/${dataset.id}/video-classify-segments`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                video_asset_id: video.id,
+                class_id: activeClassId,
+                start_ms: startMs,
+                end_ms: b,
+                interval_ms: intervalMs,
+                max_frames: maxFrames,
+              }),
+            },
+          )
+          setSegments((prev) =>
+            [...prev, row].sort((x, y) => x.start_ms - y.start_ms),
+          )
+          setSelectedSegId(row.id)
+          appToast.success('已创建时间段')
+          ok = true
+        } catch (err) {
+          logError('video_classify_create_failed', err, {
+            datasetId: dataset.id,
+          })
+          appToast.error(formatError(err) || '创建失败')
+        }
+      })
+      return ok
+    },
+    [
+      dataset,
+      video,
+      activeClassId,
+      editLocked,
+      durationMs,
+      intervalMs,
+      maxFrames,
+      run,
+    ],
+  )
+
+  const marking = markStartMs != null
+  // 可用性只跟「是否已开始 / 选类 / 保存中」有关，与播放/暂停无关
+  const canStartMark =
+    !editLocked && Boolean(video && activeClassId) && !marking && !is('create')
+  const canEndMark = !editLocked && marking && !is('create')
+  const canCancelMark = !editLocked && marking && !is('create')
+
+  const startMark = () => {
+    if (!canStartMark) {
+      if (!activeClassId) appToast.error('请先选择标注类别')
+      else if (!video) appToast.error('请先选择视频')
+      return
+    }
+    setMarkStartMs(readPlayheadMs())
+  }
+
+  const cancelMark = () => {
+    if (!canCancelMark) return
+    setMarkStartMs(null)
+  }
+
+  const endMark = () => {
+    if (!canEndMark || markStartMs == null) return
+    if (!activeClassId) {
+      appToast.error('请先选择标注类别')
+      return
+    }
+    const endMs = readPlayheadMs()
+    if (!(endMs > markStartMs)) {
+      appToast.error('结束时间必须晚于开始时间')
+      return
+    }
+    void (async () => {
+      const ok = await createSegment(markStartMs, endMs)
+      if (ok) setMarkStartMs(null)
+    })()
+  }
+
+  const patchSegment = useCallback(
+    async (
+      segId: string,
+      body: Record<string, unknown>,
+      key = `patch:${segId}`,
+    ) => {
+      if (editLocked) return
+      await run(key, async () => {
+        try {
+          const row = await api<VideoClassifySegment>(
+            `/v1/video-classify-segments/${segId}`,
+            { method: 'PATCH', body: JSON.stringify(body) },
+          )
+          setSegments((prev) =>
+            prev
+              .map((s) => (s.id === segId ? row : s))
+              .sort((x, y) => x.start_ms - y.start_ms),
+          )
+        } catch (err) {
+          logError('video_classify_patch_failed', err, { segmentId: segId })
+          appToast.error(formatError(err) || '更新失败')
+          await reloadSegments()
+        }
+      })
+    },
+    [editLocked, run, reloadSegments],
+  )
+
+  const patchSegmentRef = useRef(patchSegment)
+  patchSegmentRef.current = patchSegment
+
+  const deleteSegment = async (segId: string) => {
+    if (editLocked) return
+    await run(`delete:${segId}`, async () => {
+      try {
+        await api(`/v1/video-classify-segments/${segId}`, { method: 'DELETE' })
+        setSegments((prev) => prev.filter((s) => s.id !== segId))
+        if (selectedSegId === segId) setSelectedSegId(null)
+        appToast.success('已删除')
+      } catch (err) {
+        logError('video_classify_delete_failed', err, { segmentId: segId })
+        appToast.error(formatError(err) || '删除失败')
+      }
+    })
+  }
+
+  const sampleSegment = async (segId: string) => {
+    if (editLocked) return
+    await run(`sample:${segId}`, async () => {
+      try {
+        const row = await api<VideoClassifySegment>(
+          `/v1/video-classify-segments/${segId}/sample`,
+          { method: 'POST' },
+        )
+        setSegments((prev) => prev.map((s) => (s.id === segId ? row : s)))
+        appToast.success('已开始采样入集')
+      } catch (err) {
+        logError('video_classify_sample_failed', err, { segmentId: segId })
+        appToast.error(formatError(err) || '采样失败')
+      }
+    })
+  }
+
+  // 键盘：Space 播停；, / ← 上一帧；. / → 下一帧；Delete 删段
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        togglePlay()
+        return
+      }
+      if (e.key === ',' || e.key === 'ArrowLeft') {
+        e.preventDefault()
+        stepFrame(-1)
+        return
+      }
+      if (e.key === '.' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        stepFrame(1)
+        return
+      }
+      if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedSeg &&
+        (selectedSeg.status === 'draft' || selectedSeg.status === 'failed') &&
+        !editLocked
+      ) {
+        e.preventDefault()
+        void deleteSegment(selectedSeg.id)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // 点类别只切换「下一段要用的类」，不改已建段；已建段改类走右侧右键
+  const onPickClass = (classId: string) => {
+    setActiveClassId(classId)
+  }
+
+  useEffect(() => {
+    if (!segMenu) return
+    const close = () => setSegMenu(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [segMenu])
+
+  const beginScrub = (e: ReactPointerEvent, clientX: number) => {
+    if (durationMs <= 0 || dragRef.current) return
+    e.preventDefault()
+    e.stopPropagation()
+    const el = videoElRef.current
+    const wasPlaying = Boolean(el && !el.paused)
+    if (el && wasPlaying) el.pause()
+    scrubRef.current = { wasPlaying }
+    setScrubbing(true)
+    // 统一由轨道接住后续 move/up，避免点在播放头上时丢失拖动
+    trackRef.current?.setPointerCapture?.(e.pointerId)
+    seekTo(pxToMs(clientX))
+  }
+
+  const onTrackScrubMove = (e: ReactPointerEvent) => {
+    if (!scrubRef.current) return
+    seekTo(pxToMs(e.clientX))
+  }
+
+  const endScrub = (e: ReactPointerEvent) => {
+    const s = scrubRef.current
+    if (!s) return
+    scrubRef.current = null
+    setScrubbing(false)
+    try {
+      trackRef.current?.releasePointerCapture?.(e.pointerId)
+    } catch {
+      // capture 可能已释放
+    }
+    seekTo(pxToMs(e.clientX))
+    if (s.wasPlaying) {
+      const el = videoElRef.current
+      if (el) void el.play()
+    }
+  }
+
+  const onTrackPointerDownEmpty = (e: ReactPointerEvent) => {
+    // 点空白轴：拖动 scrub；建段走开始/结束按钮
+    if ((e.target as HTMLElement).closest('.lt-vcls-seg')) return
+    beginScrub(e, e.clientX)
+  }
+
+  const onTrackPointerDown = (
+    e: ReactPointerEvent,
+    mode: 'move' | 'resize-start' | 'resize-end',
+    seg: VideoClassifySegment,
+  ) => {
+    if (editLocked || durationMs <= 0) return
+    if (seg.status === 'ready' || seg.status === 'sampling') {
+      setSelectedSegId(seg.id)
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+    ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+    const ms = pxToMs(e.clientX)
+    setSelectedSegId(seg.id)
+    dragRef.current = {
+      mode,
+      segId: seg.id,
+      originX: e.clientX,
+      originMs: ms,
+      startMs: seg.start_ms,
+      endMs: seg.end_ms,
+      moved: false,
+    }
+  }
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const d = dragRef.current
+      if (!d) return
+      const ms = pxToMs(e.clientX)
+      if (Math.abs(e.clientX - d.originX) > 3) d.moved = true
+      let start = d.startMs
+      let end = d.endMs
+      if (d.mode === 'resize-start') {
+        start = Math.min(ms, end - MIN_SEGMENT_MS)
+      } else if (d.mode === 'resize-end') {
+        end = Math.max(ms, start + MIN_SEGMENT_MS)
+      } else {
+        const shift = ms - d.originMs
+        start = d.startMs + shift
+        end = d.endMs + shift
+        if (start < 0) {
+          end -= start
+          start = 0
+        }
+        if (durationMs > 0 && end > durationMs) {
+          const over = end - durationMs
+          start -= over
+          end = durationMs
+        }
+      }
+      start = Math.max(0, start)
+      end = durationMs > 0 ? Math.min(durationMs, end) : end
+      if (end - start < MIN_SEGMENT_MS) return
+      setSegments((prev) =>
+        prev.map((s) =>
+          s.id === d.segId ? { ...s, start_ms: start, end_ms: end } : s,
+        ),
+      )
+      seekTo(d.mode === 'resize-start' ? start : end)
+    }
+    const onUp = () => {
+      const d = dragRef.current
+      dragRef.current = null
+      if (!d || !d.moved) return
+      const seg = segmentsRef.current.find((s) => s.id === d.segId)
+      if (!seg) return
+      void patchSegmentRef.current(seg.id, {
+        start_ms: seg.start_ms,
+        end_ms: seg.end_ms,
+      })
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+  }, [durationMs])
+
+  const videoPageCount = Math.max(1, Math.ceil(videosTotal / VIDEO_PAGE))
+
+  if (!datasetParam) {
+    return (
+      <StateBlock
+        title="未选择数据集"
+        description="请从素材库对视频右键选择「视频分类」，并选定已启用整图分类的数据集。"
+        action={
+          <Link to="/library" className="lt-btn lt-btn-primary">
+            去素材库
+          </Link>
+        }
+      />
+    )
+  }
+
+  if (loadingDs || rolesLoading) {
+    return <LoadingBlock label="加载数据集…" />
+  }
+
+  if (!dataset) {
+    return (
+      <StateBlock
+        title="数据集不可用"
+        description="无法加载该数据集，请返回重试。"
+        action={
+          <Link to="/datasets" className="lt-btn">
+            返回数据集
+          </Link>
+        }
+      />
+    )
+  }
+
+  if (!hasClassification) {
+    return (
+      <StateBlock
+        title="未启用整图分类"
+        description="请先在该数据集详情启用「整图分类」，再从素材库对视频右键进入视频分类。"
+        action={
+          <Link to="/datasets" className="lt-btn lt-btn-primary">
+            去数据集
+          </Link>
+        }
+      />
+    )
+  }
+
+  return (
+    <div className="lt-annotate-stage lt-vcls">
+      <header className="lt-annotate-topbar">
+        <div className="lt-annotate-topbar-title">
+          <span className="lt-ann-kicker">视频分类</span>
+          <span>{dataset.name}</span>
+        </div>
+        <span className="lt-annotate-topbar-meta">
+          先选类别 → 开始/结束标注 · Space 播停 · ,/. 或 ←/→ 逐帧 · Del 删草稿段
+        </span>
+        <div className="lt-annotate-topbar-actions">
+          <Link
+            to={`/annotate?dataset=${dataset.id}`}
+            className="lt-btn"
+          >
+            检测标注台
+          </Link>
+          <Link to="/datasets" className="lt-btn">
+            数据集
+          </Link>
+        </div>
+      </header>
+
+      <div className="lt-vcls-body">
+        <aside className="lt-vcls-videos" aria-label="视频列表">
+          <label className="lt-vcls-field">
+            <span>素材库</span>
+            <select
+              value={libraryId ?? ''}
+              onChange={(e) => {
+                const id = e.target.value || null
+                setLibraryId(id)
+                setVideosPage(0)
+                const lib = libraries.find((l) => l.id === id)
+                if (lib) setStoredLibrary(lib.id, lib.name)
+              }}
+            >
+              {libraries.length === 0 ? (
+                <option value="">无素材库</option>
+              ) : (
+                libraries.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          {loadingVideos ? (
+            <div className="lt-muted" style={{ padding: 8 }}>
+              加载视频…
+            </div>
+          ) : videos.length === 0 ? (
+            <div className="lt-muted" style={{ padding: 8, fontSize: 13 }}>
+              本库暂无视频。请先在素材库上传。
+            </div>
+          ) : (
+            <ul className="lt-vcls-video-list">
+              {videos.map((v) => {
+                const active = video?.id === v.id
+                return (
+                  <li key={v.id}>
+                    <button
+                      type="button"
+                      className={
+                        active
+                          ? 'lt-vcls-video-item active'
+                          : 'lt-vcls-video-item'
+                      }
+                      onClick={() => setVideoParam(v.id)}
+                    >
+                      <AuthVideoThumb assetId={v.id} width={72} height={40} />
+                      <span className="lt-vcls-video-meta">
+                        <span className="lt-vcls-video-name">{v.filename}</span>
+                        <span className="mono">
+                          {v.duration_ms != null
+                            ? fmtMs(v.duration_ms)
+                            : '—'}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <ListPager
+            page={videosPage}
+            pageCount={videoPageCount}
+            total={videosTotal}
+            unit="个视频"
+            onPrev={() => setVideosPage((p) => Math.max(0, p - 1))}
+            onNext={() =>
+              setVideosPage((p) => Math.min(videoPageCount - 1, p + 1))
+            }
+          />
+        </aside>
+
+        <section className="lt-vcls-main">
+          {!video ? (
+            <StateBlock
+              title="选择视频"
+              description="从左侧点选视频，选好类别后边播边点「开始标注 / 结束标注」。"
+            />
+          ) : (
+            <>
+              <div className="lt-vcls-player">
+                <video
+                  ref={videoElRef}
+                  key={video.id}
+                  src={assetContentUrl(video.id)}
+                  playsInline
+                  preload="metadata"
+                  onLoadedMetadata={(e) => {
+                    const d = e.currentTarget.duration
+                    if (Number.isFinite(d) && d > 0) {
+                      setDurationMs(Math.round(d * 1000))
+                    }
+                  }}
+                  onTimeUpdate={(e) => {
+                    if (scrubRef.current) return
+                    setCurrentMs(
+                      Math.round(e.currentTarget.currentTime * 1000),
+                    )
+                  }}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  onClick={togglePlay}
+                />
+                <div className="lt-vcls-player-bar">
+                  <div className="lt-vcls-transport">
+                    <button
+                      type="button"
+                      className="lt-btn lt-vcls-transport-btn"
+                      title="上一帧（, 或 ←）"
+                      aria-label="上一帧"
+                      disabled={!video}
+                      onClick={() => stepFrame(-1)}
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 2.5h1.5v11H3zm3.2 5.3 7.3-4.5v9z" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="lt-btn lt-btn-primary lt-vcls-transport-btn lt-vcls-play-btn"
+                      onClick={togglePlay}
+                      title="播放 / 暂停（Space）"
+                      aria-label={playing ? '暂停' : '播放'}
+                    >
+                      {playing ? (
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 16 16"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <path d="M4 2.5h3v11H4zm5 0h3v11H9z" />
+                        </svg>
+                      ) : (
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 16 16"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <path d="M4.2 2.4v11.2L13.5 8z" />
+                        </svg>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="lt-btn lt-vcls-transport-btn"
+                      title="下一帧（. 或 →）"
+                      aria-label="下一帧"
+                      disabled={!video}
+                      onClick={() => stepFrame(1)}
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path d="M11.5 2.5H13v11h-1.5zm-8.7.8v9l7.3-4.5z" />
+                      </svg>
+                    </button>
+                  </div>
+                  <span className="mono lt-vcls-time">
+                    {fmtMs(currentMs)} / {fmtMs(durationMs)}
+                    {video?.fps && video.fps > 0
+                      ? ` · ${video.fps.toFixed(video.fps % 1 ? 2 : 0)} fps`
+                      : ''}
+                  </span>
+                  {!editLocked ? (
+                    <div className="lt-vcls-mark-actions">
+                      <button
+                        type="button"
+                        className="lt-btn lt-btn-primary"
+                        disabled={!canStartMark}
+                        title={
+                          marking
+                            ? '已开始，请结束或取消'
+                            : !activeClassId
+                              ? '请先选择类别'
+                              : '记下当前时刻为起点（播/停均可）'
+                        }
+                        onClick={startMark}
+                      >
+                        开始标注
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn lt-btn-primary"
+                        disabled={!canEndMark}
+                        title={
+                          !marking
+                            ? '请先开始标注'
+                            : is('create')
+                              ? '保存中'
+                              : '记下当前时刻为终点（播/停均可；须晚于起点）'
+                        }
+                        onClick={endMark}
+                      >
+                        {is('create') ? '保存中…' : '结束标注'}
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={!canCancelMark}
+                        title={
+                          marking ? '清除起点，退出标注中' : '尚未开始标注'
+                        }
+                        onClick={cancelMark}
+                      >
+                        取消开始标注
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+                {marking ? (
+                  <div className="lt-vcls-mark-status">
+                    标注中 ·{' '}
+                    {classMap.get(activeClassId ?? '')?.name ?? '未选类'} · 起点{' '}
+                    <span className="mono">{fmtMs(markStartMs)}</span>
+                    {' → 当前 '}
+                    <span className="mono">{fmtMs(currentMs)}</span>
+                    {!(currentMs > markStartMs) ? (
+                      <span className="lt-vcls-mark-warn">
+                        {' '}
+                        · 结束须晚于开始
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div
+                className={`lt-vcls-track${scrubbing ? ' is-scrubbing' : ''}`}
+                ref={trackRef}
+                onPointerDown={onTrackPointerDownEmpty}
+                onPointerMove={onTrackScrubMove}
+                onPointerUp={endScrub}
+                onPointerCancel={endScrub}
+                role="slider"
+                aria-label="播放进度，拖动可跳转"
+                aria-valuemin={0}
+                aria-valuemax={Math.max(0, durationMs)}
+                aria-valuenow={currentMs}
+                title="点击或拖动跳转；按住拖动可来回 scrub"
+              >
+                <div
+                  className="lt-vcls-playhead"
+                  style={{
+                    left:
+                      durationMs > 0
+                        ? `${(currentMs / durationMs) * 100}%`
+                        : 0,
+                  }}
+                />
+                {marking &&
+                durationMs > 0 &&
+                currentMs > markStartMs ? (
+                  <div
+                    className="lt-vcls-seg draft"
+                    style={{
+                      left: `${(markStartMs / durationMs) * 100}%`,
+                      width: `${
+                        ((currentMs - markStartMs) / durationMs) * 100
+                      }%`,
+                      background: classColorCss(
+                        classMap.get(activeClassId ?? ''),
+                        classes.findIndex((c) => c.id === activeClassId),
+                      ),
+                    }}
+                  />
+                ) : marking && durationMs > 0 ? (
+                  <div
+                    className="lt-vcls-mark-start"
+                    style={{
+                      left: `${(markStartMs / durationMs) * 100}%`,
+                    }}
+                    title={`起点 ${fmtMs(markStartMs)}`}
+                  />
+                ) : null}
+                {segments.map((seg) => {
+                  if (durationMs <= 0) return null
+                  const left = (seg.start_ms / durationMs) * 100
+                  const width =
+                    ((seg.end_ms - seg.start_ms) / durationMs) * 100
+                  const cls = classMap.get(seg.class_id)
+                  const idx = classes.findIndex((c) => c.id === seg.class_id)
+                  const color = classColorCss(cls, idx >= 0 ? idx : 0)
+                  const selected = seg.id === selectedSegId
+                  const locked =
+                    seg.status === 'ready' || seg.status === 'sampling'
+                  return (
+                    <div
+                      key={seg.id}
+                      className={`lt-vcls-seg${selected ? ' selected' : ''}${
+                        locked ? ' locked' : ''
+                      }`}
+                      style={{
+                        left: `${left}%`,
+                        width: `${Math.max(width, 0.4)}%`,
+                        background: color,
+                      }}
+                      title={`${cls?.name ?? '?'} ${fmtMs(seg.start_ms)}–${fmtMs(seg.end_ms)}`}
+                      onPointerDown={(e) =>
+                        onTrackPointerDown(e, 'move', seg)
+                      }
+                    >
+                      {!locked && !editLocked ? (
+                        <>
+                          <span
+                            className="lt-vcls-handle start"
+                            onPointerDown={(e) =>
+                              onTrackPointerDown(e, 'resize-start', seg)
+                            }
+                          />
+                          <span
+                            className="lt-vcls-handle end"
+                            onPointerDown={(e) =>
+                              onTrackPointerDown(e, 'resize-end', seg)
+                            }
+                          />
+                        </>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+              <p className="lt-vcls-hint">
+                {editLocked
+                  ? '只读：可浏览时间段'
+                  : marking
+                    ? '调到起点之后的时刻再点「结束标注」（播/停均可）；点错用「取消开始标注」'
+                    : activeClassId
+                      ? `当前类「${classMap.get(activeClassId)?.name ?? ''}」· 调到目标时刻点「开始标注」（播/停均可）`
+                      : '请先在右侧选择标注类别'}
+              </p>
+            </>
+          )}
+        </section>
+
+        <aside className="lt-vcls-side" aria-label="类别与时间段">
+          <h3>类别</h3>
+          {classes.length === 0 ? (
+            <p className="lt-muted" style={{ fontSize: 13 }}>
+              数据集未启用类别。请到 YOLO 类别页创建并启用。
+            </p>
+          ) : (
+            <>
+              <p className="lt-muted" style={{ fontSize: 12, margin: '0 0 0.4rem' }}>
+                仅决定下一段类别；已建段请右键「改分类」
+              </p>
+              <div className="lt-vcls-classes">
+                {classes.map((c, i) => {
+                  const active = c.id === activeClassId
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`lt-btn lt-annotate-class${
+                        active ? ' active' : ''
+                      }`}
+                      style={{
+                        borderLeft: `3px solid ${classColorCss(c, i)}`,
+                      }}
+                      disabled={editLocked && !active}
+                      onClick={() => onPickClass(c.id)}
+                    >
+                      {c.name}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
+
+          <h3>采样参数</h3>
+          <div className="lt-vcls-params">
+            <label>
+              间隔 (ms)
+              <input
+                type="number"
+                min={100}
+                step={100}
+                value={intervalMs}
+                disabled={editLocked}
+                onChange={(e) =>
+                  setIntervalMs(
+                    Math.max(100, Number(e.target.value) || DEFAULT_INTERVAL_MS),
+                  )
+                }
+              />
+            </label>
+            <label>
+              上限帧数
+              <input
+                type="number"
+                min={1}
+                value={maxFrames}
+                disabled={editLocked}
+                onChange={(e) =>
+                  setMaxFrames(
+                    Math.max(1, Number(e.target.value) || DEFAULT_MAX_FRAMES),
+                  )
+                }
+              />
+            </label>
+          </div>
+
+          <h3>时间段</h3>
+          {segments.length === 0 ? (
+            <p className="lt-muted" style={{ fontSize: 13 }}>
+              尚无时间段。选好类别后，播放中点「开始标注」再点「结束标注」。
+            </p>
+          ) : (
+            <ul className="lt-vcls-seg-list">
+              {segments.map((seg) => {
+                const cls = classMap.get(seg.class_id)
+                const idx = classes.findIndex((c) => c.id === seg.class_id)
+                const selected = seg.id === selectedSegId
+                const canEdit =
+                  !editLocked &&
+                  (seg.status === 'draft' || seg.status === 'failed')
+                const samplingPending = is(`sample:${seg.id}`)
+                return (
+                  <li
+                    key={seg.id}
+                    className={
+                      selected
+                        ? 'lt-vcls-seg-row selected'
+                        : 'lt-vcls-seg-row'
+                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      setSelectedSegId(seg.id)
+                      if (!canEdit) {
+                        appToast.info('已入集或采样中的段不能改分类')
+                        return
+                      }
+                      setSegMenu({
+                        x: e.clientX,
+                        y: e.clientY,
+                        segId: seg.id,
+                      })
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="lt-vcls-seg-row-main"
+                      onClick={() => {
+                        setSelectedSegId(seg.id)
+                        seekTo(seg.start_ms)
+                      }}
+                    >
+                      <span
+                        className="lt-vcls-swatch"
+                        style={{
+                          background: classColorCss(cls, idx >= 0 ? idx : 0),
+                        }}
+                      />
+                      <span>
+                        <strong>{cls?.name ?? '未知类'}</strong>
+                        <span className="mono">
+                          {' '}
+                          {fmtMs(seg.start_ms)}–{fmtMs(seg.end_ms)}
+                        </span>
+                        <br />
+                        <span className="lt-muted">
+                          {statusLabel(seg.status)}
+                          {seg.status === 'ready' &&
+                          seg.stats?.sampled_count != null
+                            ? ` · ${String(seg.stats.sampled_count)} 帧`
+                            : ''}
+                          {seg.status === 'failed' && seg.error_message
+                            ? ` · ${seg.error_message}`
+                            : ''}
+                        </span>
+                      </span>
+                    </button>
+                    <div className="lt-vcls-seg-actions">
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          className="lt-btn lt-btn-primary"
+                          disabled={samplingPending || is(`delete:${seg.id}`)}
+                          onClick={() => void sampleSegment(seg.id)}
+                        >
+                          {samplingPending || seg.status === 'sampling'
+                            ? '采样中…'
+                            : '采样入集'}
+                        </button>
+                      ) : null}
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          className="lt-btn"
+                          disabled={is(`delete:${seg.id}`) || samplingPending}
+                          onClick={() => void deleteSegment(seg.id)}
+                        >
+                          {is(`delete:${seg.id}`) ? '删除中…' : '删除'}
+                        </button>
+                      ) : null}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </aside>
+      </div>
+      {segMenu ? (
+        <div
+          className="lt-context-menu"
+          style={{ left: segMenu.x, top: segMenu.y }}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="lt-context-menu-label">改分类</div>
+          {classes.map((c) => {
+            const menuSeg = segments.find((s) => s.id === segMenu.segId)
+            const current = menuSeg?.class_id === c.id
+            return (
+              <button
+                key={c.id}
+                type="button"
+                disabled={current || is(`patch:${segMenu.segId}`)}
+                onClick={() => {
+                  const id = segMenu.segId
+                  setSegMenu(null)
+                  if (current) return
+                  void patchSegment(id, { class_id: c.id })
+                }}
+              >
+                {current ? `✓ ${c.name}` : c.name}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function VideoClassifyPage() {
+  return (
+    <RequireProject>
+      <VideoClassifyInner />
+    </RequireProject>
+  )
+}

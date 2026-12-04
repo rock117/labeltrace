@@ -24,7 +24,8 @@ from app.db.base import Base
 _TABLE = (
     "素材：image / video / frame，二进制按 content_hash 落 BlobStore。"
     "主键：id。"
-    "索引：project_id、media_kind、parent_video_id、extract_job_id、library_id、import_id；"
+    "索引：project_id、media_kind、parent_video_id、extract_job_id、"
+    "classify_segment_id、library_id、import_id；"
     "部分唯一索引 uq_asset_project_hash_media(project_id, content_hash) "
     "WHERE media_kind IN ('image','video')；"
     "部分唯一索引 uq_frame_extract_frame_index(extract_job_id, frame_index) "
@@ -34,9 +35,11 @@ _TABLE = (
     "library_id → libraries.id ON DELETE SET NULL（主展示库，可空；"
     "多库挂载以 library_assets 为准）；"
     "extract_job_id 逻辑对应 frame_extract_jobs.id，无外键；"
+    "classify_segment_id 逻辑对应 video_classify_segments.id，无外键；"
     "import_id 逻辑对应 dataset_imports.id，无外键；"
     "被 dataset_assets.asset_id（RESTRICT）、annotations.asset_id（CASCADE）、"
-    "asset_tags.asset_id（CASCADE）、frame_extract_jobs.video_asset_id（CASCADE）引用。"
+    "asset_tags.asset_id（CASCADE）、frame_extract_jobs.video_asset_id（CASCADE）、"
+    "video_classify_segments.video_asset_id（CASCADE）引用。"
 )
 
 
@@ -100,6 +103,13 @@ class Asset(Base):
         nullable=True,
         index=True,
         comment="逻辑对应 frame_extract_jobs.id，无外键；索引；部分唯一索引的一部分",
+    )
+    classify_segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+        index=True,
+        comment="逻辑对应 video_classify_segments.id，无外键；"
+        "视频分类采样产出的 frame 使用；索引",
     )
     duration_ms: Mapped[int | None] = mapped_column(
         Integer, nullable=True, comment="视频时长（毫秒），video 使用"

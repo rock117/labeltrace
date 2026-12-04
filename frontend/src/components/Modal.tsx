@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect } from 'react'
+import { CloseIcon } from './CloseIcon'
 
 type Props = {
   open: boolean
@@ -55,9 +56,17 @@ export function Modal({
         aria-labelledby="lt-modal-title"
       >
         <div className="lt-modal-head">
-          <h2 id="lt-modal-title">{title}</h2>
-          <button type="button" className="lt-btn lt-btn-ghost" onClick={onClose}>
-            关闭
+          <h2 id="lt-modal-title" title={title}>
+            {title}
+          </h2>
+          <button
+            type="button"
+            className="lt-modal-close"
+            aria-label="关闭"
+            title="关闭"
+            onClick={onClose}
+          >
+            <CloseIcon />
           </button>
         </div>
         <div className="lt-modal-body">{children}</div>

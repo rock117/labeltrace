@@ -19,6 +19,7 @@ from app.models.project_class import ProjectClass
 from app.models.tag import Tag
 from app.models.user import User
 from app.models.version import DatasetVersion
+from app.models.video_classify_segment import VideoClassifySegment
 
 __all__ = [
     "Base",
@@ -40,4 +41,5 @@ __all__ = [
     "IngestRun",
     "Annotation",
     "DatasetVersion",
+    "VideoClassifySegment",
 ]

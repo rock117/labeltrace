@@ -9,6 +9,7 @@ import { ClassesPage } from './pages/ClassesPage'
 import { TagsPage } from './pages/TagsPage'
 import { DatasetsPage } from './pages/DatasetsPage'
 import { AnnotatePage } from './pages/AnnotatePage'
+import { VideoClassifyPage } from './pages/VideoClassifyPage'
 import { VersionsPage } from './pages/VersionsPage'
 import { VersionDetailPage } from './pages/VersionDetailPage'
 import { useAppStore } from './store/appStore'
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="classes" element={<ClassesPage />} />
           <Route path="tags" element={<TagsPage />} />
           <Route path="datasets" element={<DatasetsPage />} />
+          <Route path="annotate/video" element={<VideoClassifyPage />} />
           <Route path="annotate" element={<AnnotatePage />} />
           <Route path="versions" element={<VersionsPage />} />
           <Route path="versions/:versionId" element={<VersionDetailPage />} />

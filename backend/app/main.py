@@ -22,6 +22,7 @@ from app.api.lineage import router as lineage_router
 from app.api.projects import router as projects_router
 from app.api.tags import router as tags_router
 from app.api.versions import router as versions_router
+from app.api.video_classify import router as video_classify_router
 # 注册 frame_extract / yolo_export / yolo_import 等 handlers
 import app.jobs.handlers  # noqa: F401
 from app.core.errors import AppError
@@ -78,6 +79,7 @@ app.include_router(extract_router, prefix="/api/v1")
 app.include_router(tags_router, prefix="/api/v1")
 app.include_router(project_classes_router, prefix="/api/v1")
 app.include_router(datasets_router, prefix="/api/v1")
+app.include_router(video_classify_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
 app.include_router(ingest_router, prefix="/api/v1")
 app.include_router(annotations_router, prefix="/api/v1")

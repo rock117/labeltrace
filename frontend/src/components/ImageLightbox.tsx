@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { AuthImage } from './AuthImage'
 import { AuthVideo } from './AuthVideo'
+import { CloseIcon } from './CloseIcon'
 
 export type LightboxItem = {
   id: string
@@ -102,10 +103,12 @@ export function ImageLightbox({
           </div>
           <button
             type="button"
-            className="lt-btn lt-btn-ghost lt-lightbox-close"
+            className="lt-modal-close lt-lightbox-close"
+            aria-label="关闭"
+            title="关闭"
             onClick={onClose}
           >
-            关闭
+            <CloseIcon />
           </button>
         </div>
 
