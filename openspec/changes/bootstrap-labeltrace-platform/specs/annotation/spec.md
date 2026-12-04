@@ -182,3 +182,14 @@
 #### Scenario: 版本模式只读
 - **WHEN** 用户从版本列表打开某版本浏览
 - **THEN** 画布与列表展示该版本快照标注，保存/提交入口不可用（或不可写）
+
+### Requirement: 标注台切换数据集
+工作区标注台 SHALL 提供本项目数据集切换入口（如下拉）。切换 MUST 更新客户端持久化 `labeltrace.project.dataset`（写入新 `id`/`name`；换 id 时 MUST 清空其 `assetId`/`versionId` 子树，与归属嵌套一致）。版本只读模式下 MUST NOT 用该入口改写版本上下文。尚无数据集上下文时，用户 SHALL 能在标注台本页从列表中选择进入，不必先经数据集页。
+
+#### Scenario: 下拉切换数据集并持久化
+- **WHEN** 用户在工作区标注台选择另一数据集
+- **THEN** 标注台绑定到新数据集；`labeltrace.project.dataset` 更新为该集的 id/name，且原子树已清空
+
+#### Scenario: 无选中时在标注台选择数据集
+- **WHEN** 用户打开标注台且尚无 dataset 上下文，项目内已有数据集
+- **THEN** 可在本页下拉选择数据集进入工作区标注

@@ -39,6 +39,7 @@ import {
 } from '../annotation/toolRegistry'
 import { AnnotatorCanvas, classColorCss } from '../annotation/AnnotatorCanvas'
 import { formatError } from '../hooks/useAsync'
+import { useActionPending } from '../hooks/useActionPending'
 import { useProjectRoles } from '../hooks/useProjectRoles'
 import { AuthImage } from '../components/AuthImage'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
@@ -46,6 +47,7 @@ import { RequireProject } from '../components/RequireProject'
 import { useAppStore } from '../store/appStore'
 import { appConfirm } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
+import { logError } from '../lib/log'
 import {
   getStoredDatasetAssetId,
   getStoredDatasetId,
@@ -105,6 +107,8 @@ function AnnotateInner() {
   const editLocked = readOnly || isViewerOnly
 
   const [dataset, setDataset] = useState<Dataset | null>(null)
+  const [datasetOptions, setDatasetOptions] = useState<Dataset[]>([])
+  const { is, run } = useActionPending()
   const [version, setVersion] = useState<Version | null>(null)
   const [snapshotEntries, setSnapshotEntries] = useState<VersionManifestEntry[]>(
     [],
@@ -357,6 +361,23 @@ function AnnotateInner() {
       prev && classes.some((c) => c.id === prev) ? prev : classes[0].id,
     )
   }, [classes])
+
+  useEffect(() => {
+    if (!projectId || readOnly) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const list = await api<Dataset[]>(`/v1/projects/${projectId}/datasets`)
+        if (!cancelled) setDatasetOptions(list)
+      } catch (err) {
+        logError('annotate_datasets_list_failed', err, { projectId })
+        if (!cancelled) appToast.error(formatError(err))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, readOnly])
 
   const titleName = readOnly
     ? version?.name ?? '版本'
@@ -745,6 +766,67 @@ function AnnotateInner() {
     if (!dataset || !asset) return true
     return save('submitted', { silent: true, items: shapesRef.current })
   }
+
+  /** 工作区切换数据集：先冲掉未保存，立刻进 loading，再写 storage + URL（换 id 清空 asset/version 子树）。 */
+  const switchWorkspaceDataset = async (nextId: string) => {
+    if (!projectId || !nextId || readOnly) return
+    if (nextId === datasetParam) return
+    const ok = await flushOnNavigate()
+    if (!ok) return
+    const meta = datasetOptions.find((d) => d.id === nextId)
+    const name = meta?.name || ''
+    // 先卸掉当前画布，避免慢请求期间仍显示旧集内容
+    setLoading(true)
+    setLoadFailed(false)
+    setDataset(null)
+    setVersion(null)
+    setSnapshotEntries([])
+    setMembers([])
+    setMembersTotal(0)
+    setMembersPage(0)
+    setStatusCounts(emptyStatusCounts())
+    setIndex(0)
+    setAsset(null)
+    setLineage(null)
+    setShapes([])
+    setImageUrl(null)
+    setSelectedShape(null)
+    baselineKeyRef.current = ''
+    setDirty(false)
+    dirtyRef.current = false
+    setStoredDataset({ id: nextId, name }, { projectId })
+    setParams({ dataset: nextId }, { replace: true })
+  }
+
+  const datasetSelectBusy = is('switch-dataset') || saving || loading
+
+  const renderDatasetSelect = (value: string | null) => (
+    <select
+      className="lt-select lt-annotate-dataset-select"
+      value={value || ''}
+      disabled={datasetSelectBusy}
+      aria-label="切换数据集"
+      aria-busy={datasetSelectBusy || undefined}
+      title={loading ? '正在加载数据集…' : '切换本项目数据集'}
+      onChange={(e) => {
+        const id = e.target.value
+        if (!id) return
+        void run('switch-dataset', async () => {
+          await switchWorkspaceDataset(id)
+        })
+      }}
+    >
+      {!value ? <option value="">选择数据集…</option> : null}
+      {value && !datasetOptions.some((d) => d.id === value) ? (
+        <option value={value}>{titleName}</option>
+      ) : null}
+      {datasetOptions.map((d) => (
+        <option key={d.id} value={d.id}>
+          {d.name}
+        </option>
+      ))}
+    </select>
+  )
 
   /** 关页/刷新：尽力提交未保存改动（与切图一致，免最后一张再点提交）。 */
   const flushSubmitKeepalive = () => {
@@ -1245,11 +1327,25 @@ function AnnotateInner() {
       <div style={{ padding: '1.25rem' }}>
         <StateBlock
           title="未选择数据集"
-          description="请先在数据集页创建或打开一个数据集；或从版本页查看快照。"
+          description={
+            datasetOptions.length > 0
+              ? '在下方选择本项目数据集进入标注，或前往数据集页管理。'
+              : '请先在数据集页创建数据集；或从版本页查看快照。'
+          }
           action={
-            <Link to="/datasets" className="lt-btn lt-btn-primary">
-              前往数据集
-            </Link>
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+              }}
+            >
+              {datasetOptions.length > 0 ? renderDatasetSelect(null) : null}
+              <Link to="/datasets" className="lt-btn lt-btn-primary">
+                前往数据集
+              </Link>
+            </div>
           }
         />
       </div>
@@ -1259,7 +1355,13 @@ function AnnotateInner() {
   if (loading && !asset) {
     return (
       <div style={{ padding: '1.25rem' }}>
-        <LoadingBlock label="加载标注台…" />
+        <LoadingBlock
+          label={
+            is('switch-dataset') || datasetParam
+              ? '正在加载数据集…'
+              : '加载标注台…'
+          }
+        />
       </div>
     )
   }
@@ -1296,10 +1398,18 @@ function AnnotateInner() {
               ? '此快照为空。'
               : memberScope === 'mine' || !isOwner
                 ? '请让负责人在数据集页把图片分配给你，或（负责人）切换到「全部」。'
-                : '请先将审查剩余帧或图片加入数据集。'
+                : '请先将审查剩余帧或图片加入数据集；也可切换到其他数据集。'
           }
           action={
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                gap: 8,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+              }}
+            >
+              {!readOnly ? renderDatasetSelect(datasetParam) : null}
               {isOwner && !editLocked ? (
                 <button
                   type="button"
@@ -1342,16 +1452,20 @@ function AnnotateInner() {
         >
           <span className="lt-ann-kicker">标注台</span>
           <span aria-hidden>/</span>
-          <span
-            style={{
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              maxWidth: 'min(360px, 40vw)',
-            }}
-          >
-            {titleName}
-          </span>
+          {readOnly ? (
+            <span
+              style={{
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                maxWidth: 'min(360px, 40vw)',
+              }}
+            >
+              {titleName}
+            </span>
+          ) : (
+            renderDatasetSelect(datasetParam)
+          )}
         </div>
         <span className="lt-badge">
           {readOnly
