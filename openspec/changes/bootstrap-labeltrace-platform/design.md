@@ -110,7 +110,7 @@ FastAPI（鉴权、领域用例）
 | Asset | 媒体素材；`media_kind`：`image` \| `video` \| `frame`；存储与可见性字段同前；frame 另含 `parent_video_id`、`frame_index` |
 | Tag / AssetTag | 扁平标签 |
 | Dataset | 数据集；按 `DatasetClassRef` 有序启用项目类别；**`enabled_annotation_types`** |
-| ProjectClass | 项目类别词表：稳定 `id` + `name` + 可选 `color`；无顺序、无 YOLO 编号 |
+| ProjectClass | 项目类别词表：稳定 `id` + `name` + 可选 `color` + `created_at` / `created_by`；无顺序、无 YOLO 编号 |
 | DatasetClassRef | 数据集对项目类别的有序启用（`idx`）；标注 `classId` 指向 ProjectClass；YOLO 数字 id 仅按该顺序在导出/导入时编解码 |
 | DatasetAsset | 引用 + `split` + 可选 `assignee_user_id`（任务分配；薄版无任务包实体） |
 | Annotation | `(dataset_id, asset_id)`；`shapes` 为带 `type` 的异构列表 |

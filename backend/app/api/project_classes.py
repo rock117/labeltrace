@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from app.auth.deps import (
 from app.db.session import get_db
 from app.models.membership import Membership
 from app.models.project_class import ProjectClass
+from app.services.assignment import usernames_for_ids
 from app.services.project_classes import (
     create_project_class,
     delete_project_class,
@@ -33,6 +35,9 @@ class ProjectClassOut(BaseModel):
     project_id: UUID
     name: str
     color: str | None = None
+    created_by: str | None = None
+    created_by_username: str | None = None
+    created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
@@ -47,12 +52,19 @@ class ProjectClassPatch(BaseModel):
     color: str | None = None
 
 
-def _out(row: ProjectClass) -> ProjectClassOut:
+def _out(
+    row: ProjectClass,
+    *,
+    created_by_username: str | None = None,
+) -> ProjectClassOut:
     return ProjectClassOut(
         id=row.id,
         project_id=row.project_id,
         name=row.name,
         color=row.color,
+        created_by=row.created_by,
+        created_by_username=created_by_username,
+        created_at=row.created_at,
     )
 
 
@@ -65,7 +77,19 @@ def get_project_classes(
     _: Annotated[Membership, Depends(require_project_role(*ALL_ROLES))],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[ProjectClassOut]:
-    return [_out(row) for row in list_project_classes(db, project_id)]
+    rows = list_project_classes(db, project_id)
+    names = usernames_for_ids(
+        db, [r.created_by for r in rows if r.created_by]
+    )
+    return [
+        _out(
+            row,
+            created_by_username=(
+                names.get(row.created_by) if row.created_by else None
+            ),
+        )
+        for row in rows
+    ]
 
 
 @router.post(
@@ -86,7 +110,7 @@ def post_project_class(
         color=body.color,
         user_id=user.id,
     )
-    return _out(row)
+    return _out(row, created_by_username=user.username)
 
 
 @router.patch(
@@ -110,7 +134,10 @@ def patch_project_class(
         color_set="color" in fields,
         user_id=user.id,
     )
-    return _out(row)
+    username = None
+    if row.created_by:
+        username = usernames_for_ids(db, [row.created_by]).get(row.created_by)
+    return _out(row, created_by_username=username)
 
 
 @router.delete(

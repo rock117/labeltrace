@@ -302,6 +302,7 @@ def create_project_class(
         project_id=project_id,
         name=_normalize_name(name),
         color=_normalize_color(color),
+        created_by=user_id,
     )
     db.add(row)
     try:

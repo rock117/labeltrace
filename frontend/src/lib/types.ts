@@ -110,6 +110,9 @@ export type ProjectClass = {
   project_id: string
   name: string
   color?: string | null
+  created_by?: string | null
+  created_by_username?: string | null
+  created_at?: string | null
 }
 
 export type Tag = {

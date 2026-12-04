@@ -16,6 +16,7 @@ _TABLE = (
     "主键：id。"
     "索引：project_id；唯一约束 uq_project_class_name(project_id, name)。"
     "关系：project_id → projects.id ON DELETE CASCADE；"
+    "created_by 逻辑对应用户 id（字符串），无数据库外键；"
     "被 dataset_class_refs.class_id 引用，ON DELETE RESTRICT。"
 )
 
@@ -48,6 +49,11 @@ class ProjectClass(Base):
     )
     color: Mapped[str | None] = mapped_column(
         String(32), nullable=True, comment="展示颜色，可空"
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        comment="创建者 users.id 字符串；可空（历史行 / 导入兜底）；无数据库外键",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
