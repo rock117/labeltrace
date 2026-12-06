@@ -698,13 +698,13 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                             dataset_id=ds.id,
                             asset_id=asset.id,
                             shapes=shapes,
-                            status="submitted",
+                            status="ready",
                             updated_by=run.created_by,
                         )
                     )
                 else:
                     ann.shapes = shapes
-                    ann.status = "submitted"
+                    ann.status = "ready"
                     ann.updated_by = run.created_by
                 stats["annotated"] = int(stats["annotated"]) + 1
                 done += 1

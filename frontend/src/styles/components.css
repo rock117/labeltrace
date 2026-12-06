@@ -1184,6 +1184,14 @@
   font-size: 10px;
 }
 
+.lt-filmstrip-mark.ready {
+  background: color-mix(in srgb, var(--lt-success) 85%, #000);
+}
+
+.lt-filmstrip-mark.in_review {
+  background: color-mix(in srgb, var(--lt-warning, #c90) 85%, #000);
+}
+
 .lt-filmstrip-mark.draft {
   background: color-mix(in srgb, var(--lt-fg-muted) 75%, #000);
 }

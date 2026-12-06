@@ -221,7 +221,7 @@ def test_import_creates_hidden_assets_and_dedup() -> None:
             f"/api/v1/datasets/{dataset_id}/assets/{mem[0]['asset_id']}/annotation",
             headers=_h("imp-owner"),
         ).json()
-        assert ann["status"] == "submitted"
+        assert ann["status"] == "ready"
 
         # 血缘含 importId
         lin = client.get(

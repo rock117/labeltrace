@@ -161,4 +161,4 @@ def test_video_classify_segment_overlap_and_sample(tmp_path: Path) -> None:
             i.get("type") == "classification" and i.get("classId") == cid
             for i in items
         )
-        assert ann.get("status") == "submitted"
+        assert ann.get("status") == "ready"

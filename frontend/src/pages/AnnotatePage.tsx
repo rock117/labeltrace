@@ -15,14 +15,6 @@ import type {
   VersionManifestEntry,
 } from '../lib/types'
 import { ListPager } from '../components/ListPager'
-
-const MEMBER_PAGE_SIZE = 60
-const emptyStatusCounts = (): DatasetMemberStatusCounts => ({
-  all: 0,
-  none: 0,
-  draft: 0,
-  submitted: 0,
-})
 import {
   cloneShape,
   cloneShapes,
@@ -32,6 +24,14 @@ import {
   shapesKey,
   type AnnotationShape,
 } from '../lib/annotationShapes'
+import {
+  completeStatusForMode,
+  memberStatusLabel,
+  normalizeAnnStatus,
+  type AnnStatus,
+  type MemberAnnStatus,
+  type MemberFilter,
+} from '../lib/annStatus'
 import {
   resolveToolbarTools,
   toolHint,
@@ -57,8 +57,15 @@ import {
   setStoredDatasetVersionId,
 } from '../lib/workspaceStorage'
 
-type MemberFilter = 'all' | 'none' | 'draft' | 'submitted'
-type MemberAnnStatus = 'submitted' | 'draft' | 'none'
+const MEMBER_PAGE_SIZE = 60
+const emptyStatusCounts = (): DatasetMemberStatusCounts => ({
+  all: 0,
+  none: 0,
+  draft: 0,
+  in_review: 0,
+  ready: 0,
+  submitted: 0,
+})
 
 function normalizeClasses(raw: unknown): DatasetClass[] {
   if (!Array.isArray(raw)) return []
@@ -83,10 +90,37 @@ function normalizeClasses(raw: unknown): DatasetClass[] {
     .filter((c): c is DatasetClass => c !== null)
 }
 
-function statusLabel(s: MemberAnnStatus, pending = false): string {
-  if (s === 'submitted') return '已提交'
-  if (s === 'draft') return pending ? '编辑中' : '草稿'
-  return '未标注'
+/** 本地增减 status_counts；ready 与 submitted 保持同步。 */
+function bumpStatusCount(
+  c: DatasetMemberStatusCounts,
+  from: string | null | undefined,
+  to: AnnStatus,
+): DatasetMemberStatusCounts {
+  const next: DatasetMemberStatusCounts = {
+    ...c,
+    in_review: c.in_review ?? 0,
+    ready: c.ready ?? c.submitted ?? 0,
+  }
+  const prev = normalizeAnnStatus(from)
+  if (prev === 'ready') {
+    next.ready = Math.max(0, (next.ready ?? 0) - 1)
+    next.submitted = Math.max(0, next.submitted - 1)
+  } else if (prev === 'in_review') {
+    next.in_review = Math.max(0, (next.in_review ?? 0) - 1)
+  } else if (prev === 'draft') {
+    next.draft = Math.max(0, next.draft - 1)
+  } else {
+    next.none = Math.max(0, next.none - 1)
+  }
+  if (to === 'ready') {
+    next.ready = (next.ready ?? 0) + 1
+    next.submitted += 1
+  } else if (to === 'in_review') {
+    next.in_review = (next.in_review ?? 0) + 1
+  } else {
+    next.draft += 1
+  }
+  return next
 }
 
 function AnnotateInner() {
@@ -388,32 +422,31 @@ function AnnotateInner() {
   const memberStatusAt = useCallback(
     (i: number): MemberAnnStatus => {
       if (readOnly) {
-        const s = snapshotEntries[i]?.annotationStatus
-        if (s === 'submitted') return 'submitted'
-        if (s === 'draft') return 'draft'
-        // 快照里有框也视为已有标注，不进「未标注」
+        const norm = normalizeAnnStatus(snapshotEntries[i]?.annotationStatus)
+        if (norm) return norm
+        // 快照里有框也视为已有标注，不进「未处理」
         const items = snapshotEntries[i]?.shapes?.items
         if (items && items.length > 0) return 'draft'
         return 'none'
       }
-      // 当前图：画布上已有框或正在编辑 → 绝不能算「未标注」（列表状态可能滞后）
+      // 当前图：画布上已有框或正在编辑 → 绝不能算「未处理」（列表状态可能滞后）
       if (i === index && (dirty || shapes.length > 0)) {
-        const s = members[i]?.annotation_status
-        if (s === 'submitted') return 'submitted'
+        const norm = normalizeAnnStatus(members[i]?.annotation_status)
+        if (norm === 'ready' || norm === 'in_review') return norm
         return 'draft'
       }
-      const s = members[i]?.annotation_status
-      if (s === 'submitted') return 'submitted'
-      if (s === 'draft') return 'draft'
-      return 'none'
+      return normalizeAnnStatus(members[i]?.annotation_status) ?? 'none'
     },
     [members, readOnly, snapshotEntries, dirty, index, shapes.length],
   )
 
+  const reviewModeOn = dataset?.review_mode === 'on'
+
   const progress = useMemo(
     () => ({
       total: statusCounts.all || membersTotal,
-      submitted: statusCounts.submitted,
+      ready: statusCounts.ready ?? statusCounts.submitted,
+      in_review: statusCounts.in_review ?? 0,
       draft: statusCounts.draft,
       unlabeled: statusCounts.none,
     }),
@@ -425,33 +458,33 @@ function AnnotateInner() {
     Math.ceil(Math.max(membersTotal, 1) / MEMBER_PAGE_SIZE),
   )
 
+  const filterMatchesStatus = useCallback(
+    (filter: MemberFilter | 'submitted', s: MemberAnnStatus): boolean => {
+      if (filter === 'all') return true
+      // 兼容旧筛选值 submitted → ready
+      const want: MemberFilter = filter === 'submitted' ? 'ready' : filter
+      return s === want
+    },
+    [],
+  )
+
   /** 工作区：服务端已按 ann_status 过滤，本页即筛选结果；版本快照仍本地筛。 */
   const filteredMemberIndices = useMemo(() => {
-    if (!readOnly) {
-      return members.map((_, i) => i).filter((i) => {
-        if (memberFilter === 'all') return true
-        const s = memberStatusAt(i)
-        const matches =
-          (memberFilter === 'none' && s === 'none') ||
-          (memberFilter === 'draft' && s === 'draft') ||
-          (memberFilter === 'submitted' && s === 'submitted')
-        if (i === index && dirty && !editLocked && !matches) return true
-        return matches
-      })
-    }
-    return members
-      .map((_, i) => i)
-      .filter((i) => {
-        const s = memberStatusAt(i)
-        if (memberFilter === 'all') return true
-        const matches =
-          (memberFilter === 'none' && s === 'none') ||
-          (memberFilter === 'draft' && s === 'draft') ||
-          (memberFilter === 'submitted' && s === 'submitted')
-        if (i === index && dirty && !editLocked && !matches) return true
-        return matches
-      })
-  }, [members, memberFilter, memberStatusAt, index, dirty, editLocked, readOnly])
+    return members.map((_, i) => i).filter((i) => {
+      const s = memberStatusAt(i)
+      const matches = filterMatchesStatus(memberFilter, s)
+      if (i === index && dirty && !editLocked && !matches) return true
+      return matches
+    })
+  }, [
+    members,
+    memberFilter,
+    memberStatusAt,
+    filterMatchesStatus,
+    index,
+    dirty,
+    editLocked,
+  ])
 
   useEffect(() => {
     if (tools.length === 0) return
@@ -530,11 +563,9 @@ function AnnotateInner() {
       ])
       const loaded = parseAnnotationItems(ann.shapes?.items)
       // 与库中真实标注对齐：列表状态可能滞后；有记录/有框时同步到 members
-      const syncedStatus: 'draft' | 'submitted' | null =
+      const syncedStatus: AnnStatus | null =
         ann.updated_at != null || loaded.length > 0
-          ? ann.status === 'submitted'
-            ? 'submitted'
-            : 'draft'
+          ? normalizeAnnStatus(ann.status) ?? 'draft'
           : null
       setMembers((prev) =>
         prev.map((m) =>
@@ -706,7 +737,7 @@ function AnnotateInner() {
   ])
 
   const save = async (
-    status: 'draft' | 'submitted' = 'draft',
+    status: AnnStatus = 'draft',
     opts?: { silent?: boolean; items?: AnnotationShape[] },
   ): Promise<boolean> => {
     if (editLocked || !dataset || !asset) return false
@@ -730,26 +761,17 @@ function AnnotateInner() {
           m.asset_id === aid ? { ...m, annotation_status: status } : m,
         ),
       )
-      setStatusCounts((c) => {
-        const next = { ...c }
-        const dec = (k: 'none' | 'draft' | 'submitted') => {
-          next[k] = Math.max(0, next[k] - 1)
-        }
-        if (prevStatus === 'submitted') dec('submitted')
-        else if (prevStatus === 'draft') dec('draft')
-        else dec('none')
-        if (status === 'submitted') next.submitted += 1
-        else next.draft += 1
-        return next
-      })
+      setStatusCounts((c) => bumpStatusCount(c, prevStatus, status))
+      const doneLabel =
+        status === 'ready'
+          ? '已就绪'
+          : status === 'in_review'
+            ? '已交审'
+            : '已保存草稿'
       if (!opts?.silent) {
-        appToast.success(
-          status === 'submitted'
-            ? '已提交'
-            : '已保存草稿',
-        )
-      } else if (status === 'submitted') {
-        appToast.success('已随切图提交')
+        appToast.success(doneLabel)
+      } else if (status === 'ready' || status === 'in_review') {
+        appToast.success(`已随切图${status === 'ready' ? '就绪' : '交审'}`)
       } else {
         appToast.success('已自动保存草稿')
       }
@@ -762,11 +784,14 @@ function AnnotateInner() {
     }
   }
 
-  /** 切图：有改动则提交（submitted），无需再点提交。 */
+  /** 切图：有改动则按审核模式推进到目标态，无需再点主按钮。 */
   const flushOnNavigate = async (): Promise<boolean> => {
     if (editLocked || !dirtyRef.current) return true
     if (!dataset || !asset) return true
-    return save('submitted', { silent: true, items: shapesRef.current })
+    return save(completeStatusForMode(dataset.review_mode), {
+      silent: true,
+      items: shapesRef.current,
+    })
   }
 
   /** 工作区切换数据集：先冲掉未保存，立刻进 loading，再写 storage + URL（换 id 清空 asset/version 子树）。 */
@@ -868,7 +893,7 @@ function AnnotateInner() {
           <ul className="lt-annotate-dataset-picker">
             {datasetOptions.map((d) => {
               const current = d.id === datasetParam
-              const submitted = d.submitted_count ?? 0
+              const ready = d.ready_count ?? d.submitted_count ?? 0
               const total = d.member_count ?? 0
               return (
                 <li key={d.id}>
@@ -895,7 +920,7 @@ function AnnotateInner() {
                       ) : null}
                     </span>
                     <span className="lt-annotate-dataset-picker-meta mono">
-                      {submitted}/{total} 已提交
+                      {ready}/{total} 就绪
                       {d.classes.length
                         ? ` · ${d.classes.length} 类`
                         : ' · 未启用类别'}
@@ -909,7 +934,7 @@ function AnnotateInner() {
       </Modal>
     ) : null
 
-  /** 关页/刷新：尽力提交未保存改动（与切图一致，免最后一张再点提交）。 */
+  /** 关页/刷新：尽力保存未保存改动（与切图一致，免最后一张再点主按钮）。 */
   const flushSubmitKeepalive = () => {
     if (editLockedRef.current || !dirtyRef.current) return
     const ds = datasetRef.current
@@ -925,7 +950,7 @@ function AnnotateInner() {
       headers,
       body: JSON.stringify({
         shapes: { format: 'xyxy_abs', items: shapesRef.current },
-        status: 'submitted',
+        status: completeStatusForMode(ds.review_mode),
       }),
       keepalive: true,
     })
@@ -1202,22 +1227,24 @@ function AnnotateInner() {
       : statusCounts.draft
     const dirtyCurrent = dirty
     if (draftN === 0 && !dirtyCurrent) {
-      appToast.info('没有可提交的草稿')
+      appToast.info('没有可推进的草稿')
       return
     }
+    const target = completeStatusForMode(dataset.review_mode)
+    const targetLabel = target === 'in_review' ? '待审' : '已就绪'
     const ok = await appConfirm({
-      title: '提交全部草稿',
+      title: '推进草稿',
       description:
-        `将把本数据集中所有草稿标注改为已提交` +
-        (dirtyCurrent ? '（含当前未保存改动，先提交本张）' : '') +
+        `将把本数据集中所有草稿标注推进为「${targetLabel}」` +
+        (dirtyCurrent ? '（含当前未保存改动，先保存本张）' : '') +
         `。尚无标注记录的图片不会被创建空标注。`,
-      confirmLabel: '全部提交',
+      confirmLabel: '推进草稿',
     })
     if (!ok) return
     setSaving(true)
     try {
       if (dirtyCurrent) {
-        const saved = await save('submitted', {
+        const saved = await save(target, {
           silent: true,
           items: shapesRef.current,
         })
@@ -1233,30 +1260,106 @@ function AnnotateInner() {
       setMembers((prev) =>
         prev.map((m) =>
           m.annotation_status === 'draft'
-            ? { ...m, annotation_status: 'submitted' }
+            ? { ...m, annotation_status: target }
             : m,
         ),
       )
-      setStatusCounts((c) => ({
-        ...c,
-        draft: 0,
-        submitted: c.submitted + c.draft,
-      }))
+      setStatusCounts((c) => {
+        // save() 可能已推进当前张；用 updater 里剩余 draft，避免重复计入
+        const remaining = c.draft
+        const next: DatasetMemberStatusCounts = {
+          ...c,
+          draft: 0,
+          in_review: c.in_review ?? 0,
+          ready: c.ready ?? c.submitted ?? 0,
+        }
+        if (target === 'ready') {
+          next.ready = (next.ready ?? 0) + remaining
+          next.submitted = next.submitted + remaining
+        } else {
+          next.in_review = (next.in_review ?? 0) + remaining
+        }
+        return next
+      })
       appToast.success(
         r.updated > 0
-          ? `已提交 ${r.updated} 张草稿` +
+          ? `已推进 ${r.updated} 张草稿为${targetLabel}` +
               (r.without_annotation
                 ? `（另有 ${r.without_annotation} 张尚无标注）`
                 : '')
           : r.without_annotation
-            ? `没有草稿；尚有 ${r.without_annotation} 张未标注`
-            : '没有需要提交的草稿',
+            ? `没有草稿；尚有 ${r.without_annotation} 张未处理`
+            : '没有需要推进的草稿',
       )
     } catch (e) {
       appToast.error(formatError(e))
     } finally {
       setSaving(false)
     }
+  }
+
+  const currentStoredStatus = normalizeAnnStatus(
+    members[index]?.annotation_status,
+  )
+  const showReviewActions =
+    isOwner &&
+    reviewModeOn &&
+    !editLocked &&
+    currentStoredStatus === 'in_review' &&
+    Boolean(dataset && asset)
+
+  const approveCurrent = () => {
+    if (!dataset || !asset) return
+    void run('approve', async () => {
+      try {
+        await api(
+          `/v1/datasets/${dataset.id}/assets/${asset.id}/annotation/approve`,
+          { method: 'POST' },
+        )
+        const aid = asset.id
+        const prev = members.find((m) => m.asset_id === aid)?.annotation_status
+        setMembers((ms) =>
+          ms.map((m) =>
+            m.asset_id === aid ? { ...m, annotation_status: 'ready' } : m,
+          ),
+        )
+        setStatusCounts((c) => bumpStatusCount(c, prev, 'ready'))
+        appToast.success('已通过')
+      } catch (e) {
+        logError('annotate_approve_failed', e, {
+          datasetId: dataset.id,
+          assetId: asset.id,
+        })
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const rejectCurrent = () => {
+    if (!dataset || !asset) return
+    void run('reject', async () => {
+      try {
+        await api(
+          `/v1/datasets/${dataset.id}/assets/${asset.id}/annotation/reject`,
+          { method: 'POST' },
+        )
+        const aid = asset.id
+        const prev = members.find((m) => m.asset_id === aid)?.annotation_status
+        setMembers((ms) =>
+          ms.map((m) =>
+            m.asset_id === aid ? { ...m, annotation_status: 'draft' } : m,
+          ),
+        )
+        setStatusCounts((c) => bumpStatusCount(c, prev, 'draft'))
+        appToast.success('已驳回')
+      } catch (e) {
+        logError('annotate_reject_failed', e, {
+          datasetId: dataset.id,
+          assetId: asset.id,
+        })
+        appToast.error(formatError(e))
+      }
+    })
   }
 
   useEffect(() => {
@@ -1568,7 +1671,8 @@ function AnnotateInner() {
         </span>
         <span className="lt-annotate-topbar-meta">
           {`${membersPage * MEMBER_PAGE_SIZE + index + 1}/${Math.max(membersTotal, 1)}`}
-          {` · ${progress.submitted}/${progress.total} 已提交`}
+          {` · ${progress.ready}/${progress.total} 已就绪`}
+          {reviewModeOn ? ` · ${progress.in_review} 待审` : ''}
           {dirty && !editLocked ? ' · 编辑中' : ''}
         </span>
         <div className="lt-annotate-topbar-actions">
@@ -1661,19 +1765,49 @@ function AnnotateInner() {
                 type="button"
                 className="lt-btn lt-btn-primary"
                 disabled={saving}
-                title="提交本张"
-                onClick={() => void save('submitted')}
+                title={
+                  reviewModeOn
+                    ? '交审本张（待审）'
+                    : '提交本张为就绪'
+                }
+                onClick={() =>
+                  void save(
+                    reviewModeOn ? 'in_review' : 'ready',
+                  )
+                }
               >
-                提交
+                {reviewModeOn ? '交审' : '提交就绪'}
               </button>
+              {showReviewActions ? (
+                <>
+                  <button
+                    type="button"
+                    className="lt-btn lt-btn-primary"
+                    disabled={saving || is('approve') || is('reject')}
+                    title="通过审核 → 已就绪"
+                    onClick={approveCurrent}
+                  >
+                    {is('approve') ? '处理中…' : '通过'}
+                  </button>
+                  <button
+                    type="button"
+                    className="lt-btn"
+                    disabled={saving || is('approve') || is('reject')}
+                    title="驳回 → 草稿"
+                    onClick={rejectCurrent}
+                  >
+                    {is('reject') ? '处理中…' : '驳回'}
+                  </button>
+                </>
+              ) : null}
               <button
                 type="button"
                 className="lt-btn"
                 disabled={saving || (progress.draft === 0 && !dirty)}
-                title="提交全部草稿"
+                title="推进全部草稿"
                 onClick={() => void submitAllDrafts()}
               >
-                全部草稿
+                推进草稿
                 {progress.draft > 0 ? ` ${progress.draft}` : ''}
               </button>
             </>
@@ -1688,9 +1822,13 @@ function AnnotateInner() {
             <span
               className="mono"
               style={{ color: 'var(--lt-fg-muted)' }}
-              title={`已提交 ${progress.submitted} · 草稿 ${progress.draft} · 未标注 ${progress.unlabeled}`}
+              title={
+                `已就绪 ${progress.ready}` +
+                (reviewModeOn ? ` · 待审 ${progress.in_review}` : '') +
+                ` · 进行中 ${progress.draft} · 未处理 ${progress.unlabeled}`
+              }
             >
-              {progress.submitted}/{progress.total}
+              {progress.ready}/{progress.total}
             </span>
           </div>
           <div
@@ -1701,10 +1839,13 @@ function AnnotateInner() {
             {(
               [
                 ['all', '全部', progress.total],
-                ['none', '未标', progress.unlabeled],
-                ['draft', '草稿', progress.draft],
-                ['submitted', '已交', progress.submitted],
-              ] as const
+                ['none', '未处理', progress.unlabeled],
+                ['draft', '进行中', progress.draft],
+                ...(reviewModeOn
+                  ? ([['in_review', '待审', progress.in_review]] as const)
+                  : []),
+                ['ready', '已就绪', progress.ready],
+              ] as Array<[MemberFilter, string, number]>
             ).map(([key, label, count]) => (
               <button
                 key={key}
@@ -1736,19 +1877,21 @@ function AnnotateInner() {
             {filteredMemberIndices.length === 0 ? (
               <div className="lt-filmstrip-empty">
                 {memberFilter === 'none'
-                  ? '没有未标注'
+                  ? '没有未处理'
                   : memberFilter === 'draft'
-                    ? '没有草稿'
-                    : memberFilter === 'submitted'
-                      ? '没有已提交'
-                      : '暂无图片'}
+                    ? '没有进行中'
+                    : memberFilter === 'in_review'
+                      ? '没有待审'
+                      : memberFilter === 'ready'
+                        ? '没有已就绪'
+                        : '暂无图片'}
               </div>
             ) : (
               filteredMemberIndices.map((i) => {
                 const m = members[i]
                 const status = memberStatusAt(i)
                 const pending = dirty && i === index && !editLocked
-                const mark = statusLabel(status, pending)
+                const mark = memberStatusLabel(status, pending)
                 const globalIdx = membersPage * MEMBER_PAGE_SIZE + i + 1
                 return (
                   <button
@@ -1763,7 +1906,7 @@ function AnnotateInner() {
                     <AuthImage assetId={m.asset_id} alt={m.filename} />
                     <span className="lt-filmstrip-idx">{globalIdx}</span>
                     <span
-                      className={`lt-filmstrip-mark${status === 'draft' ? ' draft' : ''}${status === 'none' ? ' none' : ''}${pending ? ' pending' : ''}`}
+                      className={`lt-filmstrip-mark ${status}${pending ? ' pending' : ''}`}
                     >
                       {mark}
                     </span>

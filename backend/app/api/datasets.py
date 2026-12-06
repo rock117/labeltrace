@@ -69,6 +69,9 @@ class DatasetCreate(BaseModel):
         default_factory=lambda: ["rect"],
         alias="enabledAnnotationTypes",
     )
+    review_mode: Literal["off", "on"] = Field(
+        default="off", alias="reviewMode"
+    )
 
     model_config = {"populate_by_name": True}
 
@@ -79,12 +82,14 @@ class DatasetOut(BaseModel):
     name: str
     classes: list[DatasetClassOut]
     enabled_annotation_types: list[str]
+    review_mode: str = "off"
     created_at: datetime | None = None
     created_by: str | None = None
     created_by_username: str | None = None
-    # 成员张数；submitted_count 为仍在集内且 annotation.status=submitted
+    # 成员张数；ready_count / submitted_count（别名）为 status=ready
     member_count: int = 0
-    submitted_count: int = 0
+    ready_count: int = 0
+    submitted_count: int = 0  # 兼容旧前端：等于 ready_count
 
     model_config = {"from_attributes": True}
 
@@ -105,7 +110,7 @@ class DatasetAssetOut(BaseModel):
     split: str
     media_kind: str
     filename: str
-    annotation_status: Literal["draft", "submitted"] | None = None
+    annotation_status: Literal["draft", "in_review", "ready"] | None = None
     assignee_user_id: str | None = None
     assignee_username: str | None = None
 
@@ -114,7 +119,9 @@ class DatasetMemberStatusCounts(BaseModel):
     all: int = 0
     none: int = 0
     draft: int = 0
-    submitted: int = 0
+    in_review: int = 0
+    ready: int = 0
+    submitted: int = 0  # 兼容：等于 ready
 
 
 class DatasetAssetsPage(BaseModel):
@@ -156,7 +163,7 @@ def _asset_out(
     media_kind: str,
     filename: str,
     *,
-    annotation_status: Literal["draft", "submitted"] | None = None,
+    annotation_status: Literal["draft", "in_review", "ready"] | None = None,
     assignee_user_id: str | None = None,
     assignee_username: str | None = None,
 ) -> DatasetAssetOut:
@@ -174,7 +181,7 @@ def _asset_out(
 def _member_progress(
     db: Session, dataset_ids: list[UUID]
 ) -> dict[UUID, tuple[int, int]]:
-    """返回 dataset_id → (member_count, submitted_count)。"""
+    """返回 dataset_id → (member_count, ready_count)。"""
     if not dataset_ids:
         return {}
     member_rows = db.execute(
@@ -183,7 +190,7 @@ def _member_progress(
         .group_by(DatasetAsset.dataset_id)
     ).all()
     members = {did: int(n) for did, n in member_rows}
-    submitted_rows = db.execute(
+    ready_rows = db.execute(
         select(DatasetAsset.dataset_id, func.count())
         .join(
             Annotation,
@@ -192,13 +199,13 @@ def _member_progress(
         )
         .where(
             DatasetAsset.dataset_id.in_(dataset_ids),
-            Annotation.status == "submitted",
+            Annotation.status.in_(("ready", "submitted")),
         )
         .group_by(DatasetAsset.dataset_id)
     ).all()
-    submitted = {did: int(n) for did, n in submitted_rows}
+    ready = {did: int(n) for did, n in ready_rows}
     return {
-        did: (members.get(did, 0), submitted.get(did, 0)) for did in dataset_ids
+        did: (members.get(did, 0), ready.get(did, 0)) for did in dataset_ids
     }
 
 
@@ -234,10 +241,12 @@ def _dataset_out(
             for r in rows
         ],
         enabled_annotation_types=list(ds.enabled_annotation_types or ["rect"]),
+        review_mode=getattr(ds, "review_mode", None) or "off",
         created_at=ds.created_at,
         created_by=ds.created_by,
         created_by_username=username,
         member_count=member_count,
+        ready_count=submitted_count,
         submitted_count=submitted_count,
     )
 
@@ -278,6 +287,7 @@ def create_dataset(
         project_id=project_id,
         name=body.name.strip(),
         enabled_annotation_types=types,
+        review_mode=body.review_mode or "off",
         created_by=user.id,
     )
     db.add(ds)
@@ -371,6 +381,9 @@ class DatasetPatch(BaseModel):
     enabled_annotation_types: list[str] | None = Field(
         default=None, alias="enabledAnnotationTypes"
     )
+    review_mode: Literal["off", "on"] | None = Field(
+        default=None, alias="reviewMode"
+    )
 
     model_config = {"populate_by_name": True}
 
@@ -435,8 +448,29 @@ def patch_dataset(
         ds.name = name
     if body.enabled_annotation_types is not None:
         _set_enabled_annotation_types(db, ds, body.enabled_annotation_types)
-    if body.name is None and body.enabled_annotation_types is None:
-        raise ValidationAppError("请至少提供 name 或 enabledAnnotationTypes")
+    if body.review_mode is not None:
+        from app.services.ann_status import STATUS_IN_REVIEW, STATUS_READY
+
+        prev = getattr(ds, "review_mode", None) or "off"
+        ds.review_mode = body.review_mode
+        # 关闭审核时：将待审提升为就绪，避免卡在不可发版态
+        if prev == "on" and body.review_mode == "off":
+            for ann in db.scalars(
+                select(Annotation).where(
+                    Annotation.dataset_id == ds.id,
+                    Annotation.status == STATUS_IN_REVIEW,
+                )
+            ).all():
+                ann.status = STATUS_READY
+                ann.updated_by = user.id
+    if (
+        body.name is None
+        and body.enabled_annotation_types is None
+        and body.review_mode is None
+    ):
+        raise ValidationAppError(
+            "请至少提供 name、enabledAnnotationTypes 或 reviewMode"
+        )
     db.commit()
     db.refresh(ds)
     logger.info("dataset_patched dataset_id=%s", dataset_id)
@@ -659,22 +693,29 @@ def assign_members(
 
 def _ann_status_of(
     raw: tuple[str, bool] | None,
-) -> Literal["draft", "submitted"] | None:
+) -> Literal["draft", "in_review", "ready"] | None:
     if raw is None:
         return None
     st, has_shapes = raw
-    if st == "submitted":
-        return "submitted"
-    if st == "draft" or has_shapes:
+    from app.services.ann_status import normalize_ann_status
+
+    norm = normalize_ann_status(st)
+    if norm == "ready":
+        return "ready"
+    if norm == "in_review":
+        return "in_review"
+    if norm == "draft" or has_shapes:
         return "draft"
     return None
 
 
 def _member_status_key(
-    ann_status: Literal["draft", "submitted"] | None,
-) -> Literal["none", "draft", "submitted"]:
-    if ann_status == "submitted":
-        return "submitted"
+    ann_status: Literal["draft", "in_review", "ready"] | None,
+) -> Literal["none", "draft", "in_review", "ready"]:
+    if ann_status == "ready":
+        return "ready"
+    if ann_status == "in_review":
+        return "in_review"
     if ann_status == "draft":
         return "draft"
     return "none"
@@ -687,7 +728,8 @@ def list_members(
     db: Annotated[Session, Depends(get_db)],
     mine: Annotated[bool, Query()] = False,
     ann_status: Annotated[
-        Literal["all", "none", "draft", "submitted"], Query()
+        Literal["all", "none", "draft", "in_review", "ready", "submitted"],
+        Query(),
     ] = "all",
     assignee: Annotated[str | None, Query()] = None,
     source_kind: Annotated[
@@ -755,7 +797,11 @@ def list_members(
             items = (ann.shapes or {}).get("items") or []
             status_map[ann.asset_id] = (ann.status or "", bool(items))
 
-    built: list[tuple[DatasetAsset, Literal["draft", "submitted"] | None]] = []
+    # 旧客户端 submitted ≡ ready
+    want = "ready" if ann_status == "submitted" else ann_status
+    built: list[
+        tuple[DatasetAsset, Literal["draft", "in_review", "ready"] | None]
+    ] = []
     counts = DatasetMemberStatusCounts()
     for r in rows:
         st = _ann_status_of(status_map.get(r.asset_id))
@@ -765,9 +811,12 @@ def list_members(
             counts.none += 1
         elif key == "draft":
             counts.draft += 1
+        elif key == "in_review":
+            counts.in_review += 1
         else:
+            counts.ready += 1
             counts.submitted += 1
-        if ann_status != "all" and key != ann_status:
+        if want != "all" and key != want:
             continue
         built.append((r, st))
 

@@ -105,72 +105,104 @@
 - **WHEN** 用户在图 A 复制一框后翻到图 B 粘贴
 - **THEN** 图 B 新增一条等价几何（允许偏移），类别与类型保持
 
-### Requirement: 标注状态
-系统 SHALL 至少支持工作标注状态 `draft` 与 `submitted`。产品主路径：用户在工作区标注台**切换成员或离开标注台**时，若当前图有未保存改动，SHALL 自动写入为 `submitted`（离开本张即视为标完，无需每张再点提交）。用户仍可显式「仅存草稿」写入 `draft`，或「提交本张」留在当前图。
+### Requirement: 标注状态（单一发版就绪态）
+工作标注 `status` SHALL 为以下之一：`draft`（进行中）、`in_review`（待审）、`ready`（**唯一**可发版就绪态）。无工作标注记录视为未处理（UI 可称未标注，不是库内 status 值）。历史值 `submitted` MUST 视为 `ready`（迁移与读兼容）。
 
-#### Scenario: 提交标注
-- **WHEN** 用户将标注标记为 `submitted`
-- **THEN** 后续读取显示状态为 `submitted`
+发版就绪 **只认** `ready`，不得另设并行的「已提交 / 已通过」双门槛。
 
-#### Scenario: 切图即视为本张提交
-- **WHEN** 用户在工作区标注台修改了当前图的框，并切换到另一张成员
-- **THEN** 系统在离开当前图前将改动保存为 `submitted`，再加载下一张
+数据集 `review_mode`（见 datasets）：
+- **`off`（默认）**：交本张 / 切图自动保存写入 `ready`（短路，不出现待审）。
+- **`on`**：交本张 / 切图自动保存写入 `in_review`；仅项目 `owner` 可将 `in_review` **通过**为 `ready`，或 **驳回**为 `draft`（shapes 保留）。非 owner 写入 `ready` MUST 拒绝。
+
+产品主路径：用户在工作区标注台**切换成员或离开标注台**时，若当前图有未保存改动，SHALL 按上表自动写入目标状态（`off`→`ready`，`on`→`in_review`）。用户仍可显式「仅存草稿」写入 `draft`。
+
+AI 预标与人工标注共用本状态机；来源元数据另计，不新增发版态。
+
+#### Scenario: 无审核时提交即就绪
+- **GIVEN** 数据集 `review_mode=off`
+- **WHEN** 用户将本张标记为完成（或切图触发自动保存）
+- **THEN** 状态为 `ready`
+
+#### Scenario: 需审核时交审进待审
+- **GIVEN** 数据集 `review_mode=on`
+- **WHEN** 标注员交本张或切图自动保存
+- **THEN** 状态为 `in_review`（不是 `ready`）
+
+#### Scenario: owner 通过待审
+- **GIVEN** 成员标注为 `in_review`
+- **WHEN** owner 通过
+- **THEN** 状态变为 `ready`，shapes 不变
+
+#### Scenario: owner 驳回待审
+- **GIVEN** 成员标注为 `in_review`
+- **WHEN** owner 驳回
+- **THEN** 状态变为 `draft`，shapes 保留供修改
+
+#### Scenario: 非 owner 不得直接就绪（审核开启时）
+- **GIVEN** `review_mode=on` 且用户仅有 annotator
+- **WHEN** 其尝试将标注写为 `ready`
+- **THEN** 系统拒绝
 
 #### Scenario: 仅存草稿
 - **WHEN** 用户显式选择仅存草稿
-- **THEN** 当前改动保存为 `draft`（可用于中途停手，不算发版就绪）
+- **THEN** 当前改动保存为 `draft`（不算发版就绪）
 
 ### Requirement: 未标注与无目标（负样本）区分
 系统 MUST 区分「尚未处理」与「已确认无检测目标」：
-- **未标注**：该成员尚无工作标注记录（或等价：无有效标注且未提交）；表示标注员尚未完成处理，MUST NOT 视为训练用负样本。
-- **无目标 / null**：存在工作标注且 `status = submitted`，且 shapes 中无几何项（空框列表）；表示人工确认本图无可标对象，MAY 作为检测任务负样本进入发版快照与导出。
-系统 SHALL 允许将空 shapes 提交为 `submitted`（显式无目标）。产品 UI SHOULD 在进度/胶片条上将「已提交且无框」与「已提交且有框」可区分展示（例如「无目标」），且 MUST NOT 把未标注与无目标混为同一状态。
+- **未标注**：该成员尚无工作标注记录；MUST NOT 视为训练用负样本。
+- **无目标 / null**：存在工作标注且 `status = ready`，且 shapes 中无几何项；MAY 作为负样本进入发版与导出。
+系统 SHALL 允许将空 shapes 写为 `ready`（显式无目标）。产品 UI SHOULD 将「就绪且无框」展示为无目标，且 MUST NOT 与未标注混淆。
 
-#### Scenario: 空提交表示无目标
-- **WHEN** 用户对某成员提交 `submitted` 且 shapes 不含任何检测框
-- **THEN** 该成员视为已处理的无目标样本（null），计数上属于已提交而非未标注
+#### Scenario: 空就绪表示无目标
+- **WHEN** 用户使某成员变为 `ready` 且 shapes 不含几何项
+- **THEN** 计数属于已就绪而非未标注
 
 #### Scenario: 未标注不得当作负样本
 - **WHEN** 某成员尚无工作标注记录
-- **THEN** 其状态为未标注；发版条件仍视为未完成；语义上 MUST NOT 等同于已确认无目标
+- **THEN** 发版条件仍视为未完成；MUST NOT 等同于已确认无目标
 
 #### Scenario: 有框则不是未标注
-- **WHEN** 某成员工作标注中已有几何项（无论 draft 或 submitted）
+- **WHEN** 某成员工作标注中已有几何项（无论 draft / in_review / ready）
 - **THEN** 进度与筛选不得将其列为未标注
 
 ### Requirement: 标注进度可见
-工作区标注台 SHALL 展示当前数据集成员的标注进度（至少：已提交、草稿、未标注数量与总成员数）；成员列表（胶片条）MUST 能区分已提交 / 草稿 / 未标注，并 SHALL 支持按状态筛选列表，以及跳转到下一张未标注成员。已提交且无框的成员 SHOULD 显示为无目标（或等价文案），以免与有框图混淆。
+工作区标注台 SHALL 展示进度：未处理、进行中（draft）、待审（`in_review`；仅 `review_mode=on` 时展示该项）、已就绪（`ready`）与总成员数。胶片条 MUST 能区分上述状态，支持按状态筛选，以及跳转到下一张未处理成员。`ready` 且无框 SHOULD 显示为无目标。主操作按钮按角色与当前状态只展示下一步（存草稿 / 交审或提交就绪 / 通过 / 驳回），不得一次堆出全部动作。
 
-#### Scenario: 看到已标注进度
+#### Scenario: 看到阶段进度
 - **WHEN** 用户打开含若干成员的数据集工作区标注台
-- **THEN** 界面显示已提交 / 草稿 / 未标注数量（或等价进度信息）
+- **THEN** 界面显示未处理 / 进行中 /（若开启审核）待审 / 已就绪数量
+
+#### Scenario: 审核关闭时不展示待审筛选项
+- **GIVEN** `review_mode=off`
+- **WHEN** 用户查看标注台筛选
+- **THEN** 无「待审」筛选项；进度不强调待审桶
 
 #### Scenario: 只看未标注
 - **WHEN** 用户将胶片条筛选为「未标注」
-- **THEN** 列表仅显示尚无有效标注的成员（无标注记录且无框）；已有框或 draft/submitted 的成员 MUST NOT 出现在「未标注」中
+- **THEN** 列表仅显示尚无工作标注记录的成员
 
 #### Scenario: 打开图片时状态与库一致
-- **WHEN** 用户打开某成员且库中已有工作标注（含 shapes）
+- **WHEN** 用户打开某成员且库中已有工作标注
 - **THEN** 前端成员状态与该标注一致（至少不再显示为未标注）
 
 #### Scenario: 跳到下一张未标注
-- **WHEN** 用户触发「下一张未标注」且后方仍有未标注成员
+- **WHEN** 用户触发「下一张未标注」且后方仍有未处理成员
 - **THEN** 标注台打开该成员
 
 #### Scenario: 上一张下一张遵循当前筛选
-- **WHEN** 用户将胶片筛选为「未标注」（或草稿/已提交）并点击上一张/下一张
-- **THEN** 导航仅在该筛选结果内移动，而不是按全库成员序号相邻跳转；到筛选首尾时不可再翻
+- **WHEN** 用户按某状态筛选并点击上一张/下一张
+- **THEN** 导航仅在该筛选结果内移动
 
-#### Scenario: 一键提交全部草稿
-- **WHEN** 用户在工作区标注台触发「提交全部草稿」
-- **THEN** 该数据集中所有 `draft` 工作标注变为 `submitted`（shapes 不变）；尚无标注记录的成员不受影响
+#### Scenario: 一键推进全部草稿
+- **WHEN** 用户在工作区标注台触发批量推进全部草稿
+- **THEN** 所有 `draft` 按 `review_mode` 变为 `ready`（off）或 `in_review`（on）；无标注记录的成员不受影响
 
-### Requirement: 批量提交草稿
-系统 SHALL 支持将数据集工作区内所有 `draft` 标注一次性升为 `submitted`（不修改 shapes）；无标注记录的成员 MUST NOT 被凭空创建为空提交。产品 UI SHALL 提供「提交全部草稿」入口。
+### Requirement: 批量推进草稿
+系统 SHALL 支持将数据集工作区内所有 `draft` 标注一次性推进为下一站（`review_mode=off` → `ready`；`on` → `in_review`），不修改 shapes；无标注记录的成员 MUST NOT 被凭空创建。产品 UI SHALL 提供对应入口（文案可为「提交全部草稿」或「全部交审」）。
 
-#### Scenario: 一键提交全部草稿
-- **WHEN** 用户在标注台触发提交全部草稿，且存在若干 draft 标注
-- **THEN** 这些记录状态变为 `submitted`，已提交进度相应增加
+#### Scenario: 一键推进全部草稿
+- **WHEN** 用户触发批量推进且存在若干 draft
+- **THEN** 这些记录状态变为上表目标态，进度相应更新
 
 ### Requirement: 工作区与版本浏览分离
 默认标注台绑定**数据集工作区**（实时可编辑）。按版本打开时 MUST 进入只读快照模式，展示该版本冻结的 shapes，不得写入工作区标注接口或改写版本快照。

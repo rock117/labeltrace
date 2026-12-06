@@ -136,7 +136,7 @@ def test_export_zip_matches_snapshot() -> None:
                             }
                         ],
                     },
-                    "status": "submitted",
+                    "status": "ready",
                 },
                 headers=_h("exp-owner"),
             ).status_code
@@ -147,7 +147,7 @@ def test_export_zip_matches_snapshot() -> None:
                 f"/api/v1/datasets/{ds}/assets/{img2}/annotation",
                 json={
                     "shapes": {"format": "xyxy_abs", "items": []},
-                    "status": "submitted",
+                    "status": "ready",
                 },
                 headers=_h("exp-owner"),
             ).status_code
@@ -305,7 +305,7 @@ def test_export_segment_profile_polygon_only() -> None:
                             },
                         ],
                     },
-                    "status": "submitted",
+                    "status": "ready",
                 },
             ).status_code
             == 200

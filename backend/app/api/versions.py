@@ -280,7 +280,9 @@ class VersionManifestStatusCounts(BaseModel):
     all: int = 0
     none: int = 0
     draft: int = 0
-    submitted: int = 0
+    in_review: int = 0
+    ready: int = 0
+    submitted: int = 0  # 兼容 = ready
 
 
 class VersionManifestPage(BaseModel):
@@ -292,10 +294,15 @@ class VersionManifestPage(BaseModel):
 
 
 def _manifest_entry_status(entry: dict[str, Any]) -> str:
+    from app.services.ann_status import normalize_ann_status
+
     st = entry.get("annotationStatus") or entry.get("annotation_status")
-    if st == "submitted":
-        return "submitted"
-    if st == "draft":
+    norm = normalize_ann_status(str(st) if st else None)
+    if norm == "ready":
+        return "ready"
+    if norm == "in_review":
+        return "in_review"
+    if norm == "draft":
         return "draft"
     items = ((entry.get("shapes") or {}).get("items")) or []
     if items:
@@ -312,7 +319,8 @@ def get_manifest(
     offset: Annotated[int, Query(ge=0)] = 0,
     focus_asset_id: Annotated[str | None, Query()] = None,
     ann_status: Annotated[
-        Literal["all", "none", "draft", "submitted"], Query()
+        Literal["all", "none", "draft", "in_review", "ready", "submitted"],
+        Query(),
     ] = "all",
 ) -> VersionManifestPage:
     """版本快照条目分页（D14）。manifest 仍存整包 JSON，响应只切一页。"""
@@ -326,6 +334,7 @@ def get_manifest(
         raise ForbiddenError("不是项目成员")
     raw_entries = list((v.manifest or {}).get("entries") or [])
     counts = VersionManifestStatusCounts()
+    want = "ready" if ann_status == "submitted" else ann_status
     filtered: list[Any] = []
     for e in raw_entries:
         if not isinstance(e, dict):
@@ -336,9 +345,12 @@ def get_manifest(
             counts.none += 1
         elif key == "draft":
             counts.draft += 1
+        elif key == "in_review":
+            counts.in_review += 1
         else:
+            counts.ready += 1
             counts.submitted += 1
-        if ann_status != "all" and key != ann_status:
+        if want != "all" and key != want:
             continue
         filtered.append(e)
     total = len(filtered)

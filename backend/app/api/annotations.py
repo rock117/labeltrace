@@ -1,4 +1,4 @@
-"""标注 PUT/GET。"""
+"""标注 PUT/GET / 审核通过驳回 / 批量推进草稿。"""
 
 from __future__ import annotations
 
@@ -25,6 +25,15 @@ from app.db.session import get_db
 from app.models.annotation import Annotation
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
+from app.services.ann_status import (
+    STATUS_DRAFT,
+    STATUS_IN_REVIEW,
+    STATUS_READY,
+    is_ready,
+    normalize_ann_status,
+    normalize_review_mode,
+    promote_draft_target,
+)
 from app.services.assignment import (
     can_annotate_member,
     is_project_owner,
@@ -38,9 +47,10 @@ logger = get_logger("labeltrace.api.annotations")
 class AnnotationPut(BaseModel):
     shapes: dict[str, Any] = Field(
         ...,
-        description='{"format":"xyxy_abs","items":[{"type":"rect","classId":"<uuid>","bbox":[x1,y1,x2,y2]}]}',
+        description='{"format":"xyxy_abs","items":[...]}',
     )
-    status: Literal["draft", "submitted"] = "draft"
+    # submitted 为 ready 的兼容别名
+    status: Literal["draft", "in_review", "ready", "submitted"] = "draft"
 
 
 class AnnotationOut(BaseModel):
@@ -54,12 +64,46 @@ class AnnotationOut(BaseModel):
 
 class SubmitDraftsOut(BaseModel):
     updated: int
-    already_submitted: int
+    already_submitted: int  # 已非 draft（ready / in_review）
     without_annotation: int
 
 
 def _empty_shapes() -> dict[str, Any]:
     return {"format": INTERNAL_FORMAT, "items": []}
+
+
+def _out(ann: Annotation) -> AnnotationOut:
+    st = normalize_ann_status(ann.status) or STATUS_DRAFT
+    return AnnotationOut(
+        dataset_id=ann.dataset_id,
+        asset_id=ann.asset_id,
+        shapes=ann.shapes,
+        status=st,
+        updated_by=ann.updated_by,
+        updated_at=ann.updated_at,
+    )
+
+
+def _resolve_write_status(
+    *,
+    requested: str,
+    review_mode: str | None,
+    owner: bool,
+) -> str:
+    st = normalize_ann_status(requested)
+    if st is None:
+        raise ValidationAppError(f"非法标注状态: {requested}")
+    mode = normalize_review_mode(review_mode)
+    if st == STATUS_DRAFT:
+        return STATUS_DRAFT
+    if st == STATUS_IN_REVIEW:
+        if mode == "off":
+            return STATUS_READY
+        return STATUS_IN_REVIEW
+    # ready
+    if mode == "on" and not owner:
+        raise ForbiddenError("审核开启时仅负责人可标记就绪，请交审待审")
+    return STATUS_READY
 
 
 @router.put(
@@ -84,6 +128,13 @@ def put_annotation(
         raise ValidationAppError("素材不是该数据集成员，无法标注")
     require_can_annotate(m, member, user.id)
 
+    owner = is_project_owner(m)
+    status = _resolve_write_status(
+        requested=body.status,
+        review_mode=getattr(ds, "review_mode", None),
+        owner=owner,
+    )
+
     enabled = list(ds.enabled_annotation_types or ["rect"])
     from app.services.project_classes import class_id_set
 
@@ -104,13 +155,13 @@ def put_annotation(
             dataset_id=dataset_id,
             asset_id=asset_id,
             shapes=shapes,
-            status=body.status,
+            status=status,
             updated_by=user.id,
         )
         db.add(ann)
     else:
         ann.shapes = shapes
-        ann.status = body.status
+        ann.status = status
         ann.updated_by = user.id
     db.commit()
     db.refresh(ann)
@@ -119,16 +170,9 @@ def put_annotation(
         dataset_id,
         asset_id,
         len(shapes["items"]),
-        body.status,
+        status,
     )
-    return AnnotationOut(
-        dataset_id=ann.dataset_id,
-        asset_id=ann.asset_id,
-        shapes=ann.shapes,
-        status=ann.status,
-        updated_by=ann.updated_by,
-        updated_at=ann.updated_at,
-    )
+    return _out(ann)
 
 
 @router.get(
@@ -162,18 +206,86 @@ def get_annotation(
             dataset_id=dataset_id,
             asset_id=asset_id,
             shapes=_empty_shapes(),
-            status="draft",
+            status=STATUS_DRAFT,
             updated_by=user.id,
             updated_at=None,
         )
-    return AnnotationOut(
-        dataset_id=ann.dataset_id,
-        asset_id=ann.asset_id,
-        shapes=ann.shapes,
-        status=ann.status,
-        updated_by=ann.updated_by,
-        updated_at=ann.updated_at,
+    return _out(ann)
+
+
+@router.post(
+    "/datasets/{dataset_id}/assets/{asset_id}/annotation/approve",
+    response_model=AnnotationOut,
+)
+def approve_annotation(
+    dataset_id: UUID,
+    asset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AnnotationOut:
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None or not is_project_owner(m):
+        raise ForbiddenError("仅负责人可通过审核")
+    ann = db.scalar(
+        select(Annotation).where(
+            Annotation.dataset_id == dataset_id,
+            Annotation.asset_id == asset_id,
+        )
     )
+    if ann is None:
+        raise NotFoundError("尚无标注，无法通过")
+    cur = normalize_ann_status(ann.status)
+    if cur == STATUS_READY:
+        return _out(ann)
+    if cur != STATUS_IN_REVIEW and normalize_review_mode(ds.review_mode) == "on":
+        raise ValidationAppError("仅待审标注可通过；请先交审")
+    ann.status = STATUS_READY
+    ann.updated_by = user.id
+    db.commit()
+    db.refresh(ann)
+    logger.info(
+        "annotation_approved dataset_id=%s asset_id=%s", dataset_id, asset_id
+    )
+    return _out(ann)
+
+
+@router.post(
+    "/datasets/{dataset_id}/assets/{asset_id}/annotation/reject",
+    response_model=AnnotationOut,
+)
+def reject_annotation(
+    dataset_id: UUID,
+    asset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AnnotationOut:
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None or not is_project_owner(m):
+        raise ForbiddenError("仅负责人可驳回")
+    ann = db.scalar(
+        select(Annotation).where(
+            Annotation.dataset_id == dataset_id,
+            Annotation.asset_id == asset_id,
+        )
+    )
+    if ann is None:
+        raise NotFoundError("尚无标注，无法驳回")
+    if normalize_ann_status(ann.status) != STATUS_IN_REVIEW:
+        raise ValidationAppError("仅待审标注可驳回")
+    ann.status = STATUS_DRAFT
+    ann.updated_by = user.id
+    db.commit()
+    db.refresh(ann)
+    logger.info(
+        "annotation_rejected dataset_id=%s asset_id=%s", dataset_id, asset_id
+    )
+    return _out(ann)
 
 
 @router.post(
@@ -185,13 +297,19 @@ def submit_all_drafts(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> SubmitDraftsOut:
-    """将本数据集成员中状态为 draft 的工作标注全部改为 submitted（不改 shapes）。"""
+    """将 draft 推进为 ready（审核关）或 in_review（审核开）。"""
     ds = db.get(Dataset, dataset_id)
     if ds is None:
         raise NotFoundError("数据集不存在")
     m = get_membership(db, ds.project_id, user.id)
     if m is None or not has_any_role(m, WRITE_ROLES):
         raise ForbiddenError("权限不足")
+
+    target = promote_draft_target(getattr(ds, "review_mode", None))
+    # 非 owner 在审核开启时只能推到 in_review
+    if target == STATUS_READY and not is_project_owner(m):
+        if normalize_review_mode(ds.review_mode) == "on":
+            target = STATUS_IN_REVIEW
 
     rows = list(
         db.scalars(
@@ -221,19 +339,20 @@ def submit_all_drafts(
         ann = by_asset.get(aid)
         if ann is None:
             continue
-        if ann.status == "submitted":
-            already += 1
-            continue
-        if ann.status == "draft":
-            ann.status = "submitted"
+        cur = normalize_ann_status(ann.status)
+        if cur == STATUS_DRAFT:
+            ann.status = target
             ann.updated_by = str(user.id)
             updated += 1
+        elif is_ready(ann.status) or cur == STATUS_IN_REVIEW:
+            already += 1
     without = len(member_ids) - len(by_asset)
     if updated:
         db.commit()
     logger.info(
-        "annotations_submit_drafts dataset_id=%s updated=%s already=%s without=%s",
+        "annotations_promote_drafts dataset_id=%s target=%s updated=%s already=%s without=%s",
         dataset_id,
+        target,
         updated,
         already,
         without,

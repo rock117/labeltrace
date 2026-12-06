@@ -165,8 +165,11 @@ export type Dataset = {
   created_by_username?: string | null
   /** 成员张数 */
   member_count?: number
-  /** 已提交（submitted）张数 */
+  /** 就绪（ready）张数；submitted_count 为兼容别名 */
+  ready_count?: number
   submitted_count?: number
+  /** off | on；默认 off */
+  review_mode?: 'off' | 'on' | string
 }
 
 export type DatasetAsset = {
@@ -175,7 +178,7 @@ export type DatasetAsset = {
   media_kind: string
   filename: string
   /** 工作区标注状态；无记录则为 null/undefined */
-  annotation_status?: 'draft' | 'submitted' | null
+  annotation_status?: 'draft' | 'in_review' | 'ready' | 'submitted' | null
   assignee_user_id?: string | null
   assignee_username?: string | null
 }
@@ -184,6 +187,9 @@ export type DatasetMemberStatusCounts = {
   all: number
   none: number
   draft: number
+  in_review?: number
+  ready?: number
+  /** 兼容旧字段，等于 ready */
   submitted: number
 }
 

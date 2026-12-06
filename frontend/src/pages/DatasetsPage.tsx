@@ -1029,7 +1029,7 @@ function DatasetsInner() {
                       </td>
                       <td>{d.member_count ?? 0}</td>
                       <td>
-                        {d.submitted_count ?? 0}
+                        {d.ready_count ?? d.submitted_count ?? 0}
                         <span
                           style={{
                             color: 'var(--lt-fg-subtle)',
@@ -1147,6 +1147,70 @@ function DatasetsInner() {
                     )
                   })}
                 </div>
+              </div>
+
+              <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
+                <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>标注审核</h3>
+                <p
+                  style={{
+                    margin: '0 0 0.75rem',
+                    fontSize: 13,
+                    color: 'var(--lt-fg-muted)',
+                  }}
+                >
+                  关闭时交本张即为就绪（可发版）。开启后须负责人通过才就绪；驳回回到草稿。发版只认就绪。关闭审核时，待审会自动升为就绪。
+                </p>
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 13,
+                    opacity: is('review-mode') ? 0.7 : 1,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={(active.review_mode ?? 'off') === 'on'}
+                    disabled={is('review-mode') || !isOwner}
+                    onChange={() => {
+                      if (!isOwner || !active) return
+                      const dsId = active.id
+                      const next =
+                        (active.review_mode ?? 'off') === 'on' ? 'off' : 'on'
+                      const prevMode = active.review_mode ?? 'off'
+                      setActive((a) =>
+                        a && a.id === dsId ? { ...a, review_mode: next } : a,
+                      )
+                      void run('review-mode', async () => {
+                        try {
+                          const ds = await api<Dataset>(
+                            `/v1/datasets/${dsId}`,
+                            {
+                              method: 'PATCH',
+                              body: JSON.stringify({ reviewMode: next }),
+                            },
+                          )
+                          setActive(ds)
+                          setDatasets((prevDs) =>
+                            prevDs.map((d) => (d.id === ds.id ? ds : d)),
+                          )
+                          appToast.success(
+                            next === 'on' ? '已开启标注审核' : '已关闭标注审核',
+                          )
+                        } catch (e) {
+                          setActive((a) =>
+                            a && a.id === dsId
+                              ? { ...a, review_mode: prevMode }
+                              : a,
+                          )
+                          appToast.error(formatError(e))
+                        }
+                      })
+                    }}
+                  />
+                  开启审核（交本张 → 待审 → 负责人通过）
+                </label>
               </div>
 
               <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>

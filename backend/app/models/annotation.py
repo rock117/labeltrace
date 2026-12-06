@@ -61,7 +61,7 @@ class Annotation(Base):
         String(32),
         nullable=False,
         default="draft",
-        comment="draft | submitted",
+        comment="draft | in_review | ready；发版只认 ready",
     )
     updated_by: Mapped[str] = mapped_column(
         String(128), nullable=False, comment="最后修改人，存 users.id 字符串，无外键"

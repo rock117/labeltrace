@@ -393,13 +393,13 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
                             dataset_id=dataset_id,
                             asset_id=asset.id,
                             shapes=shapes,
-                            status="submitted",
+                            status="ready",
                             updated_by=created_by,
                         )
                     )
                 else:
                     ann.shapes = shapes
-                    ann.status = "submitted"
+                    ann.status = "ready"
                     ann.updated_by = created_by
                 write_db.flush()
                 created += 1

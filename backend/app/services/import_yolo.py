@@ -650,13 +650,13 @@ def run_dataset_import(import_id: UUID) -> dict[str, Any]:
                         dataset_id=ds.id,
                         asset_id=asset.id,
                         shapes=shapes,
-                        status="submitted",
+                        status="ready",
                         updated_by=imp.created_by,
                     )
                 )
             else:
                 ann.shapes = shapes
-                ann.status = "submitted"
+                ann.status = "ready"
                 ann.updated_by = imp.created_by
             annotated += 1
 

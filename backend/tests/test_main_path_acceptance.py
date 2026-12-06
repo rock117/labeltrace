@@ -130,7 +130,7 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
                 headers=_h("main"),
                 json={
                     "shapes": {"format": "xyxy_abs", "items": items},
-                    "status": "submitted",
+                    "status": "ready",
                 },
             )
             assert ann.status_code == 200, ann.text

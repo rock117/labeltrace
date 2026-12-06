@@ -143,7 +143,7 @@ def test_annotation_isolation_publish_and_lineage() -> None:
                         }
                     ],
                 },
-                "status": "submitted",
+                "status": "ready",
             },
             headers=_h("admin"),
         )
@@ -219,7 +219,7 @@ def test_annotation_isolation_publish_and_lineage() -> None:
         assert sources.status_code == 200
         assert any(s.get("kind") == "upload" for s in sources.json())
 
-        # 发版前须 submitted；上面 put1 已 submitted，put2 后 d1 可能被改成 draft
+        # 发版前须 ready；上面 put1 已 ready，put2 后 d1 可能被改成 draft
         client.put(
             f"/api/v1/datasets/{d1}/assets/{img}/annotation",
             json={
@@ -233,7 +233,7 @@ def test_annotation_isolation_publish_and_lineage() -> None:
                         }
                     ],
                 },
-                "status": "submitted",
+                "status": "ready",
             },
             headers=_h("admin"),
         )
@@ -281,7 +281,7 @@ def test_annotation_isolation_publish_and_lineage() -> None:
                         }
                     ],
                 },
-                "status": "submitted",
+                "status": "ready",
             },
             headers=_h("admin"),
         )
@@ -425,7 +425,7 @@ def test_publish_preserve_workspace_splits() -> None:
                     f"/api/v1/datasets/{ds}/assets/{aid}/annotation",
                     json={
                         "shapes": {"format": "xyxy_abs", "items": []},
-                        "status": "submitted",
+                        "status": "ready",
                     },
                     headers=_h("admin"),
                 ).status_code

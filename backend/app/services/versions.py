@@ -17,6 +17,7 @@ from app.models.asset import Asset
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
 from app.models.version import DatasetVersion
+from app.services.ann_status import is_ready, normalize_ann_status
 from app.services.assignment import default_owner_assignee_id
 from app.services.project_classes import (
     class_id_set,
@@ -161,7 +162,9 @@ def _build_manifest(db: Session, dataset_id: UUID) -> dict[str, Any]:
             "mediaKind": asset.media_kind,
             "filename": asset.filename,
             "shapes": (ann.shapes if ann else {"format": "xyxy_abs", "items": []}),
-            "annotationStatus": ann.status if ann else "draft",
+            "annotationStatus": (
+                (normalize_ann_status(ann.status) if ann else None) or "draft"
+            ),
         }
         if asset.media_kind == "frame":
             entry["parentVideoId"] = (
@@ -206,7 +209,7 @@ def _diff_manifests(
 
 
 def _assert_ready_to_publish(db: Session, dataset_id: UUID) -> None:
-    """全部成员须有 status=submitted；须有类别；classId 合法。"""
+    """全部成员须有 status=ready；须有类别；classId 合法。"""
     if not list_classes(db, dataset_id):
         raise ValidationAppError("数据集无类别，无法发版")
 
@@ -229,7 +232,7 @@ def _assert_ready_to_publish(db: Session, dataset_id: UUID) -> None:
     bad_cls = 0
     for m in members:
         ann = anns.get(m.asset_id)
-        if ann is None or ann.status != "submitted":
+        if ann is None or not is_ready(ann.status):
             incomplete += 1
             continue
         items = (ann.shapes or {}).get("items") or []
@@ -243,7 +246,7 @@ def _assert_ready_to_publish(db: Session, dataset_id: UUID) -> None:
                 bad_cls += 1
     if incomplete:
         raise ValidationAppError(
-            f"尚有 {incomplete} 个成员未提交标注，无法发版"
+            f"尚有 {incomplete} 个成员未就绪，无法发版"
         )
     if bad_cls:
         raise ValidationAppError(

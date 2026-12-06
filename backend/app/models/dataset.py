@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 _TABLE = (
-    "数据集工作区：当前要标哪些图、启用哪些标注类型。可改；发版另见 dataset_versions。"
+    "数据集工作区：当前要标哪些图、启用哪些标注类型、是否开启标注审核。可改；发版另见 dataset_versions。"
     "主键：id。"
     "索引：project_id。"
     "关系：project_id → projects.id ON DELETE CASCADE；"
@@ -47,6 +47,12 @@ class Dataset(Base):
         nullable=False,
         default=lambda: ["rect"],
         comment='启用的标注类型，如 ["rect"]',
+    )
+    review_mode: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="off",
+        comment="off | on；off 交本张→ready，on→in_review 待 owner 通过",
     )
     created_by: Mapped[str | None] = mapped_column(
         String(64),

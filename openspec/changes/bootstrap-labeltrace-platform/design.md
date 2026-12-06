@@ -403,7 +403,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | PUT | `/datasets/{datasetId}/classes` | `{ classIds: uuid[] }` 按顺序启用词表子集；停用仍被本集标注引用的类别 → 409 |
 | PATCH | `/datasets/{datasetId}` | 可改 `name` 和/或 `enabledAnnotationTypes` |
 | PUT | `/datasets/{datasetId}/annotation-types` | `{ enabledAnnotationTypes }` 单独改启用类型（停用仍被引用 → 409） |
-| GET | `/datasets/{datasetId}/assets` | 成员分页：`limit`/`offset`/`total`；可选 `mine`、`ann_status=all\|none\|draft\|submitted`；纯 annotator 默认只见自己的；可附 `status_counts` |
+| GET | `/datasets/{datasetId}/assets` | 成员分页：`limit`/`offset`/`total`；可选 `mine`、`ann_status=all\|none\|draft\|in_review\|ready`（旧 `submitted` 作 `ready` 别名）；纯 annotator 默认只见自己的；可附 `status_counts`（含 `ready` / `in_review`） |
 | POST/DELETE/PATCH | `/datasets/{datasetId}/assets...` | 入集/移出/改 split 或 `assigneeUserId`（PATCH 分配仅 owner） |
 | POST | `/datasets/{datasetId}/assignments` | `{ assetIds, assigneeUserId|null }` 批量分配/清空（仅 owner） |
 | PUT | `/datasets/{datasetId}/assets/{assetId}/annotation` | shapes 每项必含 `type`；按启用类型 + Registry 校验 |
@@ -601,7 +601,7 @@ services:
 
 5. **标注台（工作区）** — 画布为主、类别与快捷键、上下帧、源视频/帧号；**默认可编辑**，顶栏标明「工作区」  
 6. **版本与导出** — 版本列表、diff 摘要；**「查看快照」**进入只读标注视图（路由带 `version=`，徽章「版本 · 只读」）；划分结果以版本快照为准；导出进度与下载可后置  
-7. **发版门槛** — 全部成员标注 `submitted` 后方可发版；发版时按 train/val/test 比例 + seed 随机划分并冻进快照；数据集支持移出成员（删引用、不硬删文件）  
+7. **发版门槛** — 全部成员标注 `ready` 后方可发版（唯一就绪态；`draft`/`in_review`/无记录不可）。数据集 `review_mode`：`off`（默认，交本张→`ready`）| `on`（交本张→`in_review`，owner 通过→`ready` / 驳回→`draft`）。发版时按 train/val/test 比例 + seed 随机划分并冻进快照；数据集支持移出成员（删引用、不硬删文件）  
 8. **应用到工作区** — 从版本只读视图可将快照**合并**进工作区：同 asset 覆盖标注（置 `draft`）、缺则入集+写标、工作区多出的成员保留；不改版本快照  
 
 #### 技术落点
