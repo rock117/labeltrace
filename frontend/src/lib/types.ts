@@ -222,6 +222,7 @@ export type MemberSource =
       frameCount: number
     }
   | { kind: 'upload'; imageCount: number }
+  | { kind: 'ingest'; imageCount: number }
   | {
       kind: 'import'
       importId: string | null

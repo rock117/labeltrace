@@ -689,12 +689,20 @@ def list_members(
     ann_status: Annotated[
         Literal["all", "none", "draft", "submitted"], Query()
     ] = "all",
+    assignee: Annotated[str | None, Query()] = None,
+    source_kind: Annotated[
+        Literal["upload", "ingest", "import", "extract"] | None, Query()
+    ] = None,
+    extract_job_id: Annotated[UUID | None, Query()] = None,
+    import_id: Annotated[UUID | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
     focus_asset_id: Annotated[UUID | None, Query()] = None,
 ) -> DatasetAssetsPage:
     """数据集成员分页列表（D14）。纯 annotator 默认只见自己的。
 
+    assignee: 省略=全部；`unassigned`=未分配；否则为 users.id。
+    source_kind / extract_job_id / import_id：按素材来源筛选（显式字段，不猜测）。
     若传 focus_asset_id，则忽略传入的 offset，改为返回包含该素材的那一页。
     """
     ds = db.get(Dataset, dataset_id)
@@ -708,6 +716,32 @@ def list_members(
     q = select(DatasetAsset).where(DatasetAsset.dataset_id == dataset_id)
     if filter_mine:
         q = q.where(DatasetAsset.assignee_user_id == user.id)
+    elif assignee == "unassigned":
+        q = q.where(DatasetAsset.assignee_user_id.is_(None))
+    elif assignee:
+        q = q.where(DatasetAsset.assignee_user_id == assignee)
+
+    need_asset_join = bool(source_kind or extract_job_id or import_id)
+    if need_asset_join:
+        q = q.join(Asset, Asset.id == DatasetAsset.asset_id)
+        if extract_job_id is not None:
+            q = q.where(Asset.extract_job_id == extract_job_id)
+        elif source_kind == "extract":
+            q = q.where(
+                Asset.media_kind == "frame",
+                Asset.extract_job_id.is_not(None),
+            )
+        elif source_kind == "upload":
+            q = q.where(Asset.origin == "upload", Asset.media_kind == "image")
+        elif source_kind == "ingest":
+            q = q.where(Asset.origin == "ingest", Asset.media_kind == "image")
+        elif source_kind == "import":
+            q = q.where(Asset.origin == "import")
+            if import_id is not None:
+                q = q.where(Asset.import_id == import_id)
+        elif import_id is not None:
+            q = q.where(Asset.origin == "import", Asset.import_id == import_id)
+
     rows = list(db.scalars(q).all())
     asset_ids = [r.asset_id for r in rows]
     status_map: dict[UUID, tuple[str, bool]] = {}

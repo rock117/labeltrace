@@ -421,6 +421,156 @@
   pointer-events: none;
 }
 
+/* 数据集「图片」页工具栏 + 卡片 */
+.lt-ds-pics-panel {
+  padding: 1rem;
+}
+
+.lt-ds-pics-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.lt-ds-pics-title {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
+.lt-ds-pics-title h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.lt-ds-pics-title p {
+  margin: 0.25rem 0 0;
+  font-size: 13px;
+  color: var(--lt-fg-muted);
+}
+
+.lt-ds-pics-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0.65rem;
+  margin-bottom: 0.85rem;
+  border: 1px solid var(--lt-border);
+  border-radius: var(--lt-radius);
+  background: var(--lt-bg-muted);
+}
+
+.lt-ds-pics-filters,
+.lt-ds-pics-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.lt-ds-pics-actions {
+  margin-left: auto;
+}
+
+.lt-ds-pics-filters label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: 13px;
+  color: var(--lt-fg-muted);
+  white-space: nowrap;
+}
+
+/* 覆盖全局 .lt-select { width:100% }，避免把 label 撑成竖排/整行 */
+.lt-ds-pics-filters .lt-select,
+.lt-ds-pics-actions .lt-select {
+  width: auto;
+  min-width: 7rem;
+  max-width: 12rem;
+  flex: 0 0 auto;
+}
+
+.lt-ds-pics-actions .lt-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.lt-ds-pic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.lt-ds-pic {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--lt-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.lt-ds-pic.selected {
+  border-color: var(--lt-accent);
+  box-shadow: 0 0 0 1px var(--lt-accent);
+}
+
+.lt-ds-pic-media {
+  display: block;
+  aspect-ratio: 16 / 10;
+  border-radius: calc(var(--lt-radius) - 2px);
+  overflow: hidden;
+  background: var(--lt-bg-canvas);
+}
+
+.lt-ds-pic-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lt-ds-pic-caption {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 2px 2px;
+}
+
+.lt-ds-pic-name {
+  display: block;
+  font-family: var(--lt-font-mono);
+  font-size: 11px;
+  color: var(--lt-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lt-ds-pic-assignee {
+  display: block;
+  font-size: 11px;
+  color: var(--lt-fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .lt-thumb-check {
   position: absolute;
   top: 6px;

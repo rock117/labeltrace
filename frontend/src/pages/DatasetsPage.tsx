@@ -20,6 +20,15 @@ import { ListPager } from '../components/ListPager'
 const LIBRARY_IMAGE_PAGE_SIZE = 60
 const MEMBER_PAGE_SIZE = 60
 const EXTRACT_JOB_PAGE_SIZE = 40
+
+type DatasetDetailTab = 'overview' | 'members' | 'ingest'
+
+const DATASET_DETAIL_TABS: { id: DatasetDetailTab; label: string }[] = [
+  { id: 'overview', label: '概览' },
+  { id: 'members', label: '图片' },
+  { id: 'ingest', label: '入集' },
+]
+
 import { ANNOTATION_TYPE_OPTIONS } from '../lib/annotationShapes'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
@@ -99,6 +108,11 @@ function DatasetsInner() {
   const [enabledTypes, setEnabledTypes] = useState<string[]>(['rect'])
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([])
   const [assignTo, setAssignTo] = useState('')
+  /** 数据集详情内二级导航；默认图片（日常高频） */
+  const [detailTab, setDetailTab] = useState<DatasetDetailTab>('members')
+  /** 图片页筛选：来源 / 分配人（空=全部） */
+  const [filterSource, setFilterSource] = useState('')
+  const [filterAssignee, setFilterAssignee] = useState('')
 
   const isOwner = projectMembers.some(
     (m) => m.user_id === me?.id && m.roles.includes('owner'),
@@ -146,27 +160,62 @@ function DatasetsInner() {
     })
   }
 
+  const buildMembersQuery = useCallback(
+    (
+      pageIndex: number,
+      source = filterSource,
+      assignee = filterAssignee,
+    ) => {
+      const qs = new URLSearchParams()
+      qs.set('limit', String(MEMBER_PAGE_SIZE))
+      qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
+      if (assignee) qs.set('assignee', assignee)
+      if (source.startsWith('extract:')) {
+        qs.set('source_kind', 'extract')
+        qs.set('extract_job_id', source.slice('extract:'.length))
+      } else if (source.startsWith('import:')) {
+        qs.set('source_kind', 'import')
+        const iid = source.slice('import:'.length)
+        if (iid) qs.set('import_id', iid)
+      } else if (
+        source === 'upload' ||
+        source === 'ingest' ||
+        source === 'import' ||
+        source === 'extract'
+      ) {
+        qs.set('source_kind', source)
+      }
+      return qs
+    },
+    [filterAssignee, filterSource],
+  )
+
   const loadMembersPage = useCallback(
-    async (datasetId: string, pageIndex: number) => {
-      const offset = pageIndex * MEMBER_PAGE_SIZE
+    async (
+      datasetId: string,
+      pageIndex: number,
+      overrides?: { source?: string; assignee?: string },
+    ) => {
+      const qs = buildMembersQuery(
+        pageIndex,
+        overrides?.source ?? filterSource,
+        overrides?.assignee ?? filterAssignee,
+      )
       const page = await api<DatasetAssetsPage>(
-        `/v1/datasets/${datasetId}/assets?limit=${MEMBER_PAGE_SIZE}&offset=${offset}`,
+        `/v1/datasets/${datasetId}/assets?${qs}`,
       )
       setMembers(page.items)
       setMembersTotal(page.total)
       setMembersPage(pageIndex)
       return page
     },
-    [],
+    [buildMembersQuery, filterAssignee, filterSource],
   )
 
   const selectDataset = useCallback(
     async (id: string) => {
-      const [ds, memPage, src, ingestRoots] = await Promise.all([
+      const [ds, src, ingestRoots] = await Promise.all([
         api<Dataset>(`/v1/datasets/${id}`),
-        api<DatasetAssetsPage>(
-          `/v1/datasets/${id}/assets?limit=${MEMBER_PAGE_SIZE}&offset=0`,
-        ),
         api<MemberSource[]>(`/v1/datasets/${id}/member-sources`),
         api<{ roots: string[] }>(`/v1/datasets/${id}/ingest-roots`).then(
           (r) => r.roots || [],
@@ -192,20 +241,24 @@ function DatasetsInner() {
       setActiveId(id)
       setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
       setActive(ds)
+      setDetailTab('members')
+      setFilterSource('')
+      setFilterAssignee('')
       setEnabledIds(ds.classes.map((c) => c.id))
       setEnabledTypes(ds.enabled_annotation_types?.length
         ? [...ds.enabled_annotation_types]
         : ['rect'])
-      setMembers(memPage.items)
-      setMembersTotal(memPage.total)
-      setMembersPage(0)
       setSources(src)
       setIngestRoots(ingestRoots)
       setPickedMembers(new Set())
+      const memPage = await loadMembersPage(id, 0, {
+        source: '',
+        assignee: '',
+      })
       await loadExtractJobs(id)
       return memPage.items
     },
-    [loadExtractJobs, projectId],
+    [loadExtractJobs, loadMembersPage, projectId],
   )
 
   const goMembersPage = (pageIndex: number) => {
@@ -213,6 +266,24 @@ function DatasetsInner() {
     void run('members', async () => {
       try {
         await loadMembersPage(active.id, pageIndex)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const applyMemberFilters = (
+    next: { source?: string; assignee?: string },
+  ) => {
+    const source = next.source ?? filterSource
+    const assignee = next.assignee ?? filterAssignee
+    if (next.source !== undefined) setFilterSource(next.source)
+    if (next.assignee !== undefined) setFilterAssignee(next.assignee)
+    if (!active) return
+    setPickedMembers(new Set())
+    void run('members', async () => {
+      try {
+        await loadMembersPage(active.id, 0, { source, assignee })
       } catch (e) {
         appToast.error(formatError(e))
       }
@@ -312,6 +383,9 @@ function DatasetsInner() {
   const leaveDataset = useCallback(() => {
     setActiveId(null)
     setActive(null)
+    setDetailTab('members')
+    setFilterSource('')
+    setFilterAssignee('')
     setMembers([])
     setSources([])
     setIngestRoots([])
@@ -582,7 +656,7 @@ function DatasetsInner() {
     if (!active || pickedMembers.size === 0) return
     const n = pickedMembers.size
     const ok = await appConfirm({
-      title: '批量移出成员',
+      title: '批量移出图片',
       description: `从数据集移出已选 ${n} 张？不会删除素材库或抽帧文件。`,
       confirmLabel: '移出',
       danger: true,
@@ -994,6 +1068,31 @@ function DatasetsInner() {
         </section>
       ) : (
         <section>
+          <div
+            className="lt-seg"
+            style={{ marginBottom: '0.85rem' }}
+            role="tablist"
+            aria-label="数据集详情"
+          >
+            {DATASET_DETAIL_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={detailTab === t.id}
+                className={`lt-seg-item${detailTab === t.id ? ' active' : ''}`}
+                onClick={() => setDetailTab(t.id)}
+              >
+                {t.label}
+                {t.id === 'members' && membersTotal > 0
+                  ? ` (${membersTotal})`
+                  : ''}
+              </button>
+            ))}
+          </div>
+
+          {detailTab === 'overview' ? (
+            <>
           <ServerSourceRoots
             paths={ingestRoots}
             label="服务器源目录（本集 YOLO / 服务器加载任务）"
@@ -1112,6 +1211,73 @@ function DatasetsInner() {
                 )}
               </div>
 
+              <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
+                <h3 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>
+                  来源摘要
+                </h3>
+                {sources.length === 0 ? (
+                  <StateBlock
+                    title="尚无图片"
+                    description="到「入集」页从抽帧任务或素材库加入图片。"
+                    action={
+                      <button
+                        type="button"
+                        className="lt-btn lt-btn-primary"
+                        onClick={() => setDetailTab('ingest')}
+                      >
+                        去入集
+                      </button>
+                    }
+                  />
+                ) : (
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    {sources.map((s, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          padding: '0.65rem 0.75rem',
+                          background: 'var(--lt-bg-muted)',
+                          borderRadius: 'var(--lt-radius)',
+                        }}
+                      >
+                        {s.kind === 'extract' ? (
+                          <>
+                            <span className="lt-badge">抽帧</span>{' '}
+                            {s.videoName || s.videoId} · {s.frameCount} 帧
+                            {s.mode === 'stride_frames' && s.stride != null
+                              ? ` · stride ${s.stride}`
+                              : null}
+                          </>
+                        ) : null}
+                        {s.kind === 'upload' ? (
+                          <>
+                            <span className="lt-badge">上传</span> {s.imageCount}{' '}
+                            张
+                          </>
+                        ) : null}
+                        {s.kind === 'ingest' ? (
+                          <>
+                            <span className="lt-badge">服务器入库</span>{' '}
+                            {s.imageCount} 张
+                          </>
+                        ) : null}
+                        {s.kind === 'import' ? (
+                          <>
+                            <span className="lt-badge">导入</span>{' '}
+                            {s.packageName ? `${s.packageName} · ` : ''}
+                            {s.imageCount} 张
+                          </>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : null}
+
+          {detailTab === 'ingest' ? (
+            <>
               <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
                 <div
                   style={{
@@ -1360,73 +1526,130 @@ function DatasetsInner() {
                   </>
                 ) : null}
               </div>
+            </>
+          ) : null}
 
-              <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-                <h3 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>
-                  来源摘要
-                </h3>
-                {sources.length === 0 ? (
-                  <StateBlock
-                    title="尚无成员"
-                    description="勾选上方抽帧任务加入剩余帧，或从素材库勾选上传图片。"
-                  />
-                ) : (
-                  <div style={{ display: 'grid', gap: 8 }}>
-                    {sources.map((s, i) => (
-                      <div
-                        key={i}
-                        style={{
-                          padding: '0.65rem 0.75rem',
-                          background: 'var(--lt-bg-muted)',
-                          borderRadius: 'var(--lt-radius)',
-                        }}
-                      >
-                        {s.kind === 'extract' ? (
-                          <>
-                            <span className="lt-badge">抽帧</span>{' '}
-                            {s.videoName || s.videoId} · {s.frameCount} 帧
-                            {s.mode === 'stride_frames' && s.stride != null
-                              ? ` · stride ${s.stride}`
-                              : null}
-                          </>
-                        ) : null}
-                        {s.kind === 'upload' ? (
-                          <>
-                            <span className="lt-badge">上传</span> {s.imageCount}{' '}
-                            张图
-                          </>
-                        ) : null}
-                        {s.kind === 'import' ? (
-                          <>
-                            <span className="lt-badge">导入</span> {s.imageCount}{' '}
-                            张
-                          </>
-                        ) : null}
-                      </div>
-                    ))}
+          {detailTab === 'members' ? (
+              <div className="lt-panel lt-ds-pics-panel">
+                <div className="lt-ds-pics-head">
+                  <div className="lt-ds-pics-title">
+                    <h3>
+                      图片（{membersTotal}）
+                      {pickedMembers.size > 0
+                        ? ` · 已选 ${pickedMembers.size}`
+                        : ''}
+                    </h3>
+                    <p>
+                      按来源 / 分配人筛选；多选后可分配或移出（只删引用）。
+                    </p>
                   </div>
-                )}
-              </div>
+                  <Link
+                    to={
+                      pickedMembers.size === 1
+                        ? `/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}`
+                        : `/annotate?dataset=${active.id}`
+                    }
+                    className="lt-btn lt-btn-primary"
+                  >
+                    {pickedMembers.size === 1 ? '标注所选' : '打开标注台'}
+                  </Link>
+                </div>
 
-              <div className="lt-panel" style={{ padding: '1rem' }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    marginBottom: '0.35rem',
-                  }}
-                >
-                  <h3 style={{ margin: 0, fontSize: '0.95rem' }}>
-                    成员（{membersTotal}）
-                    {pickedMembers.size > 0
-                      ? ` · 已选 ${pickedMembers.size}`
-                      : ''}
-                  </h3>
+                <div className="lt-ds-pics-toolbar">
+                  <div className="lt-ds-pics-filters">
+                    <label>
+                      来源
+                      <select
+                        className="lt-select"
+                        value={filterSource}
+                        disabled={is('members')}
+                        onChange={(e) =>
+                          applyMemberFilters({ source: e.target.value })
+                        }
+                      >
+                        <option value="">全部来源</option>
+                        {sources.map((s, i) => {
+                          if (s.kind === 'extract') {
+                            const label = `${s.videoName || '视频'} · 抽帧${
+                              s.mode === 'stride_frames' && s.stride != null
+                                ? ` 每${s.stride}帧`
+                                : ''
+                            }（${s.frameCount}）`
+                            return (
+                              <option
+                                key={`extract:${s.extractJobId}`}
+                                value={`extract:${s.extractJobId}`}
+                              >
+                                {label}
+                              </option>
+                            )
+                          }
+                          if (s.kind === 'upload') {
+                            return (
+                              <option key="upload" value="upload">
+                                上传图（{s.imageCount}）
+                              </option>
+                            )
+                          }
+                          if (s.kind === 'ingest') {
+                            return (
+                              <option key="ingest" value="ingest">
+                                服务器入库（{s.imageCount}）
+                              </option>
+                            )
+                          }
+                          const key = `import:${s.importId || i}`
+                          return (
+                            <option
+                              key={key}
+                              value={
+                                s.importId ? `import:${s.importId}` : 'import'
+                              }
+                            >
+                              导入
+                              {s.packageName ? ` · ${s.packageName}` : ''}（
+                              {s.imageCount}）
+                            </option>
+                          )
+                        })}
+                      </select>
+                    </label>
+                    <label>
+                      分配人
+                      <select
+                        className="lt-select"
+                        value={filterAssignee}
+                        disabled={is('members')}
+                        onChange={(e) =>
+                          applyMemberFilters({ assignee: e.target.value })
+                        }
+                      >
+                        <option value="">全部</option>
+                        <option value="unassigned">未分配</option>
+                        {writableMembers.map((w) => (
+                          <option key={w.user_id} value={w.user_id}>
+                            {w.username}
+                            {w.user_id === me?.id ? '（我）' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {filterSource || filterAssignee ? (
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={is('members')}
+                        onClick={() =>
+                          applyMemberFilters({ source: '', assignee: '' })
+                        }
+                      >
+                        清除筛选
+                      </button>
+                    ) : null}
+                  </div>
+
                   {membersTotal > 0 ? (
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div className="lt-ds-pics-actions">
                       <button
                         type="button"
                         className="lt-btn"
@@ -1438,11 +1661,11 @@ function DatasetsInner() {
                       {isOwner ? (
                         <>
                           <select
-                            className="lt-input"
-                            style={{ width: 'auto', minWidth: 140 }}
+                            className="lt-select"
                             value={assignTo}
                             onChange={(e) => setAssignTo(e.target.value)}
                             disabled={pickedMembers.size === 0}
+                            aria-label="分配给"
                           >
                             <option value="">分配给…</option>
                             {writableMembers.map((w) => (
@@ -1485,40 +1708,48 @@ function DatasetsInner() {
                           }
                           onClick={() => void removeSelectedMembers()}
                         >
-                          移出所选（{pickedMembers.size}）
+                          移出所选
+                          {pickedMembers.size > 0
+                            ? `（${pickedMembers.size}）`
+                            : ''}
                         </button>
                       ) : null}
-                      {pickedMembers.size === 1 ? (
-                        <Link
-                          to={`/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}`}
-                          className="lt-btn"
-                        >
-                          标注所选
-                        </Link>
-                      ) : (
-                        <Link
-                          to={`/annotate?dataset=${active.id}`}
-                          className="lt-btn"
-                        >
-                          打开标注台
-                        </Link>
-                      )}
                     </div>
                   ) : null}
                 </div>
-                <p
-                  style={{
-                    margin: '0 0 0.75rem',
-                    color: 'var(--lt-fg-muted)',
-                    fontSize: 13,
-                  }}
-                >
-                  入集默认分给负责人；需要时多选后改分或清空。也可批量移出（只删引用）。划分在发版时指定。
-                </p>
                 {membersTotal === 0 ? (
                   <StateBlock
-                    title="空数据集"
-                    description="勾选抽帧任务加入剩余帧，或从素材库勾选上传图片。"
+                    title={
+                      filterSource || filterAssignee
+                        ? '没有符合筛选的图片'
+                        : '空数据集'
+                    }
+                    description={
+                      filterSource || filterAssignee
+                        ? '试试换来源或分配人，或清除筛选。'
+                        : '到「入集」页从抽帧任务或素材库加入图片。'
+                    }
+                    action={
+                      filterSource || filterAssignee ? (
+                        <button
+                          type="button"
+                          className="lt-btn"
+                          onClick={() =>
+                            applyMemberFilters({ source: '', assignee: '' })
+                          }
+                        >
+                          清除筛选
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="lt-btn lt-btn-primary"
+                          onClick={() => setDetailTab('ingest')}
+                        >
+                          去入集
+                        </button>
+                      )
+                    }
                   />
                 ) : (
                   <>
@@ -1536,7 +1767,7 @@ function DatasetsInner() {
                       onPrev={() => goMembersPage(membersPage - 1)}
                       onNext={() => goMembersPage(membersPage + 1)}
                     />
-                    <div className="lt-thumb-grid">
+                    <div className="lt-ds-pic-grid">
                       {members.map((m) => {
                         const on = pickedMembers.has(m.asset_id)
                         const who = m.assignee_username || '未分配'
@@ -1544,23 +1775,25 @@ function DatasetsInner() {
                           <button
                             key={m.asset_id}
                             type="button"
-                            className={`lt-thumb${on ? ' selected' : ''}`}
+                            className={`lt-ds-pic${on ? ' selected' : ''}`}
                             title={`${m.filename} · ${who}`}
                             onClick={() => toggleMember(m.asset_id)}
                           >
-                            <AuthImage assetId={m.asset_id} alt={m.filename} />
-                            <div className="lt-thumb-meta">
-                              {m.filename}
-                              <div
-                                style={{
-                                  fontSize: 11,
-                                  color: 'var(--lt-fg-muted)',
-                                  marginTop: 2,
-                                }}
+                            <span className="lt-ds-pic-media">
+                              <AuthImage
+                                assetId={m.asset_id}
+                                alt={m.filename}
+                              />
+                            </span>
+                            <span className="lt-ds-pic-caption">
+                              <span
+                                className="lt-ds-pic-name"
+                                title={m.filename}
                               >
-                                {who}
-                              </div>
-                            </div>
+                                {m.filename}
+                              </span>
+                              <span className="lt-ds-pic-assignee">{who}</span>
+                            </span>
                           </button>
                         )
                       })}
@@ -1568,6 +1801,7 @@ function DatasetsInner() {
                   </>
                 )}
               </div>
+          ) : null}
         </section>
       )}
     </div>
