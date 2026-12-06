@@ -15,6 +15,7 @@ import {
 import type Konva from 'konva'
 import type { DatasetClass } from '../lib/types'
 import type { AnnotationShape } from '../lib/annotationShapes'
+import { screenToImage } from '../lib/imageCoords'
 import type { AnnotationToolType } from './toolRegistry'
 
 function resolveColor(cls: DatasetClass | undefined, fallbackIdx: number): string {
@@ -318,10 +319,7 @@ export function AnnotatorCanvas({
     if (!stage) return null
     const pos = stage.getPointerPosition()
     if (!pos) return null
-    return [
-      (pos.x - pan.x) / viewScale,
-      (pos.y - pan.y) / viewScale,
-    ]
+    return screenToImage(pos.x, pos.y, pan, viewScale)
   }
 
   const nearFirstVertex = (ix: number, iy: number) => {
@@ -352,10 +350,8 @@ export function AnnotatorCanvas({
     const pointer = stage.getPointerPosition()
     if (!pointer) return
     const oldScale = viewScale
-    const mousePointTo = {
-      x: (pointer.x - pan.x) / oldScale,
-      y: (pointer.y - pan.y) / oldScale,
-    }
+    const [mx, my] = screenToImage(pointer.x, pointer.y, pan, oldScale)
+    const mousePointTo = { x: mx, y: my }
     const direction = e.evt.deltaY > 0 ? -1 : 1
     const factor = direction > 0 ? 1.12 : 1 / 1.12
     const nextZoom = Math.min(8, Math.max(0.25, zoom * factor))

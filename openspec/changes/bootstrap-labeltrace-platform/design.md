@@ -451,6 +451,22 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 - **包内文件名**：不直接用 `assets.filename`（易重名/中文）。stem = `{asset_id 去横线前 8 位}_{安全化原 stem}`；冲突追加更多 id 位；扩展名跟原图。  
 - zip 下载展示名：`{dataset}_{version}.zip`（ASCII 安全化）；BlobStore key 仍按 `exports/{version_id}.zip`。
 
+**坐标分层（检测框；库 ≠ YOLO）：**
+
+1. **标注台屏幕**：浏览器像素；`x_img = (x_screen - pan.x) / viewScale`（`viewScale = fitScale × zoom`；`pan` 为空格/中键拖视图产生的屏幕平移偏移，默认 `(0,0)`）。缩放/平移不进库。  
+2. **工作标注 / 版本快照**：`format=xyxy_abs`，`bbox=[x1,y1,x2,y2]` 原图像素角点 + `classId`（项目类别 UUID）。  
+3. **YOLO detect 导出**（`export_yolo.xyxy_to_yolo`）：用图宽高 `W,H` 与发版 `classes` 下标：
+
+```text
+cx = (x1+x2)/2 / W    # 中心点：角点中点再归一化
+cy = (y1+y2)/2 / H
+w  = (x2-x1) / W
+h  = (y2-y1) / H
+cls = classId → 版本 classes 中的 0..n-1
+```
+
+例：图 1920×1080，库内 `[480,270,960,810]`、类号 0 → `0 0.375 0.5 0.25 0.5`。导入 YOLO 包时反向还原为 `xyxy_abs`。用户可见说明见 `docs/guides/数据集从上传到发版.md`。
+
 ### D8. 鉴权与角色（P0 摘要）
 
 **账号层**：`users`（username + password_hash）；`POST /auth/register|login` 发 JWT；前端 Bearer。注册 ≠ 进项目。

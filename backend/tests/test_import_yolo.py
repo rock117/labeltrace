@@ -10,6 +10,7 @@ import zipfile
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.export_yolo import xyxy_to_yolo
 from app.services.import_yolo import (
     decode_yolo_line,
     parse_data_yaml_names,
@@ -17,6 +18,7 @@ from app.services.import_yolo import (
     yolo_line_to_keypoint,
     yolo_line_to_obb,
     yolo_line_to_polygon,
+    yolo_line_to_xyxy,
 )
 from tests.page_items import page_items
 
@@ -59,6 +61,40 @@ def test_parse_data_yaml_variants() -> None:
     assert pkg.classes == ["缺陷"]
     assert len(pkg.images) == 2
     assert pkg.task_hint == "detect"
+
+
+def test_yolo_line_to_xyxy_guide_example() -> None:
+    """文档例反向：0 0.375 0.5 0.25 0.5 @ 1920×1080 → [480,270,960,810]。"""
+    shape = yolo_line_to_xyxy(
+        "0 0.375 0.5 0.25 0.5".split(),
+        1920,
+        1080,
+        class_ids=["cls-a"],
+    )
+    assert shape is not None
+    assert shape["type"] == "rect"
+    assert shape["classId"] == "cls-a"
+    x1, y1, x2, y2 = shape["bbox"]
+    assert abs(x1 - 480) < 1e-6
+    assert abs(y1 - 270) < 1e-6
+    assert abs(x2 - 960) < 1e-6
+    assert abs(y2 - 810) < 1e-6
+
+
+def test_xyxy_yolo_roundtrip_guide_example() -> None:
+    bbox = [480.0, 270.0, 960.0, 810.0]
+    yolo = xyxy_to_yolo(bbox, 1920, 1080)
+    assert yolo is not None
+    cx, cy, nw, nh = yolo
+    shape = yolo_line_to_xyxy(
+        [str(0), str(cx), str(cy), str(nw), str(nh)],
+        1920,
+        1080,
+        class_ids=["c0"],
+    )
+    assert shape is not None
+    for a, b in zip(shape["bbox"], bbox, strict=True):
+        assert abs(a - b) < 1e-6
 
 
 def test_decode_segment_obb_pose_lines() -> None:

@@ -124,6 +124,12 @@ def xyxy_to_yolo(
     width: int,
     height: int,
 ) -> tuple[float, float, float, float] | None:
+    """内部 xyxy 像素角点 → YOLO detect 归一化中心框 (cx,cy,w,h)。
+
+    工作标注存的是原图绝对像素 [x1,y1,x2,y2]，不是 YOLO 行格式；
+    导出时才求中点并除以宽高。例：1920×1080 上 [480,270,960,810]
+    → cx=(480+960)/2/1920=0.375, cy=0.5, w=0.25, h=0.5。
+    """
     if width <= 0 or height <= 0 or len(bbox) < 4:
         return None
     x1, y1, x2, y2 = (float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3]))

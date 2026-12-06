@@ -56,6 +56,23 @@ def test_xyxy_to_yolo_center() -> None:
     assert abs(nh - 0.5) < 1e-6
 
 
+def test_xyxy_to_yolo_guide_example() -> None:
+    """与 docs/guides「标注坐标与 YOLO 导出」数值例一致。"""
+    r = xyxy_to_yolo([480, 270, 960, 810], 1920, 1080)
+    assert r is not None
+    cx, cy, nw, nh = r
+    assert abs(cx - 0.375) < 1e-9
+    assert abs(cy - 0.5) < 1e-9
+    assert abs(nw - 0.25) < 1e-9
+    assert abs(nh - 0.5) < 1e-9
+
+
+def test_xyxy_to_yolo_rejects_degenerate() -> None:
+    assert xyxy_to_yolo([10, 10, 10, 20], 100, 100) is None
+    assert xyxy_to_yolo([10, 10, 20, 10], 100, 100) is None
+    assert xyxy_to_yolo([0, 0, 10, 10], 0, 100) is None
+
+
 def test_export_zip_matches_snapshot() -> None:
     png = _png(200, 100)
     with TestClient(app) as client:
