@@ -31,11 +31,19 @@
   --lt-warning: #b54708;
   --lt-success: #067647;
 
+  /* 默认类别色板（无自定义 color 时按 idx 轮换；尽量色相拉开） */
   --lt-class-0: #0f766e;
   --lt-class-1: #c2410c;
   --lt-class-2: #1d4ed8;
   --lt-class-3: #a16207;
   --lt-class-4: #7c3aed;
+  --lt-class-5: #be123c;
+  --lt-class-6: #0e7490;
+  --lt-class-7: #4d7c0f;
+  --lt-class-8: #b45309;
+  --lt-class-9: #4338ca;
+  --lt-class-10: #9d174d;
+  --lt-class-11: #115e59;
 
   --lt-radius-sm: 4px;
   --lt-radius: 6px;

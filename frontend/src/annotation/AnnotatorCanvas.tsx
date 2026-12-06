@@ -20,7 +20,7 @@ import type { AnnotationToolType } from './toolRegistry'
 function resolveColor(cls: DatasetClass | undefined, fallbackIdx: number): string {
   if (cls?.color) return cls.color
   const el = document.documentElement
-  const key = `--lt-class-${fallbackIdx % 5}`
+  const key = `--lt-class-${fallbackIdx % 12}`
   return getComputedStyle(el).getPropertyValue(key).trim() || '#0f766e'
 }
 
@@ -1139,5 +1139,5 @@ export function AnnotatorCanvas({
 
 export function classColorCss(cls: DatasetClass | undefined, idx: number): string {
   if (cls?.color) return cls.color
-  return `var(--lt-class-${idx % 5})`
+  return `var(--lt-class-${((idx % 12) + 12) % 12})`
 }
