@@ -1300,7 +1300,7 @@ function DatasetsInner() {
                         fontSize: 13,
                       }}
                     >
-                      多视频各自审查后，在此勾选任务，将剩余帧批量入集（不进素材库列表）。
+                      多视频各自审查后，在此勾选任务，将保留帧批量入集（不进素材库列表）。
                     </p>
                   </div>
                   {canWrite ? (
@@ -1382,7 +1382,7 @@ function DatasetsInner() {
                               {j.mode === 'stride_frames' && j.stride != null
                                 ? `每 ${j.stride} 帧`
                                 : j.mode}
-                              {` · 剩余 ${remain} 帧`}
+                              {` · 保留 ${remain} 帧`}
                               {j.in_dataset_count != null
                                 ? ` · 已在本集 ${inDs}`
                                 : ''}

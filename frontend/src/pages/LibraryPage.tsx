@@ -1916,7 +1916,7 @@ function LibraryInner() {
                             disabled={is('add-frames') || !targetDatasetId}
                             onClick={() => void addCurrentJobToDataset()}
                           >
-                            将当前任务剩余帧入集
+                            将当前任务保留帧入集
                           </button>
                         </>
                       )}
