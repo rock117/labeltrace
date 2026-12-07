@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../lib/api'
-import type { Version } from '../lib/types'
+import type { TrainingRun, Version } from '../lib/types'
 import {
   EXPORT_PROFILE_LABEL,
   runYoloExport,
@@ -49,7 +49,7 @@ function VersionDetailInner() {
   const { versionId } = useParams<{ versionId: string }>()
   const projectId = useAppStore((s) => s.projectId)!
   const navigate = useNavigate()
-  const { canWrite } = useProjectRoles(projectId)
+  const { canWrite, isOwner } = useProjectRoles(projectId)
   const [version, setVersion] = useState<Version | null>(null)
   const [loading, setLoading] = useState(true)
   const [exportProfile, setExportProfile] = useState<ExportProfile>('detect')
@@ -312,6 +312,53 @@ function VersionDetailInner() {
           ) : null}
         </dl>
       </section>
+
+      {isOwner ? (
+        <section
+          className="lt-panel"
+          style={{ padding: '1rem', marginBottom: '1rem' }}
+        >
+          <h2 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>
+            训练
+          </h2>
+          <button
+            type="button"
+            className="lt-btn lt-btn-primary"
+            disabled={is('train')}
+            onClick={() =>
+              void run('train', async () => {
+                if (!versionId) return
+                try {
+                  const tr = await api<TrainingRun>(
+                    `/v1/versions/${versionId}/training-runs`,
+                    {
+                      method: 'POST',
+                      body: JSON.stringify({ epochs: 3 }),
+                    },
+                  )
+                  appToast.success(
+                    `已开始 mock 训练（${tr.status}），完成后见「模型」`,
+                  )
+                  navigate('/models')
+                } catch (e) {
+                  appToast.error(formatError(e))
+                }
+              })
+            }
+          >
+            {is('train') ? '提交中…' : '用此版本训练（mock）'}
+          </button>
+          <p
+            style={{
+              margin: '0.65rem 0 0',
+              fontSize: 13,
+              color: 'var(--lt-fg-subtle)',
+            }}
+          >
+            P0 为 mock 执行器：假指标与假权重，成功后自动登记到模型库。
+          </p>
+        </section>
+      ) : null}
 
       <section className="lt-panel" style={{ padding: '1rem' }}>
         <h2 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>

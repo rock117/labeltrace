@@ -30,6 +30,14 @@ const nav: NavEntry[] = [
       { to: '/versions/publish', label: '发布版本' },
     ],
   },
+  { to: '/models', label: '模型' },
+  {
+    label: '推测',
+    children: [
+      { to: '/infer', label: '推测列表' },
+      { to: '/infer/new', label: '新建推测' },
+    ],
+  },
 ]
 
 /** 设备级侧栏分组展开偏好（与项目/会话无关） */
@@ -82,7 +90,8 @@ export function AppShell() {
     const next = { ...stored }
     for (const entry of nav) {
       if (!isGroup(entry)) continue
-      if (next[entry.label] === undefined) next[entry.label] = true
+      // 默认收起；仅当用户曾展开，或下面 effect 因当前路由展开
+      if (next[entry.label] === undefined) next[entry.label] = false
     }
     return next
   })
@@ -195,8 +204,12 @@ export function AppShell() {
                       <NavLink
                         key={child.to}
                         to={child.to}
-                        // /versions 勿前缀匹配 /versions/publish、/versions/:id
-                        end={child.to === '/versions'}
+                        // 短路径勿前缀匹配同组更长子路由（/versions、/infer）
+                        end={entry.children.some(
+                          (sib) =>
+                            sib.to !== child.to &&
+                            sib.to.startsWith(`${child.to}/`),
+                        )}
                         state={browseRootNav(child.to)}
                         className={({ isActive }) =>
                           isActive

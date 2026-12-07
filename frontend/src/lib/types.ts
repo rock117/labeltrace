@@ -350,3 +350,136 @@ export type AssetLineage = {
   frameIndex?: number | null
   extractJobId?: string | null
 }
+
+export type MlModelFile = {
+  id: string
+  kind: string
+  filename: string
+  size_bytes: number
+}
+
+export type MlModel = {
+  id: string
+  project_id: string
+  name: string
+  source: 'import' | 'training' | string
+  status: string
+  framework: string
+  format: string
+  version_id: string | null
+  training_run_id: string | null
+  classes: { id?: string; name?: string }[]
+  metrics: Record<string, unknown> | null
+  notes: string | null
+  created_by: string
+  created_at: string
+  files: MlModelFile[]
+}
+
+export type MlModelsPage = {
+  items: MlModel[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export type TrainingRun = {
+  id: string
+  project_id: string
+  version_id: string
+  dataset_id: string
+  executor: string
+  status: string
+  config: Record<string, unknown>
+  progress: Record<string, unknown> | null
+  metrics: Record<string, unknown> | null
+  error_message: string | null
+  job_id: string | null
+  created_by: string
+  created_at: string
+  finished_at: string | null
+  model_id?: string | null
+}
+
+export type TrainingRunsPage = {
+  items: TrainingRun[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export type InferClassCount = {
+  name: string
+  count: number
+  images?: number
+  avgScore?: number | null
+  minScore?: number | null
+  maxScore?: number | null
+  tp?: number
+  fp?: number
+  fn?: number
+  precision?: number | null
+  recall?: number | null
+  f1?: number | null
+}
+
+export type InferEvalSummary = {
+  source?: string
+  iou?: number
+  imagesWithGt?: number
+  tp?: number
+  fp?: number
+  fn?: number
+  precision?: number | null
+  recall?: number | null
+  f1?: number | null
+}
+
+export type InferResultSummary = {
+  processed?: number
+  skipped?: number
+  boxCount?: number
+  imagesWithBoxes?: number
+  emptyImages?: number
+  avgScore?: number | null
+  byClass?: InferClassCount[]
+  eval?: InferEvalSummary | null
+}
+
+export type InferenceRun = {
+  id: string
+  project_id: string
+  model_id: string
+  executor: string
+  input_kind: 'library' | 'dataset' | 'assets' | string
+  input_ref: Record<string, unknown>
+  config: Record<string, unknown>
+  status: string
+  progress: Record<string, unknown> | null
+  error_message: string | null
+  result_summary: InferResultSummary | null
+  job_id: string | null
+  created_by: string
+  created_at: string
+  finished_at: string | null
+}
+
+export type InferenceRunsPage = {
+  items: InferenceRun[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export type PredictionItem = {
+  id: string
+  asset_id: string
+  shapes: Record<string, unknown>[]
+}
+
+export type PredictionsPage = {
+  items: PredictionItem[]
+  total: number
+  limit: number
+  offset: number
+}

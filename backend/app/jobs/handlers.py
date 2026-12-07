@@ -80,9 +80,33 @@ def video_classify_sample_handler(
     return run_video_classify_sample(_UUID(str(raw)))
 
 
+def model_train_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
+    from uuid import UUID as _UUID
+
+    from app.services.ml_training import run_model_train
+
+    raw = payload.get("training_run_id")
+    if not raw:
+        raise ValueError("model_train 缺少 training_run_id")
+    return run_model_train(_UUID(str(raw)))
+
+
+def model_infer_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
+    from uuid import UUID as _UUID
+
+    from app.services.ml_inference import run_model_infer
+
+    raw = payload.get("inference_run_id")
+    if not raw:
+        raise ValueError("model_infer 缺少 inference_run_id")
+    return run_model_infer(_UUID(str(raw)))
+
+
 register_handler("echo", echo_handler)
 register_handler("frame_extract", frame_extract_handler)
 register_handler("yolo_export", yolo_export_handler)
 register_handler("yolo_import", yolo_import_handler)
 register_handler("server_ingest", server_ingest_handler)
 register_handler("video_classify_sample", video_classify_sample_handler)
+register_handler("model_train", model_train_handler)
+register_handler("model_infer", model_infer_handler)

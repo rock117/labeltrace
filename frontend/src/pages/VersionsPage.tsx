@@ -62,10 +62,6 @@ function VersionsInner() {
     [datasets, projectId, setParams],
   )
 
-  const publishHref = filterDatasetId
-    ? `/versions/publish?dataset=${filterDatasetId}`
-    : '/versions/publish'
-
   const versionsPageCount = Math.max(
     1,
     Math.ceil(versionsTotal / VERSION_PAGE_SIZE),
@@ -204,11 +200,6 @@ function VersionsInner() {
               工作区标注
             </Link>
           ) : null}
-          {isOwner ? (
-            <Link to={publishHref} className="lt-btn lt-btn-primary">
-              发布版本
-            </Link>
-          ) : null}
         </div>
       </div>
 
@@ -234,15 +225,8 @@ function VersionsInner() {
             title="尚无版本"
             description={
               filterDatasetId
-                ? '该数据集还没有发版。可前往「发布版本」。'
-                : '本项目还没有发版。可前往「发布版本」选择数据集后发布。'
-            }
-            action={
-              isOwner ? (
-                <Link to={publishHref} className="lt-btn lt-btn-primary">
-                  发布版本
-                </Link>
-              ) : undefined
+                ? '该数据集还没有发版。发版请用侧栏「发布版本」。'
+                : '本项目还没有发版。发版请用侧栏「发布版本」。'
             }
           />
         ) : (

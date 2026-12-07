@@ -20,6 +20,11 @@ from app.models.tag import Tag
 from app.models.user import User
 from app.models.version import DatasetVersion
 from app.models.video_classify_segment import VideoClassifySegment
+from app.models.training_run import TrainingRun
+from app.models.ml_model import MlModel
+from app.models.ml_model_file import MlModelFile
+from app.models.inference_run import InferenceRun
+from app.models.prediction_item import PredictionItem
 
 __all__ = [
     "Base",
@@ -42,4 +47,9 @@ __all__ = [
     "Annotation",
     "DatasetVersion",
     "VideoClassifySegment",
+    "TrainingRun",
+    "MlModel",
+    "MlModelFile",
+    "InferenceRun",
+    "PredictionItem",
 ]
