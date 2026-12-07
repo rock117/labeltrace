@@ -12,7 +12,7 @@ type Member = {
 
 /**
  * 当前用户在当前项目的角色能力（与后端 WRITE_ROLES / OWNER_ROLES 对齐）。
- * - canWrite: owner | annotator（上传、抽帧、入集、标注、改类别/标签等）
+ * - canWrite: owner | annotator（上传、抽帧、加入数据集、标注、改类别/标签等）
  * - isOwner: 仅 owner（发版、导入 YOLO、管成员、任务分配、重命名项目）
  */
 export function useProjectRoles(projectId?: string | null) {

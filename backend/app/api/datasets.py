@@ -1,4 +1,4 @@
-"""数据集 API（创建、成员、入集抽帧）。"""
+"""数据集 API（创建、成员、加入抽帧成员）。"""
 
 from __future__ import annotations
 
@@ -350,7 +350,7 @@ def list_dataset_ingest_roots(
 ) -> DatasetIngestRootsOut:
     """只采用明确绑定本数据集的服务器加载任务根目录。
 
-    不根据成员素材的 source_abspath 反推：成员可能来自素材库共享/入集，
+    不根据成员素材的 source_abspath 反推：成员可能来自素材库共享/加入数据集，
     其路径属于素材库导入，不是「本数据集从服务器导入」。
     """
     from app.models.ingest_run import IngestRun

@@ -60,7 +60,7 @@ def delete_library(
 ) -> dict[str, int]:
     """删除素材库及子孙。
 
-    - 仅挂在本子树内的库可见素材：硬删（及未入集 frame）；若仍被数据集/版本引用则整次拒绝。
+    - 仅挂在本子树内的库可见素材：硬删（及未加入数据集的 frame）；若仍被数据集/版本引用则整次拒绝。
     - 同时挂在子树外其它素材库的：只摘掉对本子树的挂载，保留 Asset / Blob（MinIO 友好）。
     """
     library = db.get(Library, library_id)

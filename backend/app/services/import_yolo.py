@@ -599,6 +599,7 @@ def run_dataset_import(import_id: UUID) -> dict[str, Any]:
                     width=w,
                     height=h,
                     mime=mime,
+                    created_by=imp.created_by,
                 )
                 db.add(asset)
                 db.flush()

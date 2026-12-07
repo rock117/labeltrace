@@ -52,7 +52,7 @@ function fmtMs(ms: number): string {
 function statusLabel(s: string): string {
   if (s === 'draft') return '草稿'
   if (s === 'sampling') return '采样中'
-  if (s === 'ready') return '已入集'
+  if (s === 'ready') return '已加入数据集'
   if (s === 'failed') return '失败'
   return s
 }
@@ -532,7 +532,7 @@ function VideoClassifyInner() {
           { method: 'POST' },
         )
         setSegments((prev) => prev.map((s) => (s.id === segId ? row : s)))
-        appToast.success('已开始采样入集')
+        appToast.success('已开始采样并加入数据集')
       } catch (err) {
         logError('video_classify_sample_failed', err, { segmentId: segId })
         appToast.error(formatError(err) || '采样失败')
@@ -1104,7 +1104,7 @@ function VideoClassifyInner() {
                     '时间不可拖改',
                     seg.status === 'draft' || seg.status === 'failed'
                       ? '右侧可删重建或右键改分类'
-                      : '已入集/采样中不可改',
+                      : '已加入数据集/采样中不可改',
                   ].join(' · ')
                   return (
                     <div
@@ -1270,7 +1270,7 @@ function VideoClassifyInner() {
                       e.preventDefault()
                       setSelectedSegId(seg.id)
                       if (!canEdit) {
-                        appToast.info('已入集或采样中的段不能改分类')
+                        appToast.info('已加入数据集或采样中的段不能改分类')
                         return
                       }
                       setSegMenu({
@@ -1287,7 +1287,9 @@ function VideoClassifyInner() {
                         cls?.name ?? '未知类',
                         `${fmtMs(seg.start_ms)}–${fmtMs(seg.end_ms)}`,
                         statusLabel(seg.status),
-                        canEdit ? '右键可改分类' : '已入集或采样中，不可改分类',
+                        canEdit
+                          ? '右键可改分类'
+                          : '已加入数据集或采样中，不可改分类',
                       ].join(' · ')}
                       onClick={() => {
                         setSelectedSegId(seg.id)
@@ -1337,7 +1339,7 @@ function VideoClassifyInner() {
                         >
                           {samplingPending || seg.status === 'sampling'
                             ? '采样中…'
-                            : '采样入集'}
+                            : '采样并加入数据集'}
                         </button>
                       ) : null}
                       {canEdit ? (

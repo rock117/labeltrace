@@ -26,7 +26,7 @@
 - **THEN** 系统拒绝，不改为拷贝
 
 ### Requirement: YOLO 目录加载到数据集
-系统 SHALL 允许负责人指定含 `data.yaml` 的 YOLO 根目录，新建或更新数据集：按包内 split 入集并写入标注（剖面 detect/segment/obb/pose）。仅 owner 可启动。图像二进制仍走硬链接，默认不把 YOLO 包内图暴露为素材库浏览条目（若同一 hash 已由素材根加载为库可见则保持库可见）。
+系统 SHALL 允许负责人指定含 `data.yaml` 的 YOLO 根目录，新建或更新数据集：按包内 split 加入数据集并写入标注（剖面 detect/segment/obb/pose）。仅 owner 可启动。图像二进制仍走硬链接，默认不把 YOLO 包内图暴露为素材库浏览条目（若同一 hash 已由素材根加载为库可见则保持库可见）。
 
 #### Scenario: 加载已标注 YOLO 目录
 - **WHEN** 负责人填写 YOLO 根与新数据集名并开始加载

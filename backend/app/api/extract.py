@@ -62,7 +62,7 @@ class ExtractJobOut(BaseModel):
 
 
 class ProjectExtractJobOut(BaseModel):
-    """项目级抽帧任务列表项：供数据集页多选入集。"""
+    """项目级抽帧任务列表项：供数据集页多选加入数据集。"""
 
     id: UUID
     project_id: UUID
@@ -193,7 +193,7 @@ def list_project_extract_jobs(
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ProjectExtractJobsPage:
-    """项目内抽帧任务（新→旧）分页，供数据集页按任务多选入集（D14）。"""
+    """项目内抽帧任务（新→旧）分页，供数据集页按任务多选加入数据集（D14）。"""
     if db.get(Project, project_id) is None:
         raise NotFoundError("项目不存在")
     m = get_membership(db, project_id, user.id)

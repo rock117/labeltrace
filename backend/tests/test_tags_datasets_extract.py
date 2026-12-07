@@ -1,4 +1,4 @@
-"""标签、数据集、抽帧入集与引用硬删 409。"""
+"""标签、数据集、抽帧后加入数据集与引用硬删 409。"""
 
 import time
 from pathlib import Path
@@ -20,7 +20,7 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
 
     with TestClient(app) as client:
         pid = client.post(
-            "/api/v1/projects", json={"name": "入集"}, headers=_h("d1")
+            "/api/v1/projects", json={"name": "加入数据集"}, headers=_h("d1")
         ).json()["id"]
         fid = client.post(
             f"/api/v1/projects/{pid}/libraries",
@@ -50,6 +50,11 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
             headers=_h("d1"),
             files={"file": ("a.png", img, "image/png")},
         ).json()
+        tid2 = client.post(
+            f"/api/v1/projects/{pid}/tags",
+            json={"name": "产线A"},
+            headers=_h("d1"),
+        ).json()["id"]
         assert (
             client.put(
                 f"/api/v1/assets/{image['id']}/tags",
@@ -64,7 +69,62 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
             headers=_h("d1"),
         )
         assert filtered.status_code == 200
-        assert any(a["id"] == image["id"] for a in page_items(filtered))
+        hit = next(a for a in page_items(filtered) if a["id"] == image["id"])
+        assert hit["filename"] == "a.png"
+        assert hit["media_kind"] == "image"
+        assert hit["library_id"] == fid
+        assert hit["library_name"] == "根"
+        assert any(t["id"] == tid for t in hit["tags"])
+        assert hit.get("created_at")
+        # 并集：只挂 tid 的素材，在 tid+tid2 筛选中仍应出现
+        unioned = client.get(
+            f"/api/v1/projects/{pid}/assets",
+            params=[("tag_ids", str(tid)), ("tag_ids", str(tid2))],
+            headers=_h("d1"),
+        )
+        assert unioned.status_code == 200
+        assert any(a["id"] == image["id"] for a in page_items(unioned))
+
+        by_name = client.get(
+            f"/api/v1/projects/{pid}/assets",
+            params={"q": "a.p", "media_kind": "image", "library_id": fid},
+            headers=_h("d1"),
+        )
+        assert by_name.status_code == 200
+        assert any(a["id"] == image["id"] for a in page_items(by_name))
+        assert hit.get("created_by")
+        assert hit.get("created_by_username")
+        by_user = client.get(
+            f"/api/v1/projects/{pid}/assets",
+            params={"created_by": hit["created_by"]},
+            headers=_h("d1"),
+        )
+        assert by_user.status_code == 200
+        assert any(a["id"] == image["id"] for a in page_items(by_user))
+        day = (hit.get("created_at") or "")[:10]
+        assert day
+        by_day = client.get(
+            f"/api/v1/projects/{pid}/assets",
+            params={"created_from": day, "created_to": day},
+            headers=_h("d1"),
+        )
+        assert by_day.status_code == 200
+        assert any(a["id"] == image["id"] for a in page_items(by_day))
+        miss = client.get(
+            f"/api/v1/projects/{pid}/assets",
+            params={"q": "no-such-name", "media_kind": "video"},
+            headers=_h("d1"),
+        )
+        assert miss.status_code == 200
+        assert page_items(miss) == []
+
+        flat_libs = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={"flat": "true"},
+            headers=_h("d1"),
+        )
+        assert flat_libs.status_code == 200
+        assert any(x["id"] == fid for x in flat_libs.json())
 
         vid = client.post(
             f"/api/v1/libraries/{fid}/assets",

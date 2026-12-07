@@ -113,7 +113,7 @@ function TagsInner() {
         <div>
           <h1>标签</h1>
           <p>
-            项目内扁平标签，用于跨素材库找素材。在素材库右键可打标签。
+            项目内扁平标签词表。在素材库右键打标签；跨库查找请用素材搜索。
           </p>
         </div>
       </div>
@@ -147,6 +147,9 @@ function TagsInner() {
             </button>
             <Link to="/library" className="lt-btn">
               去素材库打标签
+            </Link>
+            <Link to="/assets" className="lt-btn">
+              素材搜索
             </Link>
           </div>
         ) : (

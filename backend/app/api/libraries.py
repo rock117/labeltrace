@@ -190,13 +190,20 @@ def list_libraries(
     _: Annotated[Membership, Depends(require_project_role(*ALL_ROLES))],
     db: Annotated[Session, Depends(get_db)],
     parent_id: UUID | None = Query(default=None),
+    flat: Annotated[
+        bool,
+        Query(description="True 时返回项目内全部素材库（按 path）；忽略 parent_id"),
+    ] = False,
 ) -> list[LibraryOut]:
     stmt = select(Library).where(Library.project_id == project_id)
-    if parent_id is None:
-        stmt = stmt.where(Library.parent_id.is_(None))
+    if flat:
+        stmt = stmt.order_by(Library.path, Library.name)
     else:
-        stmt = stmt.where(Library.parent_id == parent_id)
-    stmt = stmt.order_by(Library.created_at.desc(), Library.name)
+        if parent_id is None:
+            stmt = stmt.where(Library.parent_id.is_(None))
+        else:
+            stmt = stmt.where(Library.parent_id == parent_id)
+        stmt = stmt.order_by(Library.created_at.desc(), Library.name)
     libraries = list(db.scalars(stmt).all())
     return _libraries_out(db, libraries)
 

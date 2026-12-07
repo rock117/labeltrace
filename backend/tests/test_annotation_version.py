@@ -432,7 +432,7 @@ def test_publish_preserve_workspace_splits() -> None:
                 == 200
             )
 
-        # 入集默认未划分 → preserve 应失败
+        # 加入数据集默认未划分 → preserve 应失败
         bad = client.post(
             f"/api/v1/datasets/{ds}/versions",
             json={"name": "v-bad", "splitMode": "preserve"},

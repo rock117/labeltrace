@@ -117,7 +117,7 @@ def snapshot_existing_splits(db: Session, dataset_id: UUID) -> dict[str, Any]:
     if bad:
         raise ValidationAppError(
             f"保留工作区划分失败：尚有 {bad} 名成员未划分为 train/val/test"
-            "（常见于手建入集未发版随机划分）。请改用随机划分发版，或先补齐划分。"
+            "（常见于手建加入数据集后未发版随机划分）。请改用随机划分发版，或先补齐划分。"
         )
     n = sum(counts.values())
     ratios = (

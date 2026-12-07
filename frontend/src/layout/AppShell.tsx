@@ -1,15 +1,63 @@
+import { useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAppStore } from '../store/appStore'
 import './shell.css'
 
-const nav = [
-  { to: '/library', label: '素材库' },
+type NavLeaf = { to: string; label: string }
+type NavGroup = { label: string; children: NavLeaf[] }
+type NavEntry = NavLeaf | NavGroup
+
+function isGroup(entry: NavEntry): entry is NavGroup {
+  return 'children' in entry
+}
+
+const nav: NavEntry[] = [
+  {
+    label: '素材',
+    children: [
+      { to: '/library', label: '素材库' },
+      { to: '/assets', label: '素材搜索' },
+    ],
+  },
   { to: '/classes', label: 'YOLO类别' },
   { to: '/tags', label: '标签' },
   { to: '/datasets', label: '数据集' },
   { to: '/annotate', label: '标注台' },
   { to: '/versions', label: '版本' },
 ]
+
+/** 设备级侧栏分组展开偏好（与项目/会话无关） */
+const NAV_OPEN_KEY = 'labeltrace.navOpen'
+
+function readNavOpen(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(NAV_OPEN_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object') return {}
+    const out: Record<string, boolean> = {}
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'boolean') out[k] = v
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function writeNavOpen(map: Record<string, boolean>): void {
+  try {
+    localStorage.setItem(NAV_OPEN_KEY, JSON.stringify(map))
+  } catch {
+    // 配额满等：忽略，展开态仅本会话有效
+  }
+}
+
+function pathInGroup(pathname: string, children: NavLeaf[]): boolean {
+  return children.some(
+    (c) => pathname === c.to || pathname.startsWith(`${c.to}/`),
+  )
+}
 
 export type BrowseRootState = { browseRoot: number }
 
@@ -22,6 +70,42 @@ export function AppShell() {
   const location = useLocation()
   const onProjects = location.pathname === '/projects'
   const onAnnotate = location.pathname.startsWith('/annotate')
+
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    const stored = readNavOpen()
+    const next = { ...stored }
+    for (const entry of nav) {
+      if (!isGroup(entry)) continue
+      if (next[entry.label] === undefined) next[entry.label] = true
+    }
+    return next
+  })
+
+  useEffect(() => {
+    // 进入分组子路由时自动展开，避免当前页被收起藏住
+    setOpenGroups((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const entry of nav) {
+        if (!isGroup(entry)) continue
+        if (pathInGroup(location.pathname, entry.children) && !next[entry.label]) {
+          next[entry.label] = true
+          changed = true
+        }
+      }
+      if (!changed) return prev
+      writeNavOpen(next)
+      return next
+    })
+  }, [location.pathname])
+
+  const toggleGroup = (label: string) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [label]: !prev[label] }
+      writeNavOpen(next)
+      return next
+    })
+  }
 
   const browseRootNav = (to: string) =>
     to === '/library' || to === '/datasets'
@@ -60,18 +144,66 @@ export function AppShell() {
         </div>
 
         <nav className="lt-nav" aria-label="项目内工作区">
-          {nav.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              state={browseRootNav(item.to)}
-              className={({ isActive }) =>
-                isActive ? 'lt-nav-item active' : 'lt-nav-item'
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
+          {nav.map((entry) => {
+            if (!isGroup(entry)) {
+              return (
+                <NavLink
+                  key={entry.to}
+                  to={entry.to}
+                  state={browseRootNav(entry.to)}
+                  className={({ isActive }) =>
+                    isActive ? 'lt-nav-item active' : 'lt-nav-item'
+                  }
+                >
+                  {entry.label}
+                </NavLink>
+              )
+            }
+            const childActive = pathInGroup(location.pathname, entry.children)
+            const open = openGroups[entry.label] !== false
+            return (
+              <div
+                key={entry.label}
+                className={[
+                  'lt-nav-group',
+                  childActive ? 'active' : '',
+                  open ? 'open' : 'collapsed',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <button
+                  type="button"
+                  className="lt-nav-group-label"
+                  aria-expanded={open}
+                  onClick={() => toggleGroup(entry.label)}
+                >
+                  <span>{entry.label}</span>
+                  <span className="lt-nav-group-chevron" aria-hidden>
+                    {open ? '▾' : '▸'}
+                  </span>
+                </button>
+                {open ? (
+                  <div className="lt-nav-group-children" role="group">
+                    {entry.children.map((child) => (
+                      <NavLink
+                        key={child.to}
+                        to={child.to}
+                        state={browseRootNav(child.to)}
+                        className={({ isActive }) =>
+                          isActive
+                            ? 'lt-nav-item lt-nav-sub active'
+                            : 'lt-nav-item lt-nav-sub'
+                        }
+                      >
+                        {child.label}
+                      </NavLink>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )
+          })}
         </nav>
 
         <div className="lt-sidebar-foot" />

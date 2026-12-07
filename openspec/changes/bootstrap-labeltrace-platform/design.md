@@ -128,7 +128,7 @@ FastAPI（鉴权、领域用例）
 6. 存在 DatasetAsset 或任一 Version manifest 引用时，禁止硬删 Asset 与其对象文件。  
 7. Annotation 中每条 shape 的 `type` 必须属于该 Dataset 的 `enabled_annotation_types`，且服务端已注册该 type 的校验器。  
 8. 可标注并作为 Dataset 成员的 P0 单位为 `image` 或 `frame`；`video` 不直接作为检测框标注对象。  
-9. `frame` 必须有 `parent_video_id`；删除策略上删视频前须处理其子帧引用（P0 可禁止删仍有入集/版本引用的视频及其帧）。
+9. `frame` 必须有 `parent_video_id`；删除策略上删视频前须处理其子帧引用（P0 可禁止删仍有加入数据集/版本引用的视频及其帧）。
 
 ### D2.1 视频优先：领域与主路径
 
@@ -142,7 +142,7 @@ FastAPI（鉴权、领域用例）
   → 标注 → 发版 → 导出 YOLO
 ```
 
-审查是主路径上的一环：抽帧只是「候选集」，不是自动全部入集。
+审查是主路径上的一环：抽帧只是「候选集」，不是自动全部加入数据集。
 
 | 决策 | 选择 | 说明 |
 |------|------|------|
@@ -150,8 +150,8 @@ FastAPI（鉴权、领域用例）
 | 抽帧 | P0 **物化落盘**为 frame Asset | 复用现有标注/版本/导出；占空间换简单 |
 | **抽帧设置** | 每次抽帧任务记录策略（见下） | 必有；同一视频可多次不同设置抽帧 |
 | 库浏览 | 目录以 **video** 为主入口；frame 挂在视频详情 / 某次抽帧任务下 | 避免海量帧刷屏 |
-| **抽帧后审查** | P0 **必做**：在入集前淘汰无用帧 | 见下「候选帧审查」 |
-| 入集 | 「某次抽帧任务中**仍保留**的帧 → 批量/勾选加入」 | 默认不要「未审查全量入集」 |
+| **抽帧后审查** | P0 **必做**：在加入数据集前淘汰无用帧 | 见下「候选帧审查」 |
+| 加入数据集 | 「某次抽帧任务中**仍保留**的帧 → 批量/勾选加入」 | 默认不要「未审查全量加入数据集」 |
 | **数据集体现设置** | 工作区 / 版本汇总抽帧任务及参数 | 见成员来源摘要 |
 | 时间轴 UI | **非 P0** | 审查用缩略图网格 + 多选即可 |
 | track_id | **非 P0** | 属标注扩展 |
@@ -160,11 +160,11 @@ FastAPI（鉴权、领域用例）
 
 | 点 | 约定 |
 |----|------|
-| 时机 | 抽帧完成 → **审查** → 再入集（可部分先入集，但产品引导先审） |
+| 时机 | 抽帧完成 → **审查** → 再加入数据集（可部分先加入数据集，但产品引导先审） |
 | **排序** | **按出现时间升序**（`frame_index` 或等价时间戳）；默认且审查页主列表必须如此，便于沿时间线删连续无用段 |
 | 展示 | 缩略图旁显示时间位置（如 `frame_index` 或 `mm:ss.ms`） |
 | 操作 | 按 ExtractJob 浏览；单删 / 多选删除；支持框选一段时间范围删除（P0 可用多选模拟；范围删可增强） |
-| 删除语义 | **硬删未入集且未进任何版本的 frame**（及 Blob）；已入集则须先移出数据集或走引用保护（409） |
+| 删除语义 | **硬删未加入数据集且未进任何版本的 frame**（及 Blob）；已加入数据集则须先移出数据集或走引用保护（409） |
 | 统计 | 任务上记录 `extracted_count` / `kept_count` / `discarded_count` |
 | 与再次抽帧 | 仍可换参数再开新 ExtractJob |
 
@@ -387,7 +387,8 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/libraries/{libraryId}/assets` | **仅** `library_visible=true`；`tagIds` 可选交集 |
+| GET | `/libraries/{libraryId}/assets` | **仅** `library_visible=true`；`tagIds` 可选并集 |
+
 | POST | `/libraries/{libraryId}/assets` | 上传；新 asset：`origin=upload`, `library_visible=true` |
 | DELETE | `/assets/{assetId}` | 硬删；若被数据集或版本引用 → **409** |
 | GET | `/assets/{assetId}` | 含 `libraryVisible`, `origin`, `libraryId` |
@@ -404,7 +405,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | PATCH | `/datasets/{datasetId}` | 可改 `name` 和/或 `enabledAnnotationTypes` |
 | PUT | `/datasets/{datasetId}/annotation-types` | `{ enabledAnnotationTypes }` 单独改启用类型（停用仍被引用 → 409） |
 | GET | `/datasets/{datasetId}/assets` | 成员分页：`limit`/`offset`/`total`；可选 `mine`、`ann_status=all\|none\|draft\|in_review\|ready`（旧 `submitted` 作 `ready` 别名）；纯 annotator 默认只见自己的；可附 `status_counts`（含 `ready` / `in_review`） |
-| POST/DELETE/PATCH | `/datasets/{datasetId}/assets...` | 入集/移出/改 split 或 `assigneeUserId`（PATCH 分配仅 owner） |
+| POST/DELETE/PATCH | `/datasets/{datasetId}/assets...` | 加入/移出/改 split 或 `assigneeUserId`（PATCH 分配仅 owner） |
 | POST | `/datasets/{datasetId}/assignments` | `{ assetIds, assigneeUserId|null }` 批量分配/清空（仅 owner） |
 | PUT | `/datasets/{datasetId}/assets/{assetId}/annotation` | shapes 每项必含 `type`；按启用类型 + Registry 校验 |
 | POST | `/datasets/{datasetId}/versions` | 快照含 `enabled_annotation_types` |
@@ -429,7 +430,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | GET | `/assets/{assetId}/lineage` | `{ origin, importId?, path?, tags, datasets[], versions[] }` |
 | GET | `/versions/{versionId}/manifest` | 快照条目分页；可选 `ann_status` / `focus_asset_id`；附 `status_counts` |
 | GET | `/projects/{projectId}/extract-jobs` | 项目抽帧任务分页；可选 `status` / `dataset_id` |
-| POST | `/versions/{versionId}/apply-to-workspace` | 合并快照到所属数据集工作区（同 asset 覆盖标注→draft；缺则入集；多余成员保留） |
+| POST | `/versions/{versionId}/apply-to-workspace` | 合并快照到所属数据集工作区（同 asset 覆盖标注→draft；缺则加入数据集；多余成员保留） |
 
 #### 版本与导出
 
@@ -476,7 +477,7 @@ cls = classId → 版本 classes 中的 0..n-1
 | 角色 | 允许 |
 |------|------|
 | owner（负责人） | 全权限含管成员、导入、发版、硬删（仍受引用保护）；**创建项目者自动获得** |
-| annotator（标注员） | 标注；读成员与内容；可抽帧/入集；不可发版、不可管成员；导入默认仅 owner |
+| annotator（标注员） | 标注；读成员与内容；可抽帧/加入数据集；不可发版、不可管成员；导入默认仅 owner |
 | viewer（只读） | 只读 |
 
 赋角色方式：项目负责人在成员面板用对方**已注册用户名**邀请并勾选角色。一人可跨多项目；同一项目可多角色。
@@ -597,12 +598,12 @@ services:
 2. **素材库** — 左目录 + 中区分类型分页封面网格（视频 / 上传图；千级素材靠分页）；选中视频后右侧预览再抽帧；**frame 不进目录主列表**  
 
 3. **抽帧与审查** — 挂在所选视频/任务下：参数 + **时间序缩略图网格** + 批量删除（高频页）  
-4. **数据集** — 成员、来源摘要；入集来自素材库勾选图片 / **多选抽帧任务**批量加入保留帧；**不提供本页直接上传文件**；**工作区不展示划分/unassigned**  
+4. **数据集** — 成员、来源摘要；成员来自素材库勾选图片 / **多选抽帧任务**批量加入保留帧；**不提供本页直接上传文件**；**工作区不展示划分/unassigned**  
 
 5. **标注台（工作区）** — 画布为主、类别与快捷键、上下帧、源视频/帧号；**默认可编辑**，顶栏标明「工作区」  
 6. **版本与导出** — 版本列表、diff 摘要；**「查看快照」**进入只读标注视图（路由带 `version=`，徽章「版本 · 只读」）；划分结果以版本快照为准；导出进度与下载可后置  
 7. **发版门槛** — 全部成员标注 `ready` 后方可发版（唯一就绪态；`draft`/`in_review`/无记录不可）。数据集 `review_mode`：`off`（默认，交本张→`ready`）| `on`（交本张→`in_review`，owner 通过→`ready` / 驳回→`draft`）。发版时按 train/val/test 比例 + seed 随机划分并冻进快照；数据集支持移出成员（删引用、不硬删文件）  
-8. **应用到工作区** — 从版本只读视图可将快照**合并**进工作区：同 asset 覆盖标注（置 `draft`）、缺则入集+写标、工作区多出的成员保留；不改版本快照  
+8. **应用到工作区** — 从版本只读视图可将快照**合并**进工作区：同 asset 覆盖标注（置 `draft`）、缺则加入数据集+写标、工作区多出的成员保留；不改版本快照  
 
 #### 技术落点
 

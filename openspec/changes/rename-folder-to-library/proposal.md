@@ -28,7 +28,7 @@
 - `project-workspace`：资源归属与工作区嵌套中的「目录」改为「素材库」；权限 UI 文案同步
 - `server-ingest`：服务器目录镜像生成素材库树（非 Folder）
 - `asset-tags`：跨素材库筛选（原「跨目录」）
-- `datasets`：入集后仍保留在原素材库等措辞
+- `datasets`：加入后仍保留在原素材库等措辞
 - `dataset-import`：导入隐藏素材不出现在素材库浏览
 - `lineage`：血缘返回素材库路径（若有）而非「目录路径」
 

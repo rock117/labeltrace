@@ -166,7 +166,7 @@ def test_import_creates_hidden_assets_and_dedup() -> None:
             f"/api/v1/projects/{pid}/dataset-imports",
             headers=_h("imp-owner"),
             files={"file": ("demo.zip", z1, "application/zip")},
-            data={"datasetName": "导入集"},
+            data={"datasetName": "导加入数据集"},
         )
         assert r.status_code == 202, r.text
         import_id = r.json()["id"]

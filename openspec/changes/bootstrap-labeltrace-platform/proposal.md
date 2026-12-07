@@ -37,6 +37,6 @@
 ## Impact
 
 - 技术栈：**FastAPI + PostgreSQL + React（Vite/TS）+ Konva**；抽帧依赖（如 ffmpeg）需纳入部署。
-- 主用户路径变为：**上传甲方视频 → 抽帧 → 审查剔除 → 入集 → 标框 → 发版导出**；纯图片为辅。
+- 主用户路径变为：**上传甲方视频 → 抽帧 → 审查剔除 → 加入数据集 → 标框 → 发版导出**；纯图片为辅。
 - **UI 须产品级设计**（统一 tokens、专业工具气质、完整空态/进度；禁止简陋未换肤后台页），见 design D10。
 - 规划详见本 change 的 specs / design / tasks；操作说明见 `docs/guides/`。

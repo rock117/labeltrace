@@ -3,7 +3,7 @@
 - [x] 1.1 新增 `video_classify_segments` 模型（一文件一表+注释）与 Alembic 迁移
 - [x] 1.2 `assets` 增加可空 `classify_segment_id`（逻辑指向段，注释+迁移）
 - [x] 1.3 ffmpeg：支持按 `[start_ms, end_ms)` + `frame_stride`（每隔 N 帧）抽帧，无上限
-- [x] 1.4 Service：创建/改/删段（重叠校验、classification 启用校验）；采样任务写入帧+入集+单条 classification
+- [x] 1.4 Service：创建/改/删段（重叠校验、classification 启用校验）；采样任务写入帧+加入数据集+单条 classification
 - [x] 1.5 注册 Job handler `video_classify_sample`；API CRUD + sample
 
 ## 2. 产品 UI

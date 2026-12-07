@@ -1,4 +1,4 @@
-"""视频分类时间段：单标签，采样后入集为 frame。"""
+"""视频分类时间段：单标签，采样后加入数据集为 frame。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from app.db.base import Base
 
 _TABLE = (
     "数据集上对视频的分类时间段；每段恰好一个类别。"
-    "采样后产出 frame 入集并写 classification。"
+    "采样后产出 frame 加入数据集并写 classification。"
     "主键：id。"
     "索引：dataset_id、video_asset_id、class_id、job_id、status。"
     "关系：dataset_id → datasets.id ON DELETE CASCADE；"

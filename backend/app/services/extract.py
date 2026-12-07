@@ -197,6 +197,7 @@ def run_frame_extract(extract_job_id: UUID) -> dict[str, Any]:
                 mime="image/jpeg",
                 width=video.width,
                 height=video.height,
+                created_by=extract.created_by,
             )
             db.add(asset)
             created += 1

@@ -7,7 +7,7 @@ YOLO 整图分类（classify）需要按类别归图，但甲方素材多为长�
 ## What Changes
 
 - 新增**视频分类段**能力：在启用了 `classification` 的数据集上，对项目内视频标注时间段，**每段恰好一个类别**。
-- 用户确认后按间隔采样帧 → 入集 → 自动写入单条 `classification` 标注；随后走现有发版与 classify 导出。
+- 用户确认后按间隔采样帧 → 加入数据集 → 自动写入单条 `classification` 标注；随后走现有发版与 classify 导出。
 - 独立「视频分类」页面：主入口为素材库视频菜单；先选集再进页；页内先选类别，再「开始 / 结束 / 取消开始」打点建段；交互以视频优先、简洁为目标。
 - **不**在 video 上画检测框；**不**把 video 本身当作 YOLO classify 成员导出。
 
@@ -15,7 +15,7 @@ YOLO 整图分类（classify）需要按类别归图，但甲方素材多为长�
 
 ### New Capabilities
 
-- `video-classify`: 视频时间段单标签分类、采样入集与产品 UI
+- `video-classify`: 视频时间段单标签分类、采样并加入数据集与产品 UI
 
 ### Modified Capabilities
 

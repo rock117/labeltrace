@@ -25,7 +25,7 @@ _TABLE = (
     "素材：image / video / frame，二进制按 content_hash 落 BlobStore。"
     "主键：id。"
     "索引：project_id、media_kind、parent_video_id、extract_job_id、"
-    "classify_segment_id、library_id、import_id；"
+    "classify_segment_id、library_id、import_id、created_by；"
     "部分唯一索引 uq_asset_project_hash_media(project_id, content_hash) "
     "WHERE media_kind IN ('image','video')；"
     "部分唯一索引 uq_frame_extract_frame_index(extract_job_id, frame_index) "
@@ -34,6 +34,7 @@ _TABLE = (
     "parent_video_id → assets.id ON DELETE RESTRICT；"
     "library_id → libraries.id ON DELETE SET NULL（主展示库，可空；"
     "多库挂载以 library_assets 为准）；"
+    "created_by 逻辑对应用户 id（字符串），无数据库外键，可空（历史行）；"
     "extract_job_id 逻辑对应 frame_extract_jobs.id，无外键；"
     "classify_segment_id 逻辑对应 video_classify_segments.id，无外键；"
     "import_id 逻辑对应 dataset_imports.id，无外键；"
@@ -190,6 +191,12 @@ class Asset(Base):
     )
     mime: Mapped[str | None] = mapped_column(
         String(128), nullable=True, comment="MIME 类型，可空"
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True,
+        comment="上传/创建者 users.id 字符串；可空（历史行）；无数据库外键；索引",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

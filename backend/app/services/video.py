@@ -145,6 +145,7 @@ def upload_video_to_library(
             fps=meta.fps,
             frame_count=meta.resolved_frame_count(),
             size_bytes=len(data),
+            created_by=user_id,
         )
         write_db.add(asset)
         try:

@@ -1,4 +1,4 @@
-"""视频分类时间段：CRUD 与采样入集。"""
+"""视频分类时间段：CRUD 与采样并加入数据集。"""
 
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ def update_segment(
     if row.status == "sampling":
         raise ConflictError("采样进行中，无法修改")
     if row.status == "ready":
-        raise ConflictError("已采样入集的时间段不可修改，请新建段")
+        raise ConflictError("已采样并加入数据集的时间段不可修改，请新建段")
     ds = db.get(Dataset, row.dataset_id)
     if ds is None:
         raise NotFoundError("数据集不存在")
@@ -224,7 +224,7 @@ def delete_segment(db: Session, *, segment_id: UUID, user_id: str) -> None:
     if row.status == "sampling":
         raise ConflictError("采样进行中，无法删除")
     if row.status == "ready":
-        raise ConflictError("已采样入集的时间段不可删除")
+        raise ConflictError("已采样并加入数据集的时间段不可删除")
     db.delete(row)
     db.commit()
     logger.info(
@@ -251,7 +251,7 @@ def enqueue_sample(
     if row.status == "sampling":
         raise ConflictError("采样已在进行中")
     if row.status == "ready":
-        raise ConflictError("该段已采样入集")
+        raise ConflictError("该段已采样并加入数据集")
     row.status = "sampling"
     row.error_message = None
     job = enqueue_job(
@@ -272,7 +272,7 @@ def enqueue_sample(
 
 
 def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
-    """Job handler：时段抽帧 → 入集 → 单条 classification。"""
+    """Job handler：时段抽帧 → 加入数据集 → 单条 classification。"""
     tokens = bind_context(job_id=str(segment_id))
     db = SessionLocal()
     work_dir: Path | None = None
@@ -359,6 +359,7 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
                         filename=f"vcls_{start_ms}_{fr.frame_index}.jpg",
                         mime="image/jpeg",
                         size_bytes=len(jpg),
+                        created_by=created_by,
                     )
                     write_db.add(asset)
                     write_db.flush()

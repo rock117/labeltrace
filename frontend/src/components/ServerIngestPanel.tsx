@@ -52,7 +52,7 @@ function statsLine(stats: Record<string, unknown>): string {
   if (linked) bits.push(`新链 ${linked}`)
   if (reused) bits.push(`复用 ${reused}`)
   if (annotated) bits.push(`标注 ${annotated}`)
-  if (members) bits.push(`入集 ${members}`)
+  if (members) bits.push(`成员 ${members}`)
   return bits.join(' · ')
 }
 

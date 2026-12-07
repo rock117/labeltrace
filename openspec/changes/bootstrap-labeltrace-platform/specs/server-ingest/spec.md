@@ -20,7 +20,7 @@
 - **THEN** MUST NOT 因此展示服务器源目录（禁止路径剥皮 / dirname 兜底）
 - **WHEN** 用户打开曾成功执行服务器加载且 `ingest_runs.dataset_id` 指向该集的数据集
 - **THEN** 页面展示该任务的 `media_root` / `yolo_root`
-- **WHEN** 数据集成员仅来自素材库勾选入集（无绑定本集的 ingest 任务）
+- **WHEN** 数据集成员仅来自素材库勾选加入数据集（无绑定本集的 ingest 任务）
 - **THEN** MUST NOT 因成员上的路径字段而展示服务器源目录
 
 #### Scenario: 产品内删除不碰源文件
@@ -66,7 +66,7 @@
 - **THEN** 该数据集工作区标注更新为磁盘上的新标签；已发布版本保持不变
 
 ### Requirement: YOLO 目录加载到数据集
-系统 SHALL 允许负责人指定含 `data.yaml` 的 YOLO 根目录，新建或更新数据集：按包内 split 入集并写入标注（剖面 detect/segment/obb/pose）。仅 owner 可启动。图像二进制仍走硬链接，默认不把 YOLO 包内图暴露为素材库目录条目（若同一 hash 已由素材根加载为库可见则保持库可见）。
+系统 SHALL 允许负责人指定含 `data.yaml` 的 YOLO 根目录，新建或更新数据集：按包内 split 加入数据集并写入标注（剖面 detect/segment/obb/pose）。仅 owner 可启动。图像二进制仍走硬链接，默认不把 YOLO 包内图暴露为素材库目录条目（若同一 hash 已由素材根加载为库可见则保持库可见）。
 
 #### Scenario: 加载已标注 YOLO 目录
 - **WHEN** 负责人填写 YOLO 根与新数据集名并开始加载

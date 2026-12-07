@@ -279,6 +279,7 @@ def _hardlink_asset(
     media_kind: str,
     store: BlobStore,
     backend: str,
+    created_by: str | None = None,
 ) -> tuple[Asset, str]:
     """返回 (asset, 'created'|'linked'|'reused')。
 
@@ -359,6 +360,7 @@ def _hardlink_asset(
         fps=fps,
         frame_count=frame_count,
         size_bytes=size_bytes,
+        created_by=created_by,
     )
     db.add(asset)
     db.flush()
@@ -614,6 +616,7 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                 media_kind=kind,
                 store=store,
                 backend=backend,
+                created_by=run.created_by,
             )
             stats[action] = int(stats.get(action, 0)) + 1
             done += 1
@@ -646,6 +649,7 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                     media_kind="image",
                     store=store,
                     backend=backend,
+                    created_by=run.created_by,
                 )
                 stats[action] = int(stats.get(action, 0)) + 1
                 existed = db.get(DatasetAsset, (ds.id, asset.id))

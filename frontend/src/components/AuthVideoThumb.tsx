@@ -1,22 +1,27 @@
 import { useState } from 'react'
-import { assetPosterUrl } from '../lib/api'
+import { assetContentUrl, assetPosterUrl } from '../lib/api'
 
 type Props = {
   assetId: string
+  /** video 用旁路封面；image/frame 用原图 content */
+  mediaKind?: 'video' | 'image' | 'frame' | string
   className?: string
   width?: number
   height?: number
 }
 
-/** 列表封面：直链 /poster（内网免 Token）。 */
+/** 列表缩略图：视频走 /poster，图片/帧走 /content（内网免 Token）。 */
 export function AuthVideoThumb({
   assetId,
+  mediaKind = 'video',
   className,
   width = 72,
   height = 48,
 }: Props) {
   const [error, setError] = useState(false)
   const fill = Boolean(className?.includes('lt-media-card-thumb-fill'))
+  const isVideo = mediaKind === 'video'
+  const src = isVideo ? assetPosterUrl(assetId) : assetContentUrl(assetId)
 
   const box = fill
     ? {
@@ -47,15 +52,16 @@ export function AuthVideoThumb({
           color: 'var(--lt-fg-subtle)',
           background: 'var(--lt-bg-canvas)',
         }}
+        title={isVideo ? '封面加载失败' : '预览加载失败'}
       >
-        ▶
+        {isVideo ? '▶' : '图'}
       </div>
     )
   }
   return (
     <img
       className={className}
-      src={assetPosterUrl(assetId)}
+      src={src}
       alt=""
       style={box}
       draggable={false}

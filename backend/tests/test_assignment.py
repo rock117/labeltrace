@@ -63,7 +63,7 @@ def test_assign_visibility_and_annotate_gate() -> None:
         uid_a = by_name["ann_a"]
         uid_c = by_name["ann_c"]
 
-        # 入集默认分给 owner
+        # 加入数据集默认分给 owner
         assert all(x["assignee_user_id"] == uid_boss for x in added.json())
         mine_boss = page_items(client.get(
             f"/api/v1/datasets/{ds}/assets?mine=1", headers=_h("boss")

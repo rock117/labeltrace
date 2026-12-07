@@ -21,12 +21,12 @@ const LIBRARY_IMAGE_PAGE_SIZE = 60
 const MEMBER_PAGE_SIZE = 60
 const EXTRACT_JOB_PAGE_SIZE = 40
 
-type DatasetDetailTab = 'overview' | 'members' | 'ingest'
+type DatasetDetailTab = 'overview' | 'members' | 'add'
 
 const DATASET_DETAIL_TABS: { id: DatasetDetailTab; label: string }[] = [
   { id: 'overview', label: '概览' },
   { id: 'members', label: '图片' },
-  { id: 'ingest', label: '入集' },
+  { id: 'add', label: '添加成员' },
 ]
 
 import { ANNOTATION_TYPE_OPTIONS } from '../lib/annotationShapes'
@@ -754,7 +754,7 @@ function DatasetsInner() {
             <div>
               <h1>数据集</h1>
               <p>
-                图片/视频在素材库上传与抽帧审查；也可导入 YOLO。点进数据集后勾选任务或库内图片入集 →
+                图片/视频在素材库上传与抽帧审查；也可导入 YOLO。点进数据集后勾选任务或库内图片加入 →
                 标注 → 发版。
               </p>
             </div>
@@ -1282,14 +1282,14 @@ function DatasetsInner() {
                 {sources.length === 0 ? (
                   <StateBlock
                     title="尚无图片"
-                    description="到「入集」页从抽帧任务或素材库加入图片。"
+                    description="到「添加成员」从抽帧任务或素材库加入图片。"
                     action={
                       <button
                         type="button"
                         className="lt-btn lt-btn-primary"
-                        onClick={() => setDetailTab('ingest')}
+                        onClick={() => setDetailTab('add')}
                       >
-                        去入集
+                        去添加成员
                       </button>
                     }
                   />
@@ -1340,7 +1340,7 @@ function DatasetsInner() {
             </>
           ) : null}
 
-          {detailTab === 'ingest' ? (
+          {detailTab === 'add' ? (
             <>
               <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
                 <div
@@ -1364,7 +1364,7 @@ function DatasetsInner() {
                         fontSize: 13,
                       }}
                     >
-                      多视频各自审查后，在此勾选任务，将保留帧批量入集（不进素材库列表）。
+                      多视频各自审查后，在此勾选任务，将保留帧批量加入数据集（不进素材库列表）。
                     </p>
                   </div>
                   {canWrite ? (
@@ -1381,7 +1381,7 @@ function DatasetsInner() {
                 {extractJobsTotal === 0 ? (
                   <StateBlock
                     title="暂无成功的抽帧任务"
-                    description="请先在素材库对视频抽帧并审查，再回到此处勾选任务入集。"
+                    description="请先在素材库对视频抽帧并审查，再回到此处勾选任务加入。"
                   />
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1509,7 +1509,7 @@ function DatasetsInner() {
                 {libraries.length > 0 && libraryImageTotal === 0 ? (
                   <StateBlock
                     title="该素材库没有图片"
-                    description="到素材库上传图片，或换一个素材库；视频请抽帧后再入集。"
+                    description="到素材库上传图片，或换一个素材库；视频请抽帧后再加入数据集。"
                   />
                 ) : null}
                 {libraryImageTotal > 0 ? (
@@ -1570,7 +1570,7 @@ function DatasetsInner() {
                               already
                                 ? '已在数据集中'
                                 : !canWrite
-                                  ? '只读角色不可入集'
+                                  ? '只读角色不可加入数据集'
                                   : img.filename
                             }
                             onClick={() => {
@@ -1581,7 +1581,7 @@ function DatasetsInner() {
                           >
                             <AuthImage assetId={img.id} alt={img.filename} />
                             <div className="lt-thumb-meta">
-                              {already ? '已入集' : img.filename}
+                              {already ? '已加入' : img.filename}
                             </div>
                           </button>
                         )
@@ -1791,7 +1791,7 @@ function DatasetsInner() {
                     description={
                       filterSource || filterAssignee
                         ? '试试换来源或分配人，或清除筛选。'
-                        : '到「入集」页从抽帧任务或素材库加入图片。'
+                        : '到「添加成员」从抽帧任务或素材库加入图片。'
                     }
                     action={
                       filterSource || filterAssignee ? (
@@ -1808,9 +1808,9 @@ function DatasetsInner() {
                         <button
                           type="button"
                           className="lt-btn lt-btn-primary"
-                          onClick={() => setDetailTab('ingest')}
+                          onClick={() => setDetailTab('add')}
                         >
-                          去入集
+                          去添加成员
                         </button>
                       )
                     }

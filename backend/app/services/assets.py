@@ -252,6 +252,7 @@ def upload_image_to_library(
         filename=name,
         mime=mime,
         size_bytes=len(data),
+        created_by=user_id,
     )
     db.add(asset)
     try:

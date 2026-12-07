@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Annotated
+from datetime import datetime, timezone
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -30,6 +30,7 @@ from app.core.errors import (
 from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.asset import Asset
+from app.models.library import Library
 from app.models.membership import Membership
 from app.models.asset_tag import AssetTag
 from app.models.tag import Tag
@@ -270,48 +271,173 @@ def get_asset_tags(
     ]
 
 
+class AssetTagBrief(BaseModel):
+    id: UUID
+    name: str
+
+
+class ProjectAssetOut(BaseModel):
+    id: UUID
+    filename: str
+    media_kind: str
+    library_id: UUID | None
+    library_name: str | None = None
+    tags: list[AssetTagBrief] = Field(default_factory=list)
+    created_by: str | None = None
+    created_by_username: str | None = None
+    created_at: datetime | None = None
+
+
 class TaggedAssetsPage(BaseModel):
-    items: list[dict]
+    items: list[ProjectAssetOut]
     total: int
     limit: int
     offset: int
 
 
+def _parse_created_bound(raw: str | None, *, end_of_day: bool) -> datetime | None:
+    """接受 YYYY-MM-DD 或 ISO datetime；日期按 UTC 日界。"""
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if len(text) == 10 and text[4] == "-" and text[7] == "-":
+        try:
+            y, m, d = (int(x) for x in text.split("-"))
+        except ValueError as e:
+            raise ValidationAppError("时间格式无效，请用 YYYY-MM-DD") from e
+        if end_of_day:
+            return datetime(y, m, d, 23, 59, 59, 999999, tzinfo=timezone.utc)
+        return datetime(y, m, d, 0, 0, 0, tzinfo=timezone.utc)
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as e:
+        raise ValidationAppError("时间格式无效") from e
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 @router.get("/projects/{project_id}/assets", response_model=TaggedAssetsPage)
-def filter_assets_by_tags(
+def search_project_assets(
     project_id: UUID,
     _: Annotated[Membership, Depends(require_project_role(*ALL_ROLES))],
     db: Annotated[Session, Depends(get_db)],
-    tag_ids: list[UUID] = Query(default=[]),
+    q: Annotated[
+        str | None, Query(description="filename 子串，大小写不敏感")
+    ] = None,
+    media_kind: Annotated[
+        list[Literal["image", "video"]],
+        Query(description="可多值；省略则 image+video"),
+    ] = [],
+    tag_ids: Annotated[
+        list[UUID], Query(description="标签并集；可多值，命中任一即可")
+    ] = [],
+    library_id: Annotated[
+        UUID | None,
+        Query(description="主归属素材库 Asset.library_id"),
+    ] = None,
+    created_by: Annotated[
+        str | None, Query(description="上传/创建者 users.id")
+    ] = None,
+    created_from: Annotated[
+        str | None, Query(description="入库时间起 YYYY-MM-DD 或 ISO")
+    ] = None,
+    created_to: Annotated[
+        str | None, Query(description="入库时间止 YYYY-MM-DD 或 ISO")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> TaggedAssetsPage:
-    """库可见素材；多 tag_ids 取交集。分页（D14）。"""
-    stmt = select(Asset).where(
+    """项目级库可见素材检索；tag 并集；library 按主归属。分页（D14）。"""
+    kinds: tuple[str, ...] = (
+        tuple(dict.fromkeys(media_kind)) if media_kind else ("image", "video")
+    )
+    cond = [
         Asset.project_id == project_id,
         Asset.library_visible.is_(True),
-        Asset.media_kind.in_(("image", "video")),
-    )
-    for tid in tag_ids:
-        stmt = stmt.where(
+        Asset.media_kind.in_(kinds),
+    ]
+    needle = (q or "").strip()
+    if needle:
+        cond.append(Asset.filename.ilike(f"%{needle}%"))
+    if library_id is not None:
+        lib = db.get(Library, library_id)
+        if lib is None or lib.project_id != project_id:
+            raise NotFoundError("素材库不存在")
+        cond.append(Asset.library_id == library_id)
+    uploader = (created_by or "").strip()
+    if uploader:
+        cond.append(Asset.created_by == uploader)
+    start = _parse_created_bound(created_from, end_of_day=False)
+    end = _parse_created_bound(created_to, end_of_day=True)
+    if start is not None and end is not None and start > end:
+        raise ValidationAppError("开始时间不能晚于结束时间")
+    if start is not None:
+        cond.append(Asset.created_at >= start)
+    if end is not None:
+        cond.append(Asset.created_at <= end)
+    if tag_ids:
+        unique_tags = list(dict.fromkeys(tag_ids))
+        cond.append(
             Asset.id.in_(
-                select(AssetTag.asset_id).where(AssetTag.tag_id == tid)
+                select(AssetTag.asset_id).where(
+                    AssetTag.tag_id.in_(unique_tags)
+                )
             )
         )
+    stmt = select(Asset).where(*cond)
     total = int(
         db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     )
-    assets = db.scalars(
-        stmt.order_by(Asset.created_at.desc()).offset(offset).limit(limit)
-    ).all()
+    assets = list(
+        db.scalars(
+            stmt.order_by(Asset.created_at.desc()).offset(offset).limit(limit)
+        ).all()
+    )
+    lib_ids = {a.library_id for a in assets if a.library_id}
+    lib_names: dict[UUID, str] = {}
+    if lib_ids:
+        for lid, name in db.execute(
+            select(Library.id, Library.name).where(Library.id.in_(lib_ids))
+        ):
+            lib_names[lid] = name
+    asset_ids = [a.id for a in assets]
+    tags_by_asset: dict[UUID, list[AssetTagBrief]] = {
+        aid: [] for aid in asset_ids
+    }
+    if asset_ids:
+        rows = db.execute(
+            select(AssetTag.asset_id, Tag.id, Tag.name)
+            .join(Tag, Tag.id == AssetTag.tag_id)
+            .where(AssetTag.asset_id.in_(asset_ids))
+            .order_by(Tag.name)
+        ).all()
+        for aid, tid, tname in rows:
+            tags_by_asset.setdefault(aid, []).append(
+                AssetTagBrief(id=tid, name=tname)
+            )
+    names = usernames_for_ids(
+        db, [a.created_by for a in assets if a.created_by]
+    )
     return TaggedAssetsPage(
         items=[
-            {
-                "id": a.id,
-                "filename": a.filename,
-                "media_kind": a.media_kind,
-                "library_id": a.library_id,
-            }
+            ProjectAssetOut(
+                id=a.id,
+                filename=a.filename,
+                media_kind=a.media_kind,
+                library_id=a.library_id,
+                library_name=(
+                    lib_names.get(a.library_id) if a.library_id else None
+                ),
+                tags=tags_by_asset.get(a.id, []),
+                created_by=a.created_by,
+                created_by_username=(
+                    names.get(a.created_by) if a.created_by else None
+                ),
+                created_at=a.created_at,
+            )
             for a in assets
         ],
         total=total,

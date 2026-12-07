@@ -1,4 +1,4 @@
-"""11.1 主体主路径：上传视频 → 抽帧 → 审查删帧 → 入集 → 标框 → 发版。"""
+"""11.1 主体主路径：上传视频 → 抽帧 → 审查删帧 → 加入数据集 → 标框 → 发版。"""
 
 import time
 from pathlib import Path
@@ -112,7 +112,7 @@ def test_main_path_upload_extract_review_annotate_publish(tmp_path: Path) -> Non
         assert len(added) == remaining["total"]
         asset_id = added[0]["asset_id"]
 
-        # 已入集帧硬删 409
+        # 已加入数据集的帧硬删 409
         ban = client.delete(
             f"/api/v1/assets/{asset_id}", headers=_h("main")
         )

@@ -1,4 +1,4 @@
-"""视频分类时间段：重叠校验、classification 启用、采样入集。"""
+"""视频分类时间段：重叠校验、classification 启用、采样并加入数据集。"""
 
 from __future__ import annotations
 

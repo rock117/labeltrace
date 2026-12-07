@@ -1809,7 +1809,7 @@ function LibraryInner() {
                         </button>
                       ) : null}
                       <Link to="/datasets" className="lt-btn">
-                        多任务入集
+                        多任务加入数据集
                       </Link>
                     </div>
                   </div>
@@ -1892,7 +1892,7 @@ function LibraryInner() {
                     >
                       {datasets.length === 0 ? (
                         <Link to="/datasets" className="lt-btn lt-btn-primary">
-                          先创建数据集再入集
+                          先创建数据集再加入
                         </Link>
                       ) : (
                         <>
@@ -1916,7 +1916,7 @@ function LibraryInner() {
                             disabled={is('add-frames') || !targetDatasetId}
                             onClick={() => void addCurrentJobToDataset()}
                           >
-                            将当前任务保留帧入集
+                            将当前任务保留帧加入数据集
                           </button>
                         </>
                       )}

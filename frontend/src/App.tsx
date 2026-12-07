@@ -5,6 +5,7 @@ import { ToastHost } from './components/ToastHost'
 import { AuthPage } from './pages/AuthPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { LibraryPage } from './pages/LibraryPage'
+import { AssetSearchPage } from './pages/AssetSearchPage'
 import { ClassesPage } from './pages/ClassesPage'
 import { TagsPage } from './pages/TagsPage'
 import { DatasetsPage } from './pages/DatasetsPage'
@@ -31,6 +32,7 @@ export default function App() {
           <Route index element={<HomeRedirect />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="library" element={<LibraryPage />} />
+          <Route path="assets" element={<AssetSearchPage />} />
           <Route path="classes" element={<ClassesPage />} />
           <Route path="tags" element={<TagsPage />} />
           <Route path="datasets" element={<DatasetsPage />} />

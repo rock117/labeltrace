@@ -71,7 +71,7 @@ export type ExtractJob = {
   created_by: string
 }
 
-/** 视频分类时间段（单标签；采样后入集为 frame） */
+/** 视频分类时间段（单标签；采样后加入数据集为 frame） */
 export type VideoClassifySegment = {
   id: string
   dataset_id: string
@@ -89,7 +89,7 @@ export type VideoClassifySegment = {
   created_at?: string | null
 }
 
-/** 项目级抽帧任务（数据集入集用） */
+/** 项目级抽帧任务（批量加入数据集用） */
 export type ProjectExtractJob = {
   id: string
   project_id: string
@@ -144,12 +144,17 @@ export type Tag = {
   asset_count?: number
 }
 
-/** 按标签筛选返回的库可见素材摘要 */
+/** 项目级素材搜索 / 按标签筛选返回的库可见素材摘要 */
 export type TaggedAsset = {
   id: string
   filename: string
   media_kind: 'image' | 'video' | string
   library_id: string | null
+  library_name?: string | null
+  tags?: { id: string; name: string }[]
+  created_by?: string | null
+  created_by_username?: string | null
+  created_at?: string | null
 }
 
 export type DatasetClass = {

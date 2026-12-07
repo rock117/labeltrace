@@ -47,7 +47,7 @@ def default_owner_assignee_id(
     project_id: UUID,
     preferred_user_id: str | None = None,
 ) -> str | None:
-    """入集默认执行人：优先当前操作者（若为 owner），否则取项目最早的一名 owner。"""
+    """加入数据集时的默认执行人：优先当前操作者（若为 owner），否则取项目最早的一名 owner。"""
     if preferred_user_id:
         m = db.scalar(
             select(Membership).where(

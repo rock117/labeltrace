@@ -45,7 +45,7 @@ class IngestRun(Base):
         ForeignKey("datasets.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
-        comment="外键 → datasets.id，ON DELETE SET NULL；可选的入集目标；索引",
+        comment="外键 → datasets.id，ON DELETE SET NULL；可选的目标数据集；索引",
     )
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
