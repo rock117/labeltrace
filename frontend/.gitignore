@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# tsc 误 emit 到源码旁；源文件只用 .ts / .tsx
+src/**/*.js
+vite.config.js
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

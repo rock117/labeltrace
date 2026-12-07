@@ -9,7 +9,7 @@ from sqlalchemy import DateTime, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "项目，租户边界。"
@@ -17,11 +17,12 @@ _TABLE = (
     "索引：无额外索引。"
     "关系：被 memberships、libraries、assets、tags、project_classes、datasets、"
     "frame_extract_jobs、dataset_imports、ingest_runs 以 project_id 引用，"
-    "ON DELETE CASCADE。"
+    "ON DELETE RESTRICT。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class Project(Base):
+class Project(SoftDeleteMixin, Base):
     __tablename__ = "projects"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE

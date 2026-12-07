@@ -6,26 +6,31 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "工作区标注，按数据集与素材隔离；发版时冻结进 dataset_versions.manifest。"
     "主键：id。"
-    "索引：dataset_id、asset_id；唯一约束 uq_annotation_dataset_asset(dataset_id, asset_id)。"
-    "关系：dataset_id → datasets.id ON DELETE CASCADE；"
-    "asset_id → assets.id ON DELETE CASCADE。"
+    "索引：dataset_id、asset_id；部分唯一索引 uq_annotation_dataset_asset(dataset_id, asset_id) WHERE is_deleted = 0。"
+    "关系：dataset_id → datasets.id ON DELETE RESTRICT；"
+    "asset_id → assets.id ON DELETE RESTRICT。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class Annotation(Base):
+class Annotation(SoftDeleteMixin, Base):
     __tablename__ = "annotations"
     __table_args__ = (
-        UniqueConstraint(
-            "dataset_id", "asset_id", name="uq_annotation_dataset_asset"
+        Index(
+            "uq_annotation_dataset_asset",
+            "dataset_id",
+            "asset_id",
+            unique=True,
+            postgresql_where=text("is_deleted = 0"),
         ),
         {"comment": _TABLE},
     )
@@ -39,17 +44,17 @@ class Annotation(Base):
     )
     dataset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("datasets.id", ondelete="CASCADE"),
+        ForeignKey("datasets.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → datasets.id，ON DELETE CASCADE；索引；唯一约束的一部分",
+        comment="外键 → datasets.id，ON DELETE RESTRICT；索引；唯一约束的一部分",
     )
     asset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("assets.id", ondelete="CASCADE"),
+        ForeignKey("assets.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → assets.id，ON DELETE CASCADE；索引；唯一约束的一部分",
+        comment="外键 → assets.id，ON DELETE RESTRICT；索引；唯一约束的一部分",
     )
     shapes: Mapped[dict[str, Any]] = mapped_column(
         JSONB,

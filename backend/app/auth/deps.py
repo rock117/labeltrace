@@ -11,6 +11,7 @@ from fastapi import Depends, Header, HTTPException, Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth.approval import APPROVED, ensure_account_approved
 from app.auth.passwords import unusable_password_hash
 from app.auth.tokens import decode_access_token
 from app.core.config import get_settings
@@ -30,6 +31,7 @@ VALID_ROLE_SET = ALL_ROLES
 class CurrentUser:
     id: str  # users.id UUID 字符串；memberships.user_id 同此
     username: str
+    is_platform_admin: bool = False
 
 
 def membership_roles(m: Membership) -> frozenset[str]:
@@ -78,6 +80,7 @@ def _ensure_dev_user(db: Session, username: str) -> User:
     user = User(
         username=username,
         password_hash=unusable_password_hash(),
+        approval_status=APPROVED,
     )
     db.add(user)
     db.commit()
@@ -105,12 +108,22 @@ def get_current_user(
         user = db.get(User, uid)
         if user is None:
             raise HTTPException(status_code=401, detail="用户不存在")
-        return CurrentUser(id=str(user.id), username=user.username or username)
+        ensure_account_approved(user)
+        return CurrentUser(
+            id=str(user.id),
+            username=user.username or username,
+            is_platform_admin=bool(user.is_platform_admin),
+        )
 
     settings = get_settings()
     if settings.auth_allow_dev_header and x_user_id and x_user_id.strip():
         user = _ensure_dev_user(db, x_user_id.strip())
-        return CurrentUser(id=str(user.id), username=user.username)
+        ensure_account_approved(user)
+        return CurrentUser(
+            id=str(user.id),
+            username=user.username,
+            is_platform_admin=bool(user.is_platform_admin),
+        )
 
     raise HTTPException(status_code=401, detail="未登录")
 

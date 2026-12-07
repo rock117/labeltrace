@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "素材：image / video / frame，二进制按 content_hash 落 BlobStore。"
@@ -27,10 +27,10 @@ _TABLE = (
     "索引：project_id、media_kind、parent_video_id、extract_job_id、"
     "classify_segment_id、library_id、import_id、created_by；"
     "部分唯一索引 uq_asset_project_hash_media(project_id, content_hash) "
-    "WHERE media_kind IN ('image','video')；"
+    "WHERE media_kind IN ('image','video') AND is_deleted = 0；"
     "部分唯一索引 uq_frame_extract_frame_index(extract_job_id, frame_index) "
-    "WHERE media_kind = 'frame' AND extract_job_id IS NOT NULL。"
-    "关系：project_id → projects.id ON DELETE CASCADE；"
+    "WHERE media_kind = 'frame' AND extract_job_id IS NOT NULL AND is_deleted = 0。"
+    "关系：project_id → projects.id ON DELETE RESTRICT；"
     "parent_video_id → assets.id ON DELETE RESTRICT；"
     "library_id → libraries.id ON DELETE SET NULL（主展示库，可空；"
     "多库挂载以 library_assets 为准）；"
@@ -38,13 +38,14 @@ _TABLE = (
     "extract_job_id 逻辑对应 frame_extract_jobs.id，无外键；"
     "classify_segment_id 逻辑对应 video_classify_segments.id，无外键；"
     "import_id 逻辑对应 dataset_imports.id，无外键；"
-    "被 dataset_assets.asset_id（RESTRICT）、annotations.asset_id（CASCADE）、"
-    "asset_tags.asset_id（CASCADE）、frame_extract_jobs.video_asset_id（CASCADE）、"
-    "video_classify_segments.video_asset_id（CASCADE）引用。"
+    "被 dataset_assets.asset_id（RESTRICT）、annotations.asset_id（RESTRICT）、"
+    "asset_tags.asset_id（RESTRICT）、frame_extract_jobs.asset_id（RESTRICT）、"
+    "video_classify_segments.asset_id（RESTRICT）引用。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class Asset(Base):
+class Asset(SoftDeleteMixin, Base):
     __tablename__ = "assets"
     __table_args__ = (
         # image/video 内容去重；frame 允许同图不同帧号，按任务+帧号唯一
@@ -53,7 +54,9 @@ class Asset(Base):
             "project_id",
             "content_hash",
             unique=True,
-            postgresql_where=text("media_kind IN ('image', 'video')"),
+            postgresql_where=text(
+                "media_kind IN ('image', 'video') AND is_deleted = 0"
+            ),
         ),
         Index(
             "uq_frame_extract_frame_index",
@@ -61,7 +64,7 @@ class Asset(Base):
             "frame_index",
             unique=True,
             postgresql_where=text(
-                "media_kind = 'frame' AND extract_job_id IS NOT NULL"
+                "media_kind = 'frame' AND extract_job_id IS NOT NULL AND is_deleted = 0"
             ),
         ),
         {"comment": _TABLE},
@@ -76,10 +79,10 @@ class Asset(Base):
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("projects.id", ondelete="CASCADE"),
+        ForeignKey("projects.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → projects.id，ON DELETE CASCADE；索引；内容去重唯一索引的一部分",
+        comment="外键 → projects.id，ON DELETE RESTRICT；索引；内容去重唯一索引的一部分",
     )
     media_kind: Mapped[str] = mapped_column(
         String(16),

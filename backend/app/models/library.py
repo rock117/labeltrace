@@ -9,23 +9,24 @@ from sqlalchemy import DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "项目内可嵌套素材库，只整理库可见素材；顶层 parent_id 为空（非产品「根目录」）。"
     "主键：id。"
     "索引：project_id、parent_id；"
-    "部分唯一索引 uq_library_root_name(project_id, name) WHERE parent_id IS NULL；"
-    "部分唯一索引 uq_library_child_name(project_id, parent_id, name) WHERE parent_id IS NOT NULL。"
-    "关系：project_id → projects.id ON DELETE CASCADE；"
-    "parent_id → libraries.id ON DELETE CASCADE（自关联）；"
+    "部分唯一索引 uq_library_root_name(project_id, name) WHERE parent_id IS NULL AND is_deleted = 0；"
+    "部分唯一索引 uq_library_child_name(project_id, parent_id, name) WHERE parent_id IS NOT NULL AND is_deleted = 0。"
+    "关系：project_id → projects.id ON DELETE RESTRICT；"
+    "parent_id → libraries.id ON DELETE RESTRICT（自关联）；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
     "被 assets.library_id 引用（ON DELETE SET NULL）；"
-    "被 library_assets.library_id 引用（ON DELETE CASCADE，多库挂载）。"
+    "被 library_assets.library_id 引用（ON DELETE RESTRICT，多库挂载）。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class Library(Base):
+class Library(SoftDeleteMixin, Base):
     __tablename__ = "libraries"
     __table_args__ = (
         # PG 中 UNIQUE 对 NULL 不互斥；顶层与子库分两条部分唯一索引
@@ -34,7 +35,7 @@ class Library(Base):
             "project_id",
             "name",
             unique=True,
-            postgresql_where=text("parent_id IS NULL"),
+            postgresql_where=text("parent_id IS NULL AND is_deleted = 0"),
         ),
         Index(
             "uq_library_child_name",
@@ -42,7 +43,7 @@ class Library(Base):
             "parent_id",
             "name",
             unique=True,
-            postgresql_where=text("parent_id IS NOT NULL"),
+            postgresql_where=text("parent_id IS NOT NULL AND is_deleted = 0"),
         ),
         {"comment": _TABLE},
     )
@@ -56,17 +57,17 @@ class Library(Base):
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("projects.id", ondelete="CASCADE"),
+        ForeignKey("projects.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → projects.id，ON DELETE CASCADE；索引；两条部分唯一索引的前缀",
+        comment="外键 → projects.id，ON DELETE RESTRICT；索引；两条部分唯一索引的前缀",
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("libraries.id", ondelete="CASCADE"),
+        ForeignKey("libraries.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
-        comment="外键 → libraries.id（父素材库），ON DELETE CASCADE；顶层为空；索引",
+        comment="外键 → libraries.id（父素材库），ON DELETE RESTRICT；顶层为空；索引",
     )
     name: Mapped[str] = mapped_column(
         String(256),

@@ -10,18 +10,19 @@ from sqlalchemy import DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "数据集版本。发版后只读；导出训练包绑本表，不绑工作区实时状态。"
     "主键：id。"
     "索引：dataset_id。"
-    "关系：dataset_id → datasets.id ON DELETE CASCADE；"
+    "关系：dataset_id → datasets.id ON DELETE RESTRICT；"
     "parent_id → dataset_versions.id ON DELETE SET NULL（上一版本，自关联）。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class DatasetVersion(Base):
+class DatasetVersion(SoftDeleteMixin, Base):
     __tablename__ = "dataset_versions"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE
@@ -34,10 +35,10 @@ class DatasetVersion(Base):
     )
     dataset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("datasets.id", ondelete="CASCADE"),
+        ForeignKey("datasets.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → datasets.id，ON DELETE CASCADE；索引",
+        comment="外键 → datasets.id，ON DELETE RESTRICT；索引",
     )
     name: Mapped[str] = mapped_column(String(256), nullable=False, comment="版本名称")
     parent_id: Mapped[uuid.UUID | None] = mapped_column(

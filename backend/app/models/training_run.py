@@ -10,21 +10,22 @@ from sqlalchemy import DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "数据集版本上的一次训练实验；成功后可登记 ml_models。"
     "主键：id。"
     "索引：project_id、version_id、job_id、status。"
-    "关系：project_id → projects.id ON DELETE CASCADE；"
-    "version_id → dataset_versions.id ON DELETE CASCADE；"
+    "关系：project_id → projects.id ON DELETE RESTRICT；"
+    "version_id → dataset_versions.id ON DELETE RESTRICT；"
     "job_id → jobs.id ON DELETE SET NULL；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
     "被 ml_models.training_run_id 引用 ON DELETE SET NULL。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class TrainingRun(Base):
+class TrainingRun(SoftDeleteMixin, Base):
     __tablename__ = "training_runs"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE
@@ -37,24 +38,24 @@ class TrainingRun(Base):
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("projects.id", ondelete="CASCADE"),
+        ForeignKey("projects.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → projects.id，ON DELETE CASCADE；索引",
+        comment="外键 → projects.id，ON DELETE RESTRICT；索引",
     )
     version_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("dataset_versions.id", ondelete="CASCADE"),
+        ForeignKey("dataset_versions.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → dataset_versions.id，ON DELETE CASCADE；索引",
+        comment="外键 → dataset_versions.id，ON DELETE RESTRICT；索引",
     )
     dataset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("datasets.id", ondelete="CASCADE"),
+        ForeignKey("datasets.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → datasets.id，ON DELETE CASCADE；冗余便于列表；索引",
+        comment="外键 → datasets.id，ON DELETE RESTRICT；冗余便于列表；索引",
     )
     executor: Mapped[str] = mapped_column(
         String(32),

@@ -186,15 +186,22 @@ def patch_tag(
 def delete_tag(
     project_id: UUID,
     tag_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
     _: Annotated[Membership, Depends(require_project_role(*WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
+    from app.db.soft_delete import mark_deleted
+    from app.models.asset_tag import AssetTag
+
     tag = db.get(Tag, tag_id)
     if tag is None or tag.project_id != project_id:
         raise NotFoundError("标签不存在")
-    db.delete(tag)
+    links = db.scalars(select(AssetTag).where(AssetTag.tag_id == tag_id)).all()
+    for link in links:
+        mark_deleted(link, user.id)
+    mark_deleted(tag, user.id)
     db.commit()
-    logger.info("tag_deleted tag_id=%s", tag_id)
+    logger.info("tag_soft_deleted tag_id=%s", tag_id)
 
 
 @router.put("/assets/{asset_id}/tags", response_model=list[TagOut])
@@ -219,13 +226,26 @@ def set_asset_tags(
     )
     if len(tags) != len(set(body.tag_ids)):
         raise ValidationAppError("含非法或不属于本项目的标签")
-    existing = db.scalars(
-        select(AssetTag).where(AssetTag.asset_id == asset_id)
-    ).all()
+    from app.db.soft_delete import INCLUDE_DELETED, mark_deleted, restore_deleted
+
+    existing = list(
+        db.scalars(
+            select(AssetTag)
+            .where(AssetTag.asset_id == asset_id)
+            .execution_options(**INCLUDE_DELETED)
+        ).all()
+    )
+    wanted = {t.id for t in tags}
+    by_tag = {row.tag_id: row for row in existing}
     for row in existing:
-        db.delete(row)
+        if row.tag_id not in wanted and row.is_deleted == 0:
+            mark_deleted(row, user.id)
     for t in tags:
-        db.add(AssetTag(asset_id=asset_id, tag_id=t.id))
+        row = by_tag.get(t.id)
+        if row is None:
+            db.add(AssetTag(asset_id=asset_id, tag_id=t.id))
+        elif row.is_deleted == 1:
+            restore_deleted(row)
     db.commit()
     names = usernames_for_ids(db, [t.created_by for t in tags if t.created_by])
     return [

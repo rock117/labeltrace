@@ -10,22 +10,23 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "数据集上对视频的分类时间段；每段恰好一个类别。"
     "采样后产出 frame 加入数据集并写 classification。"
     "主键：id。"
     "索引：dataset_id、video_asset_id、class_id、job_id、status。"
-    "关系：dataset_id → datasets.id ON DELETE CASCADE；"
-    "video_asset_id → assets.id ON DELETE CASCADE；"
+    "关系：dataset_id → datasets.id ON DELETE RESTRICT；"
+    "video_asset_id → assets.id ON DELETE RESTRICT；"
     "class_id → project_classes.id ON DELETE RESTRICT；"
     "job_id → jobs.id ON DELETE SET NULL；"
     "assets.classify_segment_id 逻辑指向本表 id，无外键。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class VideoClassifySegment(Base):
+class VideoClassifySegment(SoftDeleteMixin, Base):
     __tablename__ = "video_classify_segments"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE
@@ -38,17 +39,17 @@ class VideoClassifySegment(Base):
     )
     dataset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("datasets.id", ondelete="CASCADE"),
+        ForeignKey("datasets.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → datasets.id，ON DELETE CASCADE；索引",
+        comment="外键 → datasets.id，ON DELETE RESTRICT；索引",
     )
     video_asset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("assets.id", ondelete="CASCADE"),
+        ForeignKey("assets.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → assets.id（源视频），ON DELETE CASCADE；索引",
+        comment="外键 → assets.id（源视频），ON DELETE RESTRICT；索引",
     )
     class_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

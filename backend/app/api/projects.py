@@ -206,12 +206,23 @@ def add_member(
                 status_code=404,
                 detail="用户不存在，请对方先注册后再邀请",
             )
+    from app.db.soft_delete import INCLUDE_DELETED, restore_deleted
+
     uid = str(target.id)
-    existing = get_membership(db, project_id, uid)
-    if existing is not None:
+    existing = db.scalar(
+        select(Membership)
+        .where(Membership.project_id == project_id, Membership.user_id == uid)
+        .execution_options(**INCLUDE_DELETED)
+    )
+    if existing is not None and existing.is_deleted == 0:
         raise HTTPException(status_code=409, detail="成员已存在")
-    m = Membership(project_id=project_id, user_id=uid, roles=roles)
-    db.add(m)
+    if existing is not None:
+        restore_deleted(existing)
+        existing.roles = roles
+        m = existing
+    else:
+        m = Membership(project_id=project_id, user_id=uid, roles=roles)
+        db.add(m)
     db.commit()
     db.refresh(m)
     return _member_out(m, target.username)

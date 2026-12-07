@@ -156,9 +156,18 @@ def link_asset_to_library(
     if filename and asset.filename != filename:
         asset.filename = filename
         changed = True
-    existing_link = db.get(LibraryAsset, (library_id, asset.id))
+    from app.db.soft_delete import INCLUDE_DELETED, restore_deleted
+
+    existing_link = db.get(
+        LibraryAsset,
+        (library_id, asset.id),
+        execution_options=INCLUDE_DELETED,
+    )
     if existing_link is None:
         db.add(LibraryAsset(library_id=library_id, asset_id=asset.id))
+        changed = True
+    elif existing_link.is_deleted == 1:
+        restore_deleted(existing_link)
         changed = True
     if backfill_missing_media_meta(
         db, asset, size_hint=size_hint, commit=False
@@ -345,7 +354,9 @@ def move_asset(
         ).all()
     ):
         if link.library_id != target.id:
-            db.delete(link)
+            from app.db.soft_delete import mark_deleted
+
+            mark_deleted(link, user_id)
     db.flush()
     link_asset_to_library(db, asset, library_id=target.id, commit=False)
     asset.library_id = target.id
@@ -365,7 +376,6 @@ def delete_asset(db: Session, *, asset_id: UUID, user_id: str) -> None:
     from app.auth.deps import WRITE_ROLES, get_membership, has_any_role
     from app.core.errors import ConflictError, ForbiddenError as _Forbidden
     from app.services.asset_refs import asset_has_references
-    from app.services.libraries import _blob_targets_for_asset, delete_blobs_best_effort
 
     asset = get_asset_for_member(db, asset_id, user_id)
     m = get_membership(db, asset.project_id, user_id)
@@ -383,40 +393,21 @@ def delete_asset(db: Session, *, asset_id: UUID, user_id: str) -> None:
         )
         blocked = [f for f in frames if asset_has_references(db, f.id)]
         if blocked or asset_has_references(db, asset.id):
-            raise ConflictError("素材或其抽帧仍被数据集或版本引用，禁止硬删")
-        targets: list[tuple[str, str]] = []
-        for f in frames:
-            targets.extend(_blob_targets_for_asset(f))
-            db.delete(f)
-        db.flush()
-        targets.extend(_blob_targets_for_asset(asset))
-        key = asset.storage_key
-        db.delete(asset)
+            raise ConflictError("素材或其抽帧仍被数据集或版本引用，禁止删除")
+        from app.db.soft_delete import mark_asset_deleted
+
+        for frame in frames:
+            mark_asset_deleted(db, frame, user_id)
+        mark_asset_deleted(db, asset, user_id)
         db.commit()
-        errors = delete_blobs_best_effort(targets)
-        if errors:
-            logger.error(
-                "asset_deleted_with_blob_errors asset_id=%s errors=%s",
-                asset_id,
-                errors,
-            )
-        logger.info("asset_deleted asset_id=%s key=%s", asset_id, key)
+        logger.info("asset_soft_deleted asset_id=%s", asset_id)
         return
 
     if asset_has_references(db, asset.id):
-        raise ConflictError("素材仍被数据集或版本引用，禁止硬删")
+        raise ConflictError("素材仍被数据集或版本引用，禁止删除")
 
-    targets = _blob_targets_for_asset(asset)
-    key = asset.storage_key
-    db.delete(asset)
+    from app.db.soft_delete import mark_asset_deleted
+
+    mark_asset_deleted(db, asset, user_id)
     db.commit()
-    errors = delete_blobs_best_effort(targets)
-    if errors:
-        logger.error(
-            "blob_delete_failed asset_id=%s key=%s errors=%s",
-            asset_id,
-            key,
-            errors,
-        )
-        raise RuntimeError(f"对象存储删除失败（{errors}）")
-    logger.info("asset_deleted asset_id=%s key=%s", asset_id, key)
+    logger.info("asset_soft_deleted asset_id=%s", asset_id)

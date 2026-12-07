@@ -479,21 +479,33 @@ def delete_model(
     mem = _require_member(db, m.project_id, user)
     if not has_any_role(mem, OWNER_ROLES):
         raise ForbiddenError("仅负责人可删除模型")
+    from app.db.soft_delete import mark_deleted
+
     files = list(
         db.scalars(select(MlModelFile).where(MlModelFile.model_id == model_id)).all()
     )
-    for f in files:
-        try:
-            get_blob_store(f.storage_backend).delete(f.storage_key)
-        except Exception:
-            logger.exception(
-                "ml_model_blob_delete_failed model_id=%s key=%s",
-                model_id,
-                f.storage_key,
-            )
-    db.delete(m)
+    runs = list(
+        db.scalars(
+            select(InferenceRun).where(InferenceRun.model_id == model_id)
+        ).all()
+    )
+    run_ids = [r.id for r in runs]
+    preds = (
+        list(
+            db.scalars(
+                select(PredictionItem).where(
+                    PredictionItem.inference_run_id.in_(run_ids)
+                )
+            ).all()
+        )
+        if run_ids
+        else []
+    )
+    for row in [*preds, *runs, *files]:
+        mark_deleted(row, user.id)
+    mark_deleted(m, user.id)
     db.commit()
-    logger.info("ml_model_deleted model_id=%s user_id=%s", model_id, user.id)
+    logger.info("ml_model_soft_deleted model_id=%s user_id=%s", model_id, user.id)
 
 
 # ----- training -----

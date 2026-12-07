@@ -4,7 +4,11 @@ import { ApiError } from '../lib/api'
 export function formatError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'session_expired') return ''
-    if (err.status === 403) return '无权限执行此操作'
+    if (err.status === 403) {
+      return typeof err.detail === 'string' && err.detail
+        ? err.detail
+        : '无权限执行此操作'
+    }
     if (err.status === 401) return '未登录或缺少用户标识'
     if (err.status === 404) return '资源不存在'
     if (err.status === 409) return typeof err.detail === 'string' ? err.detail : '资源冲突'

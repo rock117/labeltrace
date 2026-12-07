@@ -8,19 +8,20 @@ from sqlalchemy import ForeignKey, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "数据集成员，引用一张素材，可带划分与标注人。"
     "主键：(dataset_id, asset_id)。"
     "索引：asset_id、assignee_user_id；唯一约束 uq_dataset_asset(dataset_id, asset_id) 与主键同列。"
-    "关系：dataset_id → datasets.id ON DELETE CASCADE；"
+    "关系：dataset_id → datasets.id ON DELETE RESTRICT；"
     "asset_id → assets.id ON DELETE RESTRICT；"
     "assignee_user_id 逻辑对应 users.id 的字符串，无外键。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class DatasetAsset(Base):
+class DatasetAsset(SoftDeleteMixin, Base):
     __tablename__ = "dataset_assets"
     __table_args__ = (
         UniqueConstraint("dataset_id", "asset_id", name="uq_dataset_asset"),
@@ -30,9 +31,9 @@ class DatasetAsset(Base):
 
     dataset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("datasets.id", ondelete="CASCADE"),
+        ForeignKey("datasets.id", ondelete="RESTRICT"),
         primary_key=True,
-        comment="主键之一；外键 → datasets.id，ON DELETE CASCADE",
+        comment="主键之一；外键 → datasets.id，ON DELETE RESTRICT",
     )
     asset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

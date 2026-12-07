@@ -184,7 +184,7 @@ def test_delete_library_subtree_and_assets(tmp_path: Path, monkeypatch) -> None:
             == []
         )
         store = LocalFsBlobStore(tmp_path / "blobs")
-        assert not store.exists(key)
+        assert store.exists(key)
     get_settings.cache_clear()
     clear_blob_store_cache()
 
@@ -298,6 +298,6 @@ def test_delete_library_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> No
         assert deleted.status_code == 200, deleted.text
         assert src.is_file()
         assert src.read_bytes().startswith(b"\x89PNG")
-        assert not store.exists(key)
+        assert store.exists(key)
     get_settings.cache_clear()
     clear_blob_store_cache()

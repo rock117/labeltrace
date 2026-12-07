@@ -280,15 +280,10 @@ def batch_delete_frames(
             raise ValidationAppError(f"素材不属于该抽帧任务: {aid}")
         if asset_has_references(db, asset.id):
             raise ConflictError(f"帧仍被引用，禁止删除: {aid}")
-        store = get_blob_store(asset.storage_backend)
-        key = asset.storage_key
-        db.delete(asset)
+        from app.db.soft_delete import mark_asset_deleted
+
+        mark_asset_deleted(db, asset, user_id)
         db.flush()
-        try:
-            store.delete(key)
-        except Exception:
-            logger.exception("frame_blob_delete_failed asset_id=%s", aid)
-            raise
         deleted += 1
 
     remaining = db.scalar(

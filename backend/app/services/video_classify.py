@@ -225,7 +225,9 @@ def delete_segment(db: Session, *, segment_id: UUID, user_id: str) -> None:
         raise ConflictError("采样进行中，无法删除")
     if row.status == "ready":
         raise ConflictError("已采样并加入数据集的时间段不可删除")
-    db.delete(row)
+    from app.db.soft_delete import mark_deleted
+
+    mark_deleted(row, user_id)
     db.commit()
     logger.info(
         "video_classify_segment_deleted segment_id=%s user_id=%s",

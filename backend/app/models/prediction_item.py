@@ -6,29 +6,32 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Index, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "推测 Run 下单张素材的预测结果（只读，不写工作区标注）。"
     "主键：id。"
     "索引：inference_run_id、asset_id；"
-    "唯一约束 uq_prediction_run_asset(inference_run_id, asset_id)。"
-    "关系：inference_run_id → inference_runs.id ON DELETE CASCADE；"
-    "asset_id → assets.id ON DELETE CASCADE。"
+    "部分唯一索引 uq_prediction_run_asset(inference_run_id, asset_id) WHERE is_deleted = 0。"
+    "关系：inference_run_id → inference_runs.id ON DELETE RESTRICT；"
+    "asset_id → assets.id ON DELETE RESTRICT。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class PredictionItem(Base):
+class PredictionItem(SoftDeleteMixin, Base):
     __tablename__ = "prediction_items"
     __table_args__ = (
-        UniqueConstraint(
+        Index(
+            "uq_prediction_run_asset",
             "inference_run_id",
             "asset_id",
-            name="uq_prediction_run_asset",
+            unique=True,
+            postgresql_where=text("is_deleted = 0"),
         ),
         {"comment": _TABLE},
     )
@@ -42,17 +45,17 @@ class PredictionItem(Base):
     )
     inference_run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("inference_runs.id", ondelete="CASCADE"),
+        ForeignKey("inference_runs.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → inference_runs.id，ON DELETE CASCADE；索引；唯一约束一部分",
+        comment="外键 → inference_runs.id，ON DELETE RESTRICT；索引；唯一约束一部分",
     )
     asset_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("assets.id", ondelete="CASCADE"),
+        ForeignKey("assets.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → assets.id，ON DELETE CASCADE；索引；唯一约束一部分",
+        comment="外键 → assets.id，ON DELETE RESTRICT；索引；唯一约束一部分",
     )
     shapes: Mapped[list[Any]] = mapped_column(
         JSONB,

@@ -10,20 +10,21 @@ from sqlalchemy import DateTime, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "数据集工作区：当前要标哪些图、启用哪些标注类型、是否开启标注审核。可改；发版另见 dataset_versions。"
     "主键：id。"
     "索引：project_id。"
-    "关系：project_id → projects.id ON DELETE CASCADE；"
+    "关系：project_id → projects.id ON DELETE RESTRICT；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
-    "被 dataset_class_refs、dataset_assets、annotations、dataset_versions 引用，ON DELETE CASCADE；"
+    "被 dataset_class_refs、dataset_assets、annotations、dataset_versions 引用，ON DELETE RESTRICT；"
     "被 dataset_imports.dataset_id、ingest_runs.dataset_id 引用，ON DELETE SET NULL。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class Dataset(Base):
+class Dataset(SoftDeleteMixin, Base):
     __tablename__ = "datasets"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE
@@ -36,10 +37,10 @@ class Dataset(Base):
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("projects.id", ondelete="CASCADE"),
+        ForeignKey("projects.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → projects.id，ON DELETE CASCADE；索引",
+        comment="外键 → projects.id，ON DELETE RESTRICT；索引",
     )
     name: Mapped[str] = mapped_column(String(256), nullable=False, comment="数据集名称")
     enabled_annotation_types: Mapped[list[Any]] = mapped_column(

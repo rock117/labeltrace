@@ -2,23 +2,35 @@ import { logError, logWarn } from './log'
 
 /**
  * 登录会话（非项目域）：token 与 user 同属一次会话，嵌套存放。
- * labeltrace.session = { token, user: { id, username } }
+ * labeltrace.session = { token, user: { id, username, is_platform_admin? } }
  * 旧扁平 labeltrace.token / labeltrace.user 读一次后迁移删除。
  */
 const SESSION_KEY = 'labeltrace.session'
 const LEGACY_TOKEN_KEY = 'labeltrace.token'
 const LEGACY_USER_KEY = 'labeltrace.user'
 
-export type AuthUser = { id: string; username: string }
+export type AuthUser = {
+  id: string
+  username: string
+  is_platform_admin?: boolean
+}
 
 type Session = { token: string; user: AuthUser }
 
 function parseUser(raw: unknown): AuthUser | null {
   if (!raw || typeof raw !== 'object') return null
-  const o = raw as { id?: unknown; username?: unknown }
+  const o = raw as {
+    id?: unknown
+    username?: unknown
+    is_platform_admin?: unknown
+  }
   if (typeof o.id !== 'string' || !o.id) return null
   if (typeof o.username !== 'string') return null
-  return { id: o.id, username: o.username }
+  return {
+    id: o.id,
+    username: o.username,
+    is_platform_admin: o.is_platform_admin === true,
+  }
 }
 
 function readSession(): Session | null {

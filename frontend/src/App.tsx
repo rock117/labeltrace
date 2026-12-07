@@ -18,6 +18,7 @@ import { ModelsPage } from './pages/ModelsPage'
 import { InferListPage } from './pages/InferListPage'
 import { InferNewPage } from './pages/InferNewPage'
 import { InferDetailPage } from './pages/InferDetailPage'
+import { AdminPage } from './pages/AdminPage'
 import { useAppStore } from './store/appStore'
 import './styles/tokens.css'
 import './styles/base.css'
@@ -50,6 +51,7 @@ export default function App() {
           <Route path="infer/new" element={<InferNewPage />} />
           <Route path="infer/:runId" element={<InferDetailPage />} />
           <Route path="infer" element={<InferListPage />} />
+          <Route path="admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

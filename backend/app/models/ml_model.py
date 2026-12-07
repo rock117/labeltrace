@@ -10,21 +10,22 @@ from sqlalchemy import DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "项目级模型注册表：外部导入或训练产物。"
     "主键：id。"
     "索引：project_id、training_run_id、version_id。"
-    "关系：project_id → projects.id ON DELETE CASCADE；"
+    "关系：project_id → projects.id ON DELETE RESTRICT；"
     "version_id → dataset_versions.id ON DELETE SET NULL；"
     "training_run_id → training_runs.id ON DELETE SET NULL；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
-    "被 ml_model_files.model_id 引用 ON DELETE CASCADE。"
+    "被 ml_model_files.model_id 引用 ON DELETE RESTRICT。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class MlModel(Base):
+class MlModel(SoftDeleteMixin, Base):
     __tablename__ = "ml_models"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE
@@ -37,10 +38,10 @@ class MlModel(Base):
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("projects.id", ondelete="CASCADE"),
+        ForeignKey("projects.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → projects.id，ON DELETE CASCADE；索引",
+        comment="外键 → projects.id，ON DELETE RESTRICT；索引",
     )
     name: Mapped[str] = mapped_column(
         String(256), nullable=False, comment="展示名称"

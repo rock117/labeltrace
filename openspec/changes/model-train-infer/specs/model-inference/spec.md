@@ -19,9 +19,13 @@
 - **THEN** 为每张处理成功的 image/frame 写入 prediction item（含 shapes）
 
 ### Requirement: 推测结果只读展示
-系统 SHALL 分页列出某 Run 的 prediction items（`limit`/`offset`/`total`）。产品 UI 侧栏「推测」SHALL 为分组：**推测列表**（`/infer`，任务表，不含新建表单）与**新建推测**（`/infer/new`）。点列表行进入 `/infer/:id` 整页只读结果（缩略图与检测摘要）。MUST NOT 因查看结果而修改数据集工作标注或版本快照。
+系统 SHALL 分页列出某 Run 的 prediction items（`limit`/`offset`/`total`）。产品 UI 侧栏「推测」SHALL 为分组：**推测列表**（`/infer`，任务表，不含新建表单）与**新建推测**（`/infer/new`）。点列表行进入 `/infer/:id` 整页只读结果（缩略图与检测摘要）。列表 SHALL 提供「查看设置」：弹框展示该 Run 创建时冻结的名称、模型、执行器、输入与 `config`，且不离开列表。MUST NOT 因查看结果或设置而修改数据集工作标注或版本快照。
 
 推测完成时 SHALL 把任务级统计写入该 Run 的 `result_summary`（至少：处理张数、跳过、检测框总数、有框图、空图、平均置信度）。按 YOLO 类别 MUST 含：框数、出现图数、均/最低/最高置信度。当 `input_kind=dataset` 且对应成员有工作区检测框标注时，SHALL 按 IoU≥0.5 同类匹配计算每类与总体的精确率、召回率、F1（及 TP/FP/FN）；素材库等无真值输入 MUST 不编造这些指标。结果页 MUST 用表格展示按类汇总，不得靠前端拉全部分页再自行汇总。
+
+#### Scenario: 从列表查看推测设置
+- **WHEN** 用户在推测列表点某条的「查看设置」
+- **THEN** 弹框展示该 Run 冻结的名称、模型、执行器、输入与参数，且仍停留在列表
 
 #### Scenario: 浏览结果页
 - **WHEN** 用户在推测列表点开已成功的 Run

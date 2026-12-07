@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { api, type AuthUser } from '../lib/api'
+import { logError } from '../lib/log'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { appToast } from '../store/toastStore'
@@ -12,6 +13,12 @@ type TokenOut = {
   user: AuthUser
 }
 
+type RegisterOut = {
+  approval_status: string
+  access_token?: string | null
+  user?: AuthUser | null
+}
+
 export function AuthPage() {
   const navigate = useNavigate()
   const user = useAppStore((s) => s.user)
@@ -21,6 +28,22 @@ export function AuthPage() {
   const [password, setPassword] = useState('')
   const [password2, setPassword2] = useState('')
   const [busy, setBusy] = useState(false)
+  const [needsApproval, setNeedsApproval] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void api<{ registration_requires_approval: boolean }>('/v1/auth/registration-policy')
+      .then((policy) => {
+        if (!cancelled) setNeedsApproval(policy.registration_requires_approval)
+      })
+      .catch((err) => {
+        // 文案提示失败不阻塞注册；是否放行仍由注册接口决定
+        logError('registration_policy_failed', err)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   if (user) return <Navigate to="/projects" replace />
 
@@ -45,13 +68,20 @@ export function AuthPage() {
     setBusy(true)
     try {
       const path = mode === 'login' ? '/v1/auth/login' : '/v1/auth/register'
-      const out = await api<TokenOut>(path, {
+      const out = await api<TokenOut | RegisterOut>(path, {
         method: 'POST',
         body: JSON.stringify({
           username: username.trim(),
           password,
         }),
       })
+      if (!out.access_token || !out.user) {
+        appToast.success('注册成功，请等待管理员审核通过后再登录')
+        setMode('login')
+        setPassword('')
+        setPassword2('')
+        return
+      }
       setAuth(out.access_token, out.user)
       navigate('/projects', { replace: true })
     } catch (e) {
@@ -135,10 +165,18 @@ export function AuthPage() {
           disabled={busy || !canSubmit}
           onClick={() => void submit()}
         >
-          {busy ? '提交中…' : mode === 'login' ? '登录' : '注册并进入'}
+          {busy
+            ? '提交中…'
+            : mode === 'login'
+              ? '登录'
+              : needsApproval
+                ? '注册'
+                : '注册并进入'}
         </button>
         <p style={{ margin: '1rem 0 0', fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-          注册后你是平台用户；创建项目后自动成为该项目负责人。其他人需先注册，再由负责人在项目成员里按用户名邀请并勾选角色。
+          {needsApproval
+            ? '当前注册需要管理员审核，通过后才能登录。'
+            : '注册后即可使用。创建项目后自动成为该项目负责人。其他人需先注册，再由负责人在项目成员里按用户名邀请并勾选角色。'}
         </p>
       </div>
     </div>

@@ -17,13 +17,13 @@ def asset_has_references(db: Session, asset_id: UUID) -> bool:
     checks = (
         (
             "dataset_assets",
-            "SELECT 1 FROM dataset_assets WHERE asset_id = :id LIMIT 1",
+            "SELECT 1 FROM dataset_assets WHERE asset_id = :id AND is_deleted = 0 LIMIT 1",
         ),
         (
             "dataset_versions",
             """
             SELECT 1 FROM dataset_versions
-            WHERE manifest::text LIKE :needle
+            WHERE is_deleted = 0 AND manifest::text LIKE :needle
             LIMIT 1
             """,
         ),

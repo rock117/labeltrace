@@ -109,9 +109,12 @@ class PgJobBackend(JobBackend):
                     """
                     WITH candidate AS (
                       SELECT id FROM jobs
-                      WHERE status = 'pending'
-                         OR (status = 'running' AND lease_until IS NOT NULL
-                             AND lease_until < :now)
+                      WHERE is_deleted = 0
+                        AND (
+                          status = 'pending'
+                          OR (status = 'running' AND lease_until IS NOT NULL
+                              AND lease_until < :now)
+                        )
                       ORDER BY created_at
                       FOR UPDATE SKIP LOCKED
                       LIMIT 1

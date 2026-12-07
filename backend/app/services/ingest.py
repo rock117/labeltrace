@@ -407,11 +407,27 @@ def _replace_dataset_member_by_source(
             ).all()
         )
         for oid in old_ids:
-            row = db.get(DatasetAsset, (dataset_id, oid))
-            if row is not None:
-                db.delete(row)
-    member = db.get(DatasetAsset, (dataset_id, new_asset.id))
-    if member is None:
+            from app.db.soft_delete import INCLUDE_DELETED, mark_deleted
+
+            row = db.get(
+                DatasetAsset,
+                (dataset_id, oid),
+                execution_options=INCLUDE_DELETED,
+            )
+            if row is not None and row.is_deleted == 0:
+                mark_deleted(row, None)
+    from app.db.soft_delete import INCLUDE_DELETED, restore_deleted
+
+    member = db.get(
+        DatasetAsset,
+        (dataset_id, new_asset.id),
+        execution_options=INCLUDE_DELETED,
+    )
+    if member is not None and member.is_deleted == 1:
+        restore_deleted(member)
+        member.split = split
+        member.assignee_user_id = assignee
+    elif member is None:
         db.add(
             DatasetAsset(
                 dataset_id=dataset_id,

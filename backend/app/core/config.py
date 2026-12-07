@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # 训练 / 推测执行器：mock | local | external（P0 仅 mock 可用）
     train_executor: str = "mock"
     infer_executor: str = "mock"
+    # 逗号分隔的用户名。启动时只把已注册用户标为平台超管，不自动降权。
+    platform_admins: str = ""
 
 
 @lru_cache

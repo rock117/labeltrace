@@ -150,18 +150,27 @@ def enable_all_project_classes(db: Session, dataset_id: UUID, project_id: UUID) 
 
 
 def _replace_refs(db: Session, dataset_id: UUID, class_ids: list[UUID]) -> None:
+    from app.db.soft_delete import INCLUDE_DELETED, mark_deleted, restore_deleted
+
     existing = list(
         db.scalars(
-            select(DatasetClassRef).where(DatasetClassRef.dataset_id == dataset_id)
+            select(DatasetClassRef)
+            .where(DatasetClassRef.dataset_id == dataset_id)
+            .execution_options(**INCLUDE_DELETED)
         ).all()
     )
+    by_class = {row.class_id: row for row in existing}
     for row in existing:
-        db.delete(row)
+        if row.is_deleted == 0:
+            mark_deleted(row, None)
     db.flush()
     for idx, cid in enumerate(class_ids):
-        db.add(
-            DatasetClassRef(dataset_id=dataset_id, class_id=cid, idx=idx)
-        )
+        row = by_class.get(cid)
+        if row is None:
+            db.add(DatasetClassRef(dataset_id=dataset_id, class_id=cid, idx=idx))
+        else:
+            restore_deleted(row)
+            row.idx = idx
     db.flush()
 
 
@@ -385,7 +394,9 @@ def delete_project_class(
         raise ConflictError("类别仍被标注引用，无法删除")
     if _version_uses_class(db, project_id, class_id):
         raise ConflictError("类别已写入已发版本，无法删除")
-    db.delete(row)
+    from app.db.soft_delete import mark_deleted
+
+    mark_deleted(row, user_id)
     db.commit()
     logger.info(
         "project_class_deleted project_id=%s class_id=%s user_id=%s",

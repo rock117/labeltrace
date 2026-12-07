@@ -4,7 +4,7 @@
 
 - 新仓库，无存量实现。需求与行为契约见同 change 下各 `specs/*/spec.md`；动机见 `proposal.md`。
 - **业务现实：甲方素材以拍摄视频为主、基本无现成图片** → 主路径为视频入库 + 抽帧；标注/版本/YOLO 导出仍面向 **frame（图）**。
-- 已拍板：目录素材库、扁平标签、多数据集共享引用、标注按数据集隔离、不可变版本、可导入 YOLO 图片包、导入隐藏、引用禁硬删、可插拔 BlobStore、标注类型可扩展。
+- 已拍板：目录素材库、扁平标签、多数据集共享引用、标注按数据集隔离、不可变版本、可导入 YOLO 图片包、导入隐藏、引用禁删（软删除）、可插拔 BlobStore、标注类型可扩展。
 - **技术栈已锁定：FastAPI + PostgreSQL + React**；标注画布 **Konva + react-konva**；抽帧依赖 **ffmpeg**（或等价）。
 - 使用者操作说明：`docs/guides/数据集从上传到发版.md`。
 
@@ -125,7 +125,7 @@ FastAPI（鉴权、领域用例）
 3. DatasetVersion 发布后只读。  
 4. `library_visible = true` 的 image/video MUST 至少挂在一个素材库（`library_assets`）；同一 Asset 可挂多个素材库。Blob 按 `content_hash` 只存一份（local / MinIO 相同）。`assets.library_id` 为可选主展示库（兼容），列表以挂载表为准。  
 5. `library_visible = false` 的 Asset 不进 `library_assets`（典型：导入图、抽帧 frame），`library_id` 可空。  
-6. 存在 DatasetAsset 或任一 Version manifest 引用时，禁止硬删 Asset 与其对象文件。  
+6. 存在未删除的 DatasetAsset 或任一未删除 Version manifest 引用时，禁止软删除 Asset；对象文件不删。物理删除仅平台超管。  
 7. Annotation 中每条 shape 的 `type` 必须属于该 Dataset 的 `enabled_annotation_types`，且服务端已注册该 type 的校验器。  
 8. 可标注并作为 Dataset 成员的 P0 单位为 `image` 或 `frame`；`video` 不直接作为检测框标注对象。  
 9. `frame` 必须有 `parent_video_id`；删除策略上删视频前须处理其子帧引用（P0 可禁止删仍有加入数据集/版本引用的视频及其帧）。
@@ -164,7 +164,7 @@ FastAPI（鉴权、领域用例）
 | **排序** | **按出现时间升序**（`frame_index` 或等价时间戳）；默认且审查页主列表必须如此，便于沿时间线删连续无用段 |
 | 展示 | 缩略图旁显示时间位置（如 `frame_index` 或 `mm:ss.ms`） |
 | 操作 | 按 ExtractJob 浏览；单删 / 多选删除；支持框选一段时间范围删除（P0 可用多选模拟；范围删可增强） |
-| 删除语义 | **硬删未加入数据集且未进任何版本的 frame**（及 Blob）；已加入数据集则须先移出数据集或走引用保护（409） |
+| 删除语义 | **软删除未加入数据集且未进任何版本的 frame**（Blob 保留）；已加入数据集则须先移出数据集或走引用保护（409） |
 | 统计 | 任务上记录 `extracted_count` / `kept_count` / `discarded_count` |
 | 与再次抽帧 | 仍可换参数再开新 ExtractJob |
 
@@ -264,7 +264,7 @@ BlobStore
 - 领域层只依赖 `BlobStore` + DB 中的 `storage_backend` + `storage_key`；见 rule `blobstore-abstraction`。  
 - **P0**：进程级默认一个「写入后端」；读时按 Asset 上记录的 `storage_backend` 选择实现（便于日后换后端而不丢旧文件）。  
 - 缩略图、导出包与原图走同一套抽象。  
-- 版本快照仍**不复制**原图，靠 hash + BlobStore 取文件；引用禁止硬删仍成立。  
+- 版本快照仍**不复制**原图，靠 hash + BlobStore 取文件；引用禁止删除仍成立。  
 - 切 MinIO：改配置即可写新对象；硬链接入库仍要求 `supports_hardlink()`；大视频 Range 可后续用预签名补齐。
 
 ### D3.1 展示路径 vs 存储定位（中文 / 空格 / 多层）
@@ -324,6 +324,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | 模块 | 表 |
 |------|----|
 | `user.py` | `users` |
+| `system_setting.py` | `system_settings` |
 | `project.py` | `projects` |
 | `membership.py` | `memberships` |
 | `library.py` | `libraries` |
@@ -390,7 +391,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | GET | `/libraries/{libraryId}/assets` | **仅** `library_visible=true`；`tagIds` 可选并集 |
 
 | POST | `/libraries/{libraryId}/assets` | 上传；新 asset：`origin=upload`, `library_visible=true` |
-| DELETE | `/assets/{assetId}` | 硬删；若被数据集或版本引用 → **409** |
+| DELETE | `/assets/{assetId}` | 软删除；若被数据集或版本引用 → **409**；不删 Blob |
 | GET | `/assets/{assetId}` | 含 `libraryVisible`, `origin`, `libraryId` |
 | GET | `/assets/{assetId}/content` | 按 assetId 读字节（含非库可见）；**P0 内网免登录**；本地存储支持 `Range`/`206`；`Content-Disposition: inline` + filename |
 
@@ -434,7 +435,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 
 #### 版本与导出
 
-同前：发版写快照；导出只读快照 + 按 hash 取对象。因禁止硬删被引用素材，导出不依赖「素材还在不在库里展示」。
+同前：发版写快照；导出只读快照 + 按 hash 取对象。因禁止删除被引用素材，导出不依赖「素材还在不在库里展示」。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -476,7 +477,7 @@ cls = classId → 版本 classes 中的 0..n-1
 
 | 角色 | 允许 |
 |------|------|
-| owner（负责人） | 全权限含管成员、导入、发版、硬删（仍受引用保护）；**创建项目者自动获得** |
+| owner（负责人） | 全权限含管成员、导入、发版、软删除（仍受引用保护）；**不能物理删除**；**创建项目者自动获得** |
 | annotator（标注员） | 标注；读成员与内容；可抽帧/加入数据集；不可发版、不可管成员；导入默认仅 owner |
 | viewer（只读） | 只读 |
 
@@ -602,7 +603,7 @@ services:
 
 5. **标注台（工作区）** — 画布为主、类别与快捷键、上下帧、源视频/帧号；**默认可编辑**，顶栏标明「工作区」  
 6. **版本与导出** — 版本列表、diff 摘要；**「查看快照」**进入只读标注视图（路由带 `version=`，徽章「版本 · 只读」）；划分结果以版本快照为准；导出进度与下载可后置  
-7. **发版门槛** — 全部成员标注 `ready` 后方可发版（唯一就绪态；`draft`/`in_review`/无记录不可）。数据集 `review_mode`：`off`（默认，交本张→`ready`）| `on`（交本张→`in_review`，owner 通过→`ready` / 驳回→`draft`）。发版时按 train/val/test 比例 + seed 随机划分并冻进快照；数据集支持移出成员（删引用、不硬删文件）  
+7. **发版门槛** — 全部成员标注 `ready` 后方可发版（唯一就绪态；`draft`/`in_review`/无记录不可）。数据集 `review_mode`：`off`（默认，交本张→`ready`）| `on`（交本张→`in_review`，owner 通过→`ready` / 驳回→`draft`）。发版时按 train/val/test 比例 + seed 随机划分并冻进快照；数据集支持移出成员（软删除成员行、不删文件）  
 8. **应用到工作区** — 从版本只读视图可将快照**合并**进工作区：同 asset 覆盖标注（置 `draft`）、缺则加入数据集+写标、工作区多出的成员保留；不改版本快照  
 
 #### 技术落点
@@ -631,7 +632,7 @@ services:
 - **[风险] 非库可见素材「找不到」** → 数据集成员列表与血缘必须可打开原图；文档说明导入不等于进素材库。  
 - **[风险] 去重复用库内图时用户以为「又藏了一份」** → 复用不改 `library_visible`；stats 返回 `reused`。  
 - **[风险] manifest JSONB 过大** → 超阈值拆 `version_items`。  
-- **[取舍] 版本不复制 blob** → 必须靠引用禁止硬删；P1 可考虑冷归档拷贝。  
+- **[取舍] 版本不复制 blob** → 必须靠引用禁止删除；P1 可考虑冷归档拷贝。  
 - **[风险] 切换默认后端后旧文件仍在旧 backend** → Asset 必须持久化 `storage_backend`；读路径按记录路由，避免只认全局配置。  
 - **[取舍] P0 不做自动跨后端搬迁** → 换存储时需运维拷贝或后续迁移任务。  
 - **[取舍] P0 api 与 worker 同容器、PG 队列消费** → 无 Redis；重负载时拆独立 worker 容器即可，抽象不变。  
@@ -759,14 +760,14 @@ Project
 5. ~~对象存储是否 P0 就做浏览器直传（presign），还是一律经 API 中转？~~ **已定：一律经 API。**  
 6. ~~UI 底座：Radix + 自研皮肤，或其它 headless？~~ **已定：自研 tokens + CSS 组件皮肤（无默认后台主题）；P0 未引入 Radix。**  
 7. ~~默认抽帧策略？~~ **已定：仅手动触发；UI 默认 stride=30，API 可传 stride/interval；样例/验收常用 stride=5。**  
-8. ~~frame 审查删除后 GC？~~ **已定：硬删即清 blob，无单独 GC。**
+8. ~~frame 审查删除后 GC？~~ **已定：前台软删除保留 blob；物理删除对象仅后台，无单独 GC。**
 
 ### 11.3 接口核对摘要（主体已实现）
 
 | 区域 | 结论 |
 |------|------|
 | 项目/成员 | `POST/GET /projects`、`GET/POST .../members`、`PATCH .../members/{userId}`；viewer 写操作 403；发版/管成员仅 owner |
-| 素材库/素材 | libraries CRUD；`POST/GET .../assets`；content RFC5987；硬删引用 409 |
+| 素材库/素材 | libraries CRUD；`POST/GET .../assets`；content RFC5987；删除引用 409 |
 | 抽帧 | `POST .../extract-jobs`；frames 时间升序；batch-delete → `discarded_count` |
 | 数据集 | `POST/GET .../datasets`（含列表）；成员/from-extract；不可直接加 video |
 | 标注 | PUT/GET shapes+`type`；空 draft 200；未启用类型 422 |

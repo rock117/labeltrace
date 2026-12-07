@@ -14,6 +14,7 @@ import { appToast } from '../store/toastStore'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
 import { ListPager } from '../components/ListPager'
+import { Modal } from '../components/Modal'
 import { logError } from '../lib/log'
 import { modelDisplayName } from '../lib/mlModelDisplay'
 
@@ -41,6 +42,18 @@ function kindLabel(s: string): string {
   return s
 }
 
+function executorLabel(s: string): string {
+  if (s === 'mock') return '模拟'
+  if (s === 'local') return '本机'
+  if (s === 'external') return '外部'
+  return s
+}
+
+function settingText(v: unknown): string {
+  if (v == null || v === '') return '—'
+  return String(v)
+}
+
 function InferListInner() {
   const projectId = useAppStore((s) => s.projectId)!
   const navigate = useNavigate()
@@ -52,6 +65,7 @@ function InferListInner() {
   const [modelNames, setModelNames] = useState<Record<string, string>>({})
   const [libraryNames, setLibraryNames] = useState<Record<string, string>>({})
   const [datasetNames, setDatasetNames] = useState<Record<string, string>>({})
+  const [settingsRun, setSettingsRun] = useState<InferenceRun | null>(null)
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE))
 
@@ -170,6 +184,7 @@ function InferListInner() {
                     <th>模型</th>
                     <th>输入</th>
                     <th>时间</th>
+                    <th>设置</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -188,6 +203,18 @@ function InferListInner() {
                       <td style={{ fontSize: 12 }}>
                         {formatCreatedAt(r.created_at)}
                       </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="lt-btn lt-btn-ghost"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setSettingsRun(r)
+                          }}
+                        >
+                          查看设置
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -196,6 +223,82 @@ function InferListInner() {
           </>
         )}
       </section>
+
+      <Modal
+        open={settingsRun != null}
+        title={settingsRun ? `${settingsRun.name || '未命名推测'} · 设置` : '推测设置'}
+        onClose={() => setSettingsRun(null)}
+        footer={
+          <button
+            type="button"
+            className="lt-btn"
+            onClick={() => setSettingsRun(null)}
+          >
+            关闭
+          </button>
+        }
+      >
+        {settingsRun ? (
+          <InferSettingsBody
+            run={settingsRun}
+            modelName={modelNames[settingsRun.model_id] || '—'}
+            inputName={inputLabel(settingsRun)}
+          />
+        ) : null}
+      </Modal>
+    </div>
+  )
+}
+
+function InferSettingsBody({
+  run,
+  modelName,
+  inputName,
+}: {
+  run: InferenceRun
+  modelName: string
+  inputName: string
+}) {
+  const cfg = run.config || {}
+  const ref = run.input_ref || {}
+  const assetIds = ref.asset_ids || ref.assetIds
+  const ids = Array.isArray(assetIds) ? assetIds.map((id) => String(id)) : []
+  const rows: { label: string; value: string }[] = [
+    { label: '名称', value: run.name || '未命名推测' },
+    { label: '模型', value: modelName },
+    { label: '执行器', value: executorLabel(run.executor) },
+    { label: '输入', value: `${kindLabel(run.input_kind)} · ${inputName}` },
+  ]
+  if ('maxAssets' in cfg) {
+    rows.push({ label: '最多张数', value: settingText(cfg.maxAssets) })
+  }
+  if ('conf' in cfg) {
+    rows.push({ label: '置信度', value: settingText(cfg.conf) })
+  }
+  if ('iou' in cfg) {
+    rows.push({ label: '重叠阈值', value: settingText(cfg.iou) })
+  }
+  if ('imgsz' in cfg) {
+    rows.push({ label: '输入尺寸', value: settingText(cfg.imgsz) })
+  }
+  if (run.executor === 'external') {
+    rows.push({ label: '服务地址', value: settingText(cfg.baseUrl) })
+  }
+  return (
+    <div>
+      <dl className="lt-infer-settings">
+        {rows.map((row) => (
+          <div key={row.label}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {ids.length > 0 ? (
+        <p className="lt-infer-eval-note" style={{ wordBreak: 'break-all' }}>
+          素材 id：{ids.join('、')}
+        </p>
+      ) : null}
     </div>
   )
 }

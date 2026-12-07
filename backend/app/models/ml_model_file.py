@@ -9,17 +9,18 @@ from sqlalchemy import BigInteger, DateTime, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "模型文件（权重/日志等），二进制在 BlobStore。"
     "主键：id。"
     "索引：model_id。"
-    "关系：model_id → ml_models.id ON DELETE CASCADE。"
+    "关系：model_id → ml_models.id ON DELETE RESTRICT。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class MlModelFile(Base):
+class MlModelFile(SoftDeleteMixin, Base):
     __tablename__ = "ml_model_files"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE
@@ -32,10 +33,10 @@ class MlModelFile(Base):
     )
     model_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("ml_models.id", ondelete="CASCADE"),
+        ForeignKey("ml_models.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → ml_models.id，ON DELETE CASCADE；索引",
+        comment="外键 → ml_models.id，ON DELETE RESTRICT；索引",
     )
     kind: Mapped[str] = mapped_column(
         String(32),

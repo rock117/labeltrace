@@ -10,7 +10,7 @@ from sqlalchemy import DateTime, Float, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "后台任务队列与状态；JOB_BACKEND=pg 时消费者按本表抢锁。"
@@ -18,10 +18,11 @@ _TABLE = (
     "索引：job_type、status、lease_until。"
     "关系：frame_extract_jobs.job_id、dataset_imports.job_id、ingest_runs.job_id "
     "指向本表，ON DELETE SET NULL。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class Job(Base):
+class Job(SoftDeleteMixin, Base):
     __tablename__ = "jobs"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE

@@ -10,21 +10,22 @@ from sqlalchemy import DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "一次模型推测任务；有展示名称，输入来源显式声明，结果在 prediction_items。"
     "主键：id。"
     "索引：project_id、model_id、job_id、status。name 无单独索引。"
-    "关系：project_id → projects.id ON DELETE CASCADE；"
-    "model_id → ml_models.id ON DELETE CASCADE；"
+    "关系：project_id → projects.id ON DELETE RESTRICT；"
+    "model_id → ml_models.id ON DELETE RESTRICT；"
     "job_id → jobs.id ON DELETE SET NULL；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
-    "被 prediction_items.inference_run_id 引用 ON DELETE CASCADE。"
+    "被 prediction_items.inference_run_id 引用 ON DELETE RESTRICT。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class InferenceRun(Base):
+class InferenceRun(SoftDeleteMixin, Base):
     __tablename__ = "inference_runs"
     __table_args__ = {"comment": _TABLE}
     __doc__ = _TABLE
@@ -37,17 +38,17 @@ class InferenceRun(Base):
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("projects.id", ondelete="CASCADE"),
+        ForeignKey("projects.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → projects.id，ON DELETE CASCADE；索引",
+        comment="外键 → projects.id，ON DELETE RESTRICT；索引",
     )
     model_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("ml_models.id", ondelete="CASCADE"),
+        ForeignKey("ml_models.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → ml_models.id，ON DELETE CASCADE；索引",
+        comment="外键 → ml_models.id，ON DELETE RESTRICT；索引",
     )
     name: Mapped[str] = mapped_column(
         String(256),

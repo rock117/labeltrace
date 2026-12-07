@@ -544,8 +544,20 @@ def add_assets(
             raise ValidationAppError(f"跨项目或无效素材: {aid}")
         if asset.media_kind == "video":
             raise ValidationAppError("不能将 video 直接加入数据集，请使用 frame/image")
-        existing = db.get(DatasetAsset, (dataset_id, aid))
-        if existing is None:
+        from app.db.soft_delete import INCLUDE_DELETED, restore_deleted
+
+        existing = db.get(
+            DatasetAsset,
+            (dataset_id, aid),
+            execution_options=INCLUDE_DELETED,
+        )
+        if existing is not None and existing.is_deleted == 1:
+            restore_deleted(existing)
+            existing.split = body.split
+            existing.assignee_user_id = default_assignee
+            assignee_uid = default_assignee
+            split = body.split
+        elif existing is None:
             row = DatasetAsset(
                 dataset_id=dataset_id,
                 asset_id=aid,
@@ -590,10 +602,12 @@ def remove_asset(
     m = get_membership(db, ds.project_id, user.id)
     if m is None or not has_any_role(m, WRITE_ROLES):
         raise ForbiddenError("权限不足")
+    from app.db.soft_delete import mark_deleted
+
     row = db.get(DatasetAsset, (dataset_id, asset_id))
     if row is None:
         raise NotFoundError("成员不存在")
-    db.delete(row)
+    mark_deleted(row, user.id)
     db.commit()
 
 

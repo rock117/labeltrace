@@ -58,10 +58,10 @@ def delete_blobs_best_effort(targets: list[tuple[str, str]]) -> int:
 def delete_library(
     db: Session, *, library_id: UUID, user_id: str
 ) -> dict[str, int]:
-    """删除素材库及子孙。
+    """软删除素材库及子孙。不删 Blob，也不删服务器入库源文件。
 
-    - 仅挂在本子树内的库可见素材：硬删（及未加入数据集的 frame）；若仍被数据集/版本引用则整次拒绝。
-    - 同时挂在子树外其它素材库的：只摘掉对本子树的挂载，保留 Asset / Blob（MinIO 友好）。
+    - 仅挂在本子树内的库可见素材：标记删除（及未加入数据集的 frame）；若仍被数据集/版本引用则整次拒绝。
+    - 同时挂在子树外其它素材库的：只把对本子树的挂载标为删除，保留素材。
     """
     library = db.get(Library, library_id)
     if library is None:
@@ -134,20 +134,14 @@ def delete_library(
             },
         )
 
-    blob_targets: list[tuple[str, str]] = []
-    for asset in to_delete:
-        blob_targets.extend(_blob_targets_for_asset(asset))
+    from app.db.soft_delete import mark_asset_deleted, mark_deleted
 
-    # 先摘本子树挂载（共享素材保留其它库挂载）
     for link in links:
-        db.delete(link)
-    db.flush()
-
+        mark_deleted(link, user_id)
     for asset in frames:
-        db.delete(asset)
-    db.flush()
+        mark_asset_deleted(db, asset, user_id)
     for asset in exclusive:
-        db.delete(asset)
+        mark_asset_deleted(db, asset, user_id)
     db.flush()
 
     # 共享素材：主归属落在被删子树内时，改指仍挂载中最早的一条（显式策略）
@@ -164,22 +158,22 @@ def delete_library(
             )
             asset.library_id = remain.library_id if remain else None
 
-    db.delete(library)
+    for lid in library_ids:
+        row = db.get(Library, lid)
+        if row is not None:
+            mark_deleted(row, user_id)
     db.commit()
 
-    blob_errors = delete_blobs_best_effort(blob_targets)
     logger.info(
-        "library_deleted library_id=%s libraries=%s assets=%s unlinked_shared=%s "
-        "blob_errors=%s user_id=%s",
+        "library_soft_deleted library_id=%s libraries=%s assets=%s unlinked_shared=%s user_id=%s",
         library_id,
         library_count,
         len(to_delete),
         len(shared_ids),
-        blob_errors,
         user_id,
     )
     return {
         "deleted_libraries": library_count,
         "deleted_assets": len(to_delete),
-        "blob_errors": blob_errors,
+        "blob_errors": 0,
     }

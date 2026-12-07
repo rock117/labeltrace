@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
+import { api, getToken } from '../lib/api'
+import { logError } from '../lib/log'
 import { useAppStore } from '../store/appStore'
 import './shell.css'
 
@@ -79,9 +81,33 @@ export function AppShell() {
   const theme = useAppStore((s) => s.theme)
   const flipTheme = useAppStore((s) => s.flipTheme)
   const user = useAppStore((s) => s.user)
+  const setAuth = useAppStore((s) => s.setAuth)
   const logout = useAppStore((s) => s.logout)
   const projectName = useAppStore((s) => s.projectName)
   const location = useLocation()
+  useEffect(() => {
+    const token = getToken()
+    if (!token) return
+    let cancelled = false
+    void api<{ id: string; username: string; is_platform_admin: boolean }>(
+      '/v1/auth/me',
+    )
+      .then((me) => {
+        if (cancelled) return
+        const current = useAppStore.getState().user
+        if (!current || current.is_platform_admin === me.is_platform_admin) return
+        setAuth(token, {
+          id: me.id,
+          username: me.username,
+          is_platform_admin: me.is_platform_admin,
+        })
+      })
+      .catch((err) => logError('auth_me_failed', err))
+    return () => {
+      cancelled = true
+    }
+  }, [setAuth])
+
   const onProjects = location.pathname === '/projects'
   const onAnnotate = location.pathname.startsWith('/annotate')
 
@@ -245,6 +271,11 @@ export function AppShell() {
             )}
           </div>
           <div className="lt-topbar-actions">
+            {user.is_platform_admin ? (
+              <Link to="/admin" className="lt-btn lt-btn-ghost">
+                后台
+              </Link>
+            ) : null}
             <span className="lt-user-chip" title={user.id}>
               {user.username}
             </span>

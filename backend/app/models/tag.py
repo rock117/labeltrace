@@ -5,26 +5,33 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
     "项目级扁平标签，用于跨目录筛选素材。"
     "主键：id。"
-    "索引：project_id；唯一约束 uq_tag_project_name(project_id, name)。"
-    "关系：project_id → projects.id ON DELETE CASCADE；"
+    "索引：project_id；部分唯一索引 uq_tag_project_name(project_id, name) WHERE is_deleted = 0。"
+    "关系：project_id → projects.id ON DELETE RESTRICT；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
-    "被 asset_tags.tag_id 引用，ON DELETE CASCADE。"
+    "被 asset_tags.tag_id 引用，ON DELETE RESTRICT。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
 
-class Tag(Base):
+class Tag(SoftDeleteMixin, Base):
     __tablename__ = "tags"
     __table_args__ = (
-        UniqueConstraint("project_id", "name", name="uq_tag_project_name"),
+        Index(
+            "uq_tag_project_name",
+            "project_id",
+            "name",
+            unique=True,
+            postgresql_where=text("is_deleted = 0"),
+        ),
         {"comment": _TABLE},
     )
     __doc__ = _TABLE
@@ -37,10 +44,10 @@ class Tag(Base):
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("projects.id", ondelete="CASCADE"),
+        ForeignKey("projects.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → projects.id，ON DELETE CASCADE；索引；唯一约束的一部分",
+        comment="外键 → projects.id，ON DELETE RESTRICT；索引；唯一约束的一部分",
     )
     name: Mapped[str] = mapped_column(
         String(128),

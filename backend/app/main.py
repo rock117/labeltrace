@@ -8,6 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.admin import router as admin_router
+from app.api.admin_users import router as admin_users_router
 from app.api.annotations import router as annotations_router
 from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
@@ -44,6 +46,9 @@ async def lifespan(_app: FastAPI):
     from app.jobs.service import get_job_backend
 
     get_job_backend()
+    from app.auth.platform_admins import promote_platform_admins
+
+    promote_platform_admins()
     yield
     logger.info("api_stopping")
     reset_job_backend()
@@ -72,6 +77,8 @@ app.add_middleware(
 )
 
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(admin_router, prefix="/api/v1")
+app.include_router(admin_users_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(projects_router, prefix="/api/v1")
 app.include_router(libraries_router, prefix="/api/v1")
