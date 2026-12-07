@@ -175,8 +175,14 @@ function LibraryInner() {
     y: number
     library: Library
   } | null>(null)
+  /** 库内视频/图片多选（与抽帧候选帧 selected 分开） */
+  const [libraryPicked, setLibraryPicked] = useState<Set<string>>(
+    () => new Set(),
+  )
   const [tagEditor, setTagEditor] = useState<{
-    asset: Asset
+    mode: 'single' | 'batch'
+    asset?: Asset
+    assetIds?: string[]
     picked: Set<string>
   } | null>(null)
   const [lightbox, setLightbox] = useState<{
@@ -456,6 +462,7 @@ function LibraryInner() {
         setImageCount(0)
         setSelectedVideo(null)
         setSelectedImage(null)
+        setLibraryPicked(new Set())
         setAssets([])
         setTotal(0)
         setPage(0)
@@ -618,6 +625,7 @@ function LibraryInner() {
     if (kind === browseKind || !library) return
     setSelectedVideo(null)
     setSelectedImage(null)
+    setLibraryPicked(new Set())
     setExtractJob(null)
     setFrames([])
     setVideoJobs([])
@@ -628,6 +636,29 @@ function LibraryInner() {
       } catch (e) {
         appToast.error(formatError(e))
       }
+    })
+  }
+
+  const toggleLibraryPick = (assetId: string) => {
+    setLibraryPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(assetId)) next.delete(assetId)
+      else next.add(assetId)
+      return next
+    })
+  }
+
+  const togglePageLibraryPick = () => {
+    const ids = assets.map((a) => a.id)
+    setLibraryPicked((prev) => {
+      const next = new Set(prev)
+      const allOn = ids.length > 0 && ids.every((id) => next.has(id))
+      if (allOn) {
+        for (const id of ids) next.delete(id)
+      } else {
+        for (const id of ids) next.add(id)
+      }
+      return next
     })
   }
 
@@ -769,16 +800,22 @@ function LibraryInner() {
     })
   }
 
+  const ensureProjectTags = async (): Promise<Tag[]> => {
+    if (projectTags.length) return projectTags
+    const tagList = await api<Tag[]>(`/v1/projects/${projectId}/tags`)
+    setProjectTags(tagList)
+    return tagList
+  }
+
   const openTagEditor = async (asset: Asset) => {
     try {
       const [tagList, current] = await Promise.all([
-        projectTags.length
-          ? Promise.resolve(projectTags)
-          : api<Tag[]>(`/v1/projects/${projectId}/tags`),
+        ensureProjectTags(),
         api<Tag[]>(`/v1/assets/${asset.id}/tags`),
       ])
       setProjectTags(tagList)
       setTagEditor({
+        mode: 'single',
         asset,
         picked: new Set(current.map((t) => t.id)),
       })
@@ -787,17 +824,67 @@ function LibraryInner() {
     }
   }
 
+  const openBatchTagEditor = async () => {
+    if (libraryPicked.size === 0) {
+      appToast.error('请先勾选素材')
+      return
+    }
+    try {
+      await ensureProjectTags()
+      setTagEditor({
+        mode: 'batch',
+        assetIds: [...libraryPicked],
+        picked: new Set(),
+      })
+    } catch (e) {
+      appToast.error(formatError(e))
+    }
+  }
+
   const saveAssetTags = async () => {
     if (!tagEditor) return
-    const { asset, picked } = tagEditor
-    await run(`tags:${asset.id}`, async () => {
+    if (tagEditor.mode === 'single') {
+      const asset = tagEditor.asset
+      if (!asset) return
+      const { picked } = tagEditor
+      await run(`tags:${asset.id}`, async () => {
+        try {
+          await api(`/v1/assets/${asset.id}/tags`, {
+            method: 'PUT',
+            body: JSON.stringify({ tag_ids: [...picked] }),
+          })
+          setTagEditor(null)
+          appToast.success(`已更新「${asset.filename}」的标签`)
+        } catch (e) {
+          appToast.error(formatError(e))
+        }
+      })
+      return
+    }
+    const assetIds = tagEditor.assetIds ?? []
+    const addIds = [...tagEditor.picked]
+    if (addIds.length === 0) {
+      appToast.error('请至少选择一个要追加的标签')
+      return
+    }
+    await run('tags-batch', async () => {
       try {
-        await api(`/v1/assets/${asset.id}/tags`, {
-          method: 'PUT',
-          body: JSON.stringify({ tag_ids: [...picked] }),
-        })
+        for (const assetId of assetIds) {
+          const current = await api<Tag[]>(`/v1/assets/${assetId}/tags`)
+          const merged = new Set([
+            ...current.map((t) => t.id),
+            ...addIds,
+          ])
+          await api(`/v1/assets/${assetId}/tags`, {
+            method: 'PUT',
+            body: JSON.stringify({ tag_ids: [...merged] }),
+          })
+        }
         setTagEditor(null)
-        appToast.success(`已更新「${asset.filename}」的标签`)
+        setLibraryPicked(new Set())
+        appToast.success(
+          `已为 ${assetIds.length} 个素材追加 ${addIds.length} 个标签`,
+        )
       } catch (e) {
         appToast.error(formatError(e))
       }
@@ -1518,6 +1605,72 @@ function LibraryInner() {
                 </button>
               </div>
 
+              {canWrite && assets.length > 0 ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    alignItems: 'center',
+                    marginBottom: 10,
+                    fontSize: 13,
+                    color: 'var(--lt-fg-muted)',
+                  }}
+                >
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      gap: 6,
+                      alignItems: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={
+                        assets.length > 0 &&
+                        assets.every((a) => libraryPicked.has(a.id))
+                      }
+                      ref={(el) => {
+                        if (!el) return
+                        const some = assets.some((a) =>
+                          libraryPicked.has(a.id),
+                        )
+                        const all =
+                          assets.length > 0 &&
+                          assets.every((a) => libraryPicked.has(a.id))
+                        el.indeterminate = some && !all
+                      }}
+                      onChange={togglePageLibraryPick}
+                    />
+                    本页全选
+                  </label>
+                  {libraryPicked.size > 0 ? (
+                    <>
+                      <span>已选 {libraryPicked.size}（可跨页）</span>
+                      <button
+                        type="button"
+                        className="lt-btn lt-btn-primary"
+                        disabled={is('tags-batch')}
+                        onClick={() => void openBatchTagEditor()}
+                      >
+                        打标签
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={is('tags-batch')}
+                        onClick={() => setLibraryPicked(new Set())}
+                      >
+                        清空勾选
+                      </button>
+                    </>
+                  ) : (
+                    <span>勾选后可批量打标签</span>
+                  )}
+                </div>
+              ) : null}
+
               {assets.length === 0 ? (
                 <StateBlock
                   title={browseKind === 'video' ? '暂无视频' : '暂无图片'}
@@ -1533,10 +1686,11 @@ function LibraryInner() {
                     const isActive =
                       (a.media_kind === 'video' && selectedVideo?.id === a.id) ||
                       (a.media_kind === 'image' && selectedImage?.id === a.id)
+                    const isPicked = libraryPicked.has(a.id)
                     return (
                       <div
                         key={a.id}
-                        className={`lt-media-card${isActive ? ' selected' : ''}`}
+                        className={`lt-media-card${isActive ? ' selected' : ''}${isPicked ? ' picked' : ''}`}
                         onContextMenu={(e) => {
                           e.preventDefault()
                           if (!canWrite) return
@@ -1556,6 +1710,17 @@ function LibraryInner() {
                           })
                         }}
                       >
+                        {canWrite ? (
+                          <input
+                            type="checkbox"
+                            className="lt-media-card-check"
+                            checked={isPicked}
+                            title="勾选后批量打标签"
+                            aria-label={`选择 ${a.filename}`}
+                            onChange={() => toggleLibraryPick(a.id)}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        ) : null}
                         <button
                           type="button"
                           className="lt-media-card-main"
@@ -2120,8 +2285,21 @@ function LibraryInner() {
           onClick={(e) => e.stopPropagation()}
         >
           <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>
-            打标签 · {tagEditor.asset.filename}
+            {tagEditor.mode === 'batch'
+              ? `打标签 · 已选 ${tagEditor.assetIds?.length ?? 0} 个`
+              : `打标签 · ${tagEditor.asset?.filename ?? ''}`}
           </h3>
+          {tagEditor.mode === 'batch' ? (
+            <p
+              style={{
+                margin: '0 0 0.75rem',
+                fontSize: 12,
+                color: 'var(--lt-fg-muted)',
+              }}
+            >
+              勾选的标签将<strong>追加</strong>到每个素材（保留原有标签）。
+            </p>
+          ) : null}
           {projectTags.length === 0 ? (
             <p style={{ margin: '0 0 0.75rem', fontSize: 13 }}>
               还没有标签。请先到{' '}
@@ -2165,6 +2343,11 @@ function LibraryInner() {
             <button
               type="button"
               className="lt-btn"
+              disabled={
+                tagEditor.mode === 'batch'
+                  ? is('tags-batch')
+                  : is(`tags:${tagEditor.asset?.id ?? ''}`)
+              }
               onClick={() => setTagEditor(null)}
             >
               取消
@@ -2172,10 +2355,21 @@ function LibraryInner() {
             <button
               type="button"
               className="lt-btn lt-btn-primary"
-              disabled={is(`tags:${tagEditor.asset.id}`) || projectTags.length === 0}
+              disabled={
+                projectTags.length === 0 ||
+                (tagEditor.mode === 'batch'
+                  ? is('tags-batch')
+                  : is(`tags:${tagEditor.asset?.id ?? ''}`))
+              }
               onClick={() => void saveAssetTags()}
             >
-              保存
+              {tagEditor.mode === 'batch'
+                ? is('tags-batch')
+                  ? '保存中…'
+                  : '追加标签'
+                : is(`tags:${tagEditor.asset?.id ?? ''}`)
+                  ? '保存中…'
+                  : '保存'}
             </button>
           </div>
         </div>

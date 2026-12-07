@@ -228,6 +228,23 @@
   background: var(--lt-accent);
 }
 
+.lt-media-card-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--lt-accent);
+}
+
+.lt-media-card.picked {
+  border-color: var(--lt-accent);
+  box-shadow: 0 0 0 1px var(--lt-accent);
+}
+
 .lt-media-card-flag {
   position: absolute;
   top: 6px;
