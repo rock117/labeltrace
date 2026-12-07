@@ -1,0 +1,439 @@
+"""标注台 AI 辅助：推理、建议持久化、采纳。"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
+
+import cv2
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.assist.class_map import build_name_to_class_id, map_detection_class
+from app.assist.detector import get_assist_detector
+from app.assist.sam2_onnx import get_sam_segmentor
+from app.annotation.registry import get_registry
+from app.core.errors import NotFoundError, ValidationAppError
+from app.core.logging import get_logger
+from app.db.session import SessionLocal
+from app.db.soft_delete import mark_deleted
+from app.models.annotation import Annotation
+from app.models.asset import Asset
+from app.models.assist_suggestion import AssistSuggestion
+from app.models.dataset import Dataset
+from app.models.dataset_asset import DatasetAsset
+from app.services.project_classes import class_id_set, list_classes
+from app.storage.factory import get_blob_store
+
+logger = get_logger("labeltrace.assist")
+
+
+def _decode_bgr(raw: bytes) -> np.ndarray:
+    arr = np.frombuffer(raw, dtype=np.uint8)
+    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValidationAppError("无法解码图像")
+    return img
+
+
+def load_asset_bgr(storage_backend: str, storage_key: str) -> np.ndarray:
+    store = get_blob_store(storage_backend)
+    local = store.try_local_path(storage_key)
+    if local is not None:
+        img = cv2.imread(str(local), cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValidationAppError("无法读取本地图像")
+        return img
+    with store.local_file(storage_key, suffix=".bin") as path:
+        img = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if img is None:
+            raw = path.read_bytes()
+            return _decode_bgr(raw)
+        return img
+
+
+def _enabled_classes(db: Session, dataset_id: UUID) -> list[dict[str, Any]]:
+    rows = list_classes(db, dataset_id)
+    return [{"id": str(r.id), "name": r.name} for r in rows]
+
+
+def _boxes_to_items(
+    boxes: list[Any],
+    name_to_id: dict[str, UUID],
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for b in boxes:
+        cid, hint = map_detection_class(b.class_name, name_to_id)
+        items.append(
+            {
+                "type": "rect",
+                "bbox": [b.xyxy[0], b.xyxy[1], b.xyxy[2], b.xyxy[3]],
+                "score": b.score,
+                "labelHint": hint,
+                "classId": str(cid) if cid else None,
+            }
+        )
+    return items
+
+
+def _segments_to_items(
+    segs: list[Any],
+    *,
+    class_id: str | None,
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for s in segs:
+        row: dict[str, Any] = {
+            "type": s.kind,
+            "score": s.score,
+            "labelHint": "",
+            "classId": class_id,
+        }
+        if s.kind == "polygon" and s.points:
+            row["points"] = s.points
+        else:
+            row["type"] = "rect"
+            row["bbox"] = s.bbox
+        items.append(row)
+    return items
+
+
+def upsert_suggestion(
+    db: Session,
+    *,
+    dataset_id: UUID,
+    asset_id: UUID,
+    source: str,
+    items: list[dict[str, Any]],
+    model_id: str,
+    user_id: str,
+    job_id: UUID | None = None,
+) -> AssistSuggestion:
+    row = db.scalar(
+        select(AssistSuggestion).where(
+            AssistSuggestion.dataset_id == dataset_id,
+            AssistSuggestion.asset_id == asset_id,
+        )
+    )
+    if row is None:
+        row = AssistSuggestion(
+            dataset_id=dataset_id,
+            asset_id=asset_id,
+            source=source,
+            items=items,
+            model_id=model_id,
+            created_by=user_id,
+            job_id=job_id,
+        )
+        db.add(row)
+    else:
+        row.source = source
+        row.items = items
+        row.model_id = model_id
+        row.job_id = job_id
+        row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def run_suggest_image(
+    *,
+    dataset_id: UUID,
+    asset_id: UUID,
+    user_id: str,
+    conf: float,
+    iou: float,
+) -> AssistSuggestion:
+    # 先解析权重，避免无意义的读图
+    detector = get_assist_detector()
+    db = SessionLocal()
+    try:
+        ds = db.get(Dataset, dataset_id)
+        if ds is None:
+            raise NotFoundError("数据集不存在")
+        member = db.get(DatasetAsset, (dataset_id, asset_id))
+        if member is None:
+            raise ValidationAppError("素材不是该数据集成员")
+        asset = db.get(Asset, asset_id)
+        if asset is None:
+            raise NotFoundError("素材不存在")
+        if asset.media_kind == "video":
+            raise ValidationAppError("视频不可直接辅助，请对 frame/image 操作")
+        classes = _enabled_classes(db, dataset_id)
+        name_to_id = build_name_to_class_id(classes)
+        backend = asset.storage_backend
+        key = asset.storage_key
+        db.close()
+    except Exception:
+        db.close()
+        raise
+
+    img = load_asset_bgr(backend, key)
+    boxes = detector.predict(img, conf=conf, iou=iou)
+    items = _boxes_to_items(boxes, name_to_id)
+    db2 = SessionLocal()
+    try:
+        row = upsert_suggestion(
+            db2,
+            dataset_id=dataset_id,
+            asset_id=asset_id,
+            source="image",
+            items=items,
+            model_id=detector.model_id,
+            user_id=user_id,
+        )
+        logger.info(
+            "assist_suggest_image dataset_id=%s asset_id=%s n=%s",
+            dataset_id,
+            asset_id,
+            len(items),
+        )
+        return row
+    finally:
+        db2.close()
+
+
+def run_suggest_click(
+    *,
+    dataset_id: UUID,
+    asset_id: UUID,
+    user_id: str,
+    marks: list[dict[str, Any]],
+    output: str,
+    active_class_id: str | None,
+) -> AssistSuggestion:
+    seg = get_sam_segmentor()
+    db = SessionLocal()
+    try:
+        ds = db.get(Dataset, dataset_id)
+        if ds is None:
+            raise NotFoundError("数据集不存在")
+        enabled = list(ds.enabled_annotation_types or ["rect"])
+        member = db.get(DatasetAsset, (dataset_id, asset_id))
+        if member is None:
+            raise ValidationAppError("素材不是该数据集成员")
+        asset = db.get(Asset, asset_id)
+        if asset is None:
+            raise NotFoundError("素材不存在")
+        if asset.media_kind == "video":
+            raise ValidationAppError("视频不可直接辅助")
+        backend = asset.storage_backend
+        key = asset.storage_key
+        content_hash = asset.content_hash or ""
+        db.close()
+    except Exception:
+        db.close()
+        raise
+
+    out = "polygon" if output == "polygon" and "polygon" in enabled else "rect"
+    if out == "polygon" and "polygon" not in enabled:
+        out = "rect"
+    if out == "rect" and "rect" not in enabled and "polygon" in enabled:
+        out = "polygon"
+
+    img = load_asset_bgr(backend, key)
+    results = seg.predict(
+        img,
+        marks,
+        output=out,
+        cache_key=f"{asset_id}:{content_hash}",
+    )
+    items = _segments_to_items(results, class_id=active_class_id)
+    db2 = SessionLocal()
+    try:
+        row = upsert_suggestion(
+            db2,
+            dataset_id=dataset_id,
+            asset_id=asset_id,
+            source="click",
+            items=items,
+            model_id=seg.model_id,
+            user_id=user_id,
+        )
+        logger.info(
+            "assist_suggest_click dataset_id=%s asset_id=%s n=%s",
+            dataset_id,
+            asset_id,
+            len(items),
+        )
+        return row
+    finally:
+        db2.close()
+
+
+def accept_suggestions(
+    db: Session,
+    *,
+    dataset_id: UUID,
+    asset_id: UUID,
+    user_id: str,
+    indices: list[int] | None,
+    class_overrides: dict[int, str] | None = None,
+) -> Annotation:
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    sug = db.scalar(
+        select(AssistSuggestion).where(
+            AssistSuggestion.dataset_id == dataset_id,
+            AssistSuggestion.asset_id == asset_id,
+        )
+    )
+    if sug is None or not sug.items:
+        raise ValidationAppError("没有可接受的建议")
+    items = list(sug.items)
+    if indices is None:
+        chosen = list(enumerate(items))
+    else:
+        chosen = [(i, items[i]) for i in indices if 0 <= i < len(items)]
+    if not chosen:
+        raise ValidationAppError("未选择任何建议")
+
+    enabled = list(ds.enabled_annotation_types or ["rect"])
+    allowed = class_id_set(db, dataset_id)
+    overrides = class_overrides or {}
+    new_shapes: list[dict[str, Any]] = []
+    for i, it in chosen:
+        cid = overrides.get(i) or it.get("classId")
+        if not cid:
+            raise ValidationAppError(f"建议 #{i} 缺少类别，请先选择 classId")
+        if str(cid) not in allowed:
+            raise ValidationAppError(f"建议 #{i} 类别不属于本数据集")
+        typ = it.get("type") or "rect"
+        if typ not in enabled:
+            if "rect" in enabled and it.get("bbox"):
+                typ = "rect"
+            else:
+                raise ValidationAppError(f"建议 #{i} 类型 {typ} 未启用")
+        shape: dict[str, Any] = {"type": typ, "classId": str(cid)}
+        if typ == "polygon":
+            shape["points"] = it.get("points") or []
+        else:
+            shape["bbox"] = it.get("bbox")
+        new_shapes.append(shape)
+
+    ann = db.scalar(
+        select(Annotation).where(
+            Annotation.dataset_id == dataset_id,
+            Annotation.asset_id == asset_id,
+        )
+    )
+    base = (
+        dict(ann.shapes)
+        if ann and isinstance(ann.shapes, dict)
+        else {"format": "xyxy_abs", "items": []}
+    )
+    merged_items = list(base.get("items") or []) + new_shapes
+    shapes = get_registry().validate_shapes(
+        {"format": "xyxy_abs", "items": merged_items},
+        enabled_types=enabled,
+        allowed_class_ids=allowed,
+    )
+    if ann is None:
+        ann = Annotation(
+            dataset_id=dataset_id,
+            asset_id=asset_id,
+            shapes=shapes,
+            status="draft",
+            updated_by=user_id,
+        )
+        db.add(ann)
+    else:
+        ann.shapes = shapes
+        ann.updated_by = user_id
+        if not ann.status:
+            ann.status = "draft"
+
+    # 移除已接受的建议项；若全接受则软删行
+    if indices is None:
+        mark_deleted(sug, user_id)
+    else:
+        remain = [it for j, it in enumerate(items) if j not in set(indices)]
+        if not remain:
+            mark_deleted(sug, user_id)
+        else:
+            sug.items = remain
+    db.commit()
+    db.refresh(ann)
+    logger.info(
+        "assist_accept dataset_id=%s asset_id=%s added=%s",
+        dataset_id,
+        asset_id,
+        len(new_shapes),
+    )
+    return ann
+
+
+def reject_suggestions(
+    db: Session,
+    *,
+    dataset_id: UUID,
+    asset_id: UUID,
+    user_id: str,
+    indices: list[int] | None,
+) -> None:
+    sug = db.scalar(
+        select(AssistSuggestion).where(
+            AssistSuggestion.dataset_id == dataset_id,
+            AssistSuggestion.asset_id == asset_id,
+        )
+    )
+    if sug is None:
+        return
+    if indices is None:
+        mark_deleted(sug, user_id)
+    else:
+        items = list(sug.items or [])
+        remain = [it for j, it in enumerate(items) if j not in set(indices)]
+        if not remain:
+            mark_deleted(sug, user_id)
+        else:
+            sug.items = remain
+    db.commit()
+    logger.info(
+        "assist_reject dataset_id=%s asset_id=%s", dataset_id, asset_id
+    )
+
+
+def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
+    dataset_id = UUID(str(payload["dataset_id"]))
+    user_id = str(payload.get("user_id") or "")
+    conf = float(payload.get("conf") or 0.25)
+    iou = float(payload.get("iou") or 0.45)
+    asset_ids = [UUID(str(x)) for x in (payload.get("asset_ids") or [])]
+    done = 0
+    failed = 0
+    for aid in asset_ids:
+        try:
+            run_suggest_image(
+                dataset_id=dataset_id,
+                asset_id=aid,
+                user_id=user_id,
+                conf=conf,
+                iou=iou,
+            )
+            # 标记 source=batch
+            db = SessionLocal()
+            try:
+                row = db.scalar(
+                    select(AssistSuggestion).where(
+                        AssistSuggestion.dataset_id == dataset_id,
+                        AssistSuggestion.asset_id == aid,
+                    )
+                )
+                if row:
+                    row.source = "batch"
+                    row.job_id = job_id
+                    db.commit()
+            finally:
+                db.close()
+            done += 1
+        except Exception:
+            failed += 1
+            logger.exception(
+                "assist_batch_item_failed job_id=%s asset_id=%s", job_id, aid
+            )
+    return {"done": done, "failed": failed, "total": len(asset_ids)}

@@ -22,6 +22,7 @@ from app.api.ingest import router as ingest_router
 from app.api.jobs import router as jobs_router
 from app.api.lineage import router as lineage_router
 from app.api.ml import router as ml_router
+from app.api.assist import router as assist_router
 from app.api.projects import router as projects_router
 from app.api.tags import router as tags_router
 from app.api.versions import router as versions_router
@@ -93,6 +94,7 @@ app.include_router(ingest_router, prefix="/api/v1")
 app.include_router(annotations_router, prefix="/api/v1")
 app.include_router(versions_router, prefix="/api/v1")
 app.include_router(ml_router, prefix="/api/v1")
+app.include_router(assist_router, prefix="/api/v1")
 app.include_router(lineage_router, prefix="/api/v1")
 
 

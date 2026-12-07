@@ -55,7 +55,7 @@
 
 不在当前产品必做：polyline、椭圆、3D、视频 track、框属性、classify 包导入、mask 位图 Blob 等（日后另开需求）。
 
-**标注台画布能力：** 多工具栏（仅启用∩已实现）、快捷键切工具、矩形/多边形/笔刷/关键点/OBB、分类点选、拖拽/变换、类别数字键、上一张/下一张、Ctrl+滚轮缩放与空格/中键平移、本图撤销/重做、几何复制粘贴（可跨图）；多边形/关键点选中后可拖顶点与删点、笔刷含粗细与橡皮、侧栏与画布选中联动改类/删除；坐标与 API `shapes` 对齐。智能辅助标注不在当前范围。
+**标注台画布能力：** 多工具栏（仅启用∩已实现）、快捷键切工具、矩形/多边形/笔刷/关键点/OBB、分类点选、拖拽/变换、类别数字键、上一张/下一张、Ctrl+滚轮缩放与空格/中键平移、本图撤销/重做、几何复制粘贴（可跨图）；多边形/关键点选中后可拖顶点与删点、笔刷含粗细与橡皮、侧栏与画布选中联动改类/删除；坐标与 API `shapes` 对齐。**AI 辅助**（智能点选 / 本图建议 / 批量预标）见 change `ai-assist-annotate`：真实 ONNX，建议层须显式采纳。
 
 #### D1.1 标注类型扩展架构（领域一次建模）
 
@@ -343,6 +343,12 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | `video_classify_segment.py` | `video_classify_segments` |
 | `ingest_run.py` | `ingest_runs` |
 | `job.py` | `jobs` |
+| `training_run.py` | `training_runs` |
+| `ml_model.py` | `ml_models` |
+| `ml_model_file.py` | `ml_model_files` |
+| `inference_run.py` | `inference_runs` |
+| `prediction_item.py` | `prediction_items` |
+| `assist_suggestion.py` | `assist_suggestions` |
 
 数据集详情聚合 `memberSources`（抽帧任务 / 上传图统计 / 导入任务）。发版写入快照字段 `member_sources`。逐成员来源仍以 Asset 字段为准。
 

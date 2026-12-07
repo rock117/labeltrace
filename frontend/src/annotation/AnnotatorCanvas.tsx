@@ -25,6 +25,15 @@ function resolveColor(cls: DatasetClass | undefined, fallbackIdx: number): strin
   return getComputedStyle(el).getPropertyValue(key).trim() || '#0f766e'
 }
 
+export type AssistOverlayItem = {
+  type: string
+  bbox?: number[]
+  points?: number[][]
+  labelHint?: string
+  classId?: string | null
+  score?: number | null
+}
+
 type Props = {
   imageUrl: string
   naturalWidth: number
@@ -40,6 +49,11 @@ type Props = {
   brushWidth?: number
   /** 笔刷：绘制 / 擦除（擦碰到的 stroke） */
   brushMode?: 'paint' | 'erase'
+  /** AI 建议叠层（虚线，不可编辑） */
+  assistItems?: AssistOverlayItem[]
+  /** 智能点选：点击发正点 */
+  assistClickMode?: boolean
+  onAssistPoint?: (x: number, y: number) => void
 }
 
 export function AnnotatorCanvas({
@@ -56,6 +70,9 @@ export function AnnotatorCanvas({
   onChange,
   brushWidth = 18,
   brushMode = 'paint',
+  assistItems = [],
+  assistClickMode = false,
+  onAssistPoint,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Konva.Stage>(null)
@@ -371,11 +388,17 @@ export function AnnotatorCanvas({
       panLast.current = { x: e.evt.clientX, y: e.evt.clientY }
       return
     }
-    if (!canDraw || !activeClassId) return
     if (hitUI(e)) return
     const imgPos = pointerImage()
     if (!imgPos) return
     const [ix, iy] = imgPos
+
+    if (assistClickMode && !readOnly && onAssistPoint) {
+      onAssistPoint(ix, iy)
+      return
+    }
+
+    if (!canDraw || !activeClassId) return
 
     if (activeTool === 'rect' || activeTool === 'obb') {
       if (
@@ -703,6 +726,44 @@ export function AnnotatorCanvas({
                 height={naturalHeight}
               />
             ) : null}
+
+            {assistItems.map((s, i) => {
+              const dash = [6 / viewScale, 4 / viewScale]
+              const color = '#c2410c'
+              if (s.type === 'polygon' && s.points && s.points.length >= 3) {
+                const flat = s.points.flat()
+                return (
+                  <Line
+                    key={`assist-poly-${i}`}
+                    points={flat}
+                    closed
+                    stroke={color}
+                    strokeWidth={strokeScreen(2)}
+                    strokeScaleEnabled={false}
+                    dash={dash}
+                    listening={false}
+                  />
+                )
+              }
+              const bbox = s.bbox
+              if (!bbox || bbox.length < 4) return null
+              const [x1, y1, x2, y2] = bbox
+              return (
+                <Rect
+                  key={`assist-rect-${i}`}
+                  x={x1}
+                  y={y1}
+                  width={x2 - x1}
+                  height={y2 - y1}
+                  stroke={color}
+                  strokeWidth={strokeScreen(2)}
+                  strokeScaleEnabled={false}
+                  dash={dash}
+                  fill={`${color}22`}
+                  listening={false}
+                />
+              )
+            })}
 
             {shapes.map((s, i) => {
               const cls = byId.get(s.classId)

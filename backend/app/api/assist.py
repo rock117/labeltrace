@@ -1,0 +1,344 @@
+"""标注台 AI 辅助 API。"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth.deps import (
+    WRITE_ROLES,
+    CurrentUser,
+    get_current_user,
+    get_membership,
+    has_any_role,
+)
+from app.core.errors import ForbiddenError, NotFoundError, ValidationAppError
+from app.core.logging import get_logger
+from app.db.session import SessionLocal, get_db
+from app.jobs.service import JobService, get_job_service
+from app.models.annotation import Annotation
+from app.models.assist_suggestion import AssistSuggestion
+from app.models.dataset import Dataset
+from app.models.dataset_asset import DatasetAsset
+from app.services.assist import (
+    accept_suggestions,
+    reject_suggestions,
+    run_suggest_click,
+    run_suggest_image,
+)
+
+router = APIRouter(tags=["assist"])
+logger = get_logger("labeltrace.api.assist")
+
+MAX_BATCH = 100
+
+
+class SuggestImageIn(BaseModel):
+    asset_id: UUID = Field(..., alias="assetId")
+    conf: float = Field(0.25, ge=0.01, le=1.0)
+    iou: float = Field(0.45, ge=0.01, le=1.0)
+
+    model_config = {"populate_by_name": True}
+
+
+class ClickMark(BaseModel):
+    type: Literal["point", "rectangle"]
+    data: list[float]
+    label: int = 1
+
+
+class SuggestClickIn(BaseModel):
+    asset_id: UUID = Field(..., alias="assetId")
+    marks: list[ClickMark]
+    output: Literal["rect", "polygon"] = "rect"
+    active_class_id: str | None = Field(None, alias="activeClassId")
+
+    model_config = {"populate_by_name": True}
+
+
+class BatchIn(BaseModel):
+    scope: Literal["unlabeled", "assets"] = "unlabeled"
+    asset_ids: list[UUID] | None = Field(None, alias="assetIds")
+    conf: float = Field(0.25, ge=0.01, le=1.0)
+    iou: float = Field(0.45, ge=0.01, le=1.0)
+    max_assets: int = Field(40, alias="maxAssets", ge=1, le=MAX_BATCH)
+
+    model_config = {"populate_by_name": True}
+
+
+class AcceptIn(BaseModel):
+    indices: list[int] | None = None
+    class_overrides: dict[int, str] | None = Field(None, alias="classOverrides")
+
+    model_config = {"populate_by_name": True}
+
+
+class RejectIn(BaseModel):
+    indices: list[int] | None = None
+
+
+class SuggestionOut(BaseModel):
+    id: UUID
+    dataset_id: UUID
+    asset_id: UUID
+    source: str
+    items: list[Any]
+    model_id: str
+    job_id: UUID | None
+
+
+def _require_write(db: Session, ds: Dataset, user: CurrentUser) -> None:
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None or not has_any_role(m, WRITE_ROLES):
+        raise ForbiddenError("权限不足")
+
+
+def _sug_out(row: AssistSuggestion) -> SuggestionOut:
+    return SuggestionOut(
+        id=row.id,
+        dataset_id=row.dataset_id,
+        asset_id=row.asset_id,
+        source=row.source,
+        items=list(row.items or []),
+        model_id=row.model_id,
+        job_id=row.job_id,
+    )
+
+
+@router.post(
+    "/datasets/{dataset_id}/assist/suggest-image",
+    response_model=SuggestionOut,
+)
+def suggest_image(
+    dataset_id: UUID,
+    body: SuggestImageIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SuggestionOut:
+    # 鉴权后立刻还连接，再推理（避免长占 QueuePool）
+    db = SessionLocal()
+    try:
+        ds = db.get(Dataset, dataset_id)
+        if ds is None:
+            raise NotFoundError("数据集不存在")
+        _require_write(db, ds, user)
+    finally:
+        db.close()
+    row = run_suggest_image(
+        dataset_id=dataset_id,
+        asset_id=body.asset_id,
+        user_id=user.id,
+        conf=body.conf,
+        iou=body.iou,
+    )
+    return _sug_out(row)
+
+
+@router.post(
+    "/datasets/{dataset_id}/assist/suggest-click",
+    response_model=SuggestionOut,
+)
+def suggest_click(
+    dataset_id: UUID,
+    body: SuggestClickIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SuggestionOut:
+    if not body.marks:
+        raise ValidationAppError("需要至少一个点选标记")
+    db = SessionLocal()
+    try:
+        ds = db.get(Dataset, dataset_id)
+        if ds is None:
+            raise NotFoundError("数据集不存在")
+        _require_write(db, ds, user)
+    finally:
+        db.close()
+    row = run_suggest_click(
+        dataset_id=dataset_id,
+        asset_id=body.asset_id,
+        user_id=user.id,
+        marks=[m.model_dump() for m in body.marks],
+        output=body.output,
+        active_class_id=body.active_class_id,
+    )
+    return _sug_out(row)
+
+
+@router.post("/datasets/{dataset_id}/assist/batch")
+def create_batch(
+    dataset_id: UUID,
+    body: BatchIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> dict[str, Any]:
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    _require_write(db, ds, user)
+    asset_ids: list[UUID]
+    if body.scope == "assets":
+        raw = body.asset_ids or []
+        if not raw:
+            raise ValidationAppError("assets 范围需要 assetIds")
+        asset_ids = list(raw)[: body.max_assets]
+        for aid in asset_ids:
+            if db.get(DatasetAsset, (dataset_id, aid)) is None:
+                raise ValidationAppError("存在不属于本数据集的 assetId")
+    else:
+        # unlabeled：无 annotation 或 status 空/无记录
+        members = list(
+            db.scalars(
+                select(DatasetAsset.asset_id).where(
+                    DatasetAsset.dataset_id == dataset_id
+                )
+            ).all()
+        )
+        labeled = {
+            r
+            for r in db.scalars(
+                select(Annotation.asset_id).where(
+                    Annotation.dataset_id == dataset_id,
+                    Annotation.status.in_(("draft", "in_review", "ready", "submitted")),
+                )
+            ).all()
+        }
+        # 有任意标注记录也算已处理；未标注 = 无 annotation 行
+        has_ann = {
+            r
+            for r in db.scalars(
+                select(Annotation.asset_id).where(Annotation.dataset_id == dataset_id)
+            ).all()
+        }
+        asset_ids = [a for a in members if a not in has_ann][: body.max_assets]
+        del labeled
+    if not asset_ids:
+        raise ValidationAppError("没有可预标的素材")
+    job = jobs.enqueue(
+        db,
+        "assist_batch",
+        {
+            "dataset_id": str(dataset_id),
+            "user_id": user.id,
+            "asset_ids": [str(a) for a in asset_ids],
+            "conf": body.conf,
+            "iou": body.iou,
+        },
+    )
+    logger.info(
+        "assist_batch_enqueued dataset_id=%s job_id=%s n=%s",
+        dataset_id,
+        job.id,
+        len(asset_ids),
+    )
+    return {
+        "jobId": str(job.id),
+        "assetCount": len(asset_ids),
+        "status": job.status,
+    }
+
+
+@router.get(
+    "/datasets/{dataset_id}/assets/{asset_id}/assist-suggestions",
+    response_model=SuggestionOut | None,
+)
+def get_suggestions(
+    dataset_id: UUID,
+    asset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> SuggestionOut | None:
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+    row = db.scalar(
+        select(AssistSuggestion).where(
+            AssistSuggestion.dataset_id == dataset_id,
+            AssistSuggestion.asset_id == asset_id,
+        )
+    )
+    if row is None:
+        return None
+    return _sug_out(row)
+
+
+@router.get("/datasets/{dataset_id}/assist/suggestion-flags")
+def suggestion_flags(
+    dataset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    asset_ids: Annotated[list[UUID] | None, Query(alias="assetId")] = None,
+) -> dict[str, bool]:
+    """胶片条：哪些 asset 有未消费建议。"""
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+    q = select(AssistSuggestion.asset_id).where(
+        AssistSuggestion.dataset_id == dataset_id
+    )
+    if asset_ids:
+        q = q.where(AssistSuggestion.asset_id.in_(asset_ids[:200]))
+    ids = list(db.scalars(q).all())
+    return {str(i): True for i in ids}
+
+
+@router.post(
+    "/datasets/{dataset_id}/assets/{asset_id}/assist-suggestions/accept",
+)
+def accept(
+    dataset_id: UUID,
+    asset_id: UUID,
+    body: AcceptIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    _require_write(db, ds, user)
+    overrides: dict[int, str] | None = None
+    if body.class_overrides:
+        overrides = {int(k): str(v) for k, v in body.class_overrides.items()}
+    ann = accept_suggestions(
+        db,
+        dataset_id=dataset_id,
+        asset_id=asset_id,
+        user_id=user.id,
+        indices=body.indices,
+        class_overrides=overrides,
+    )
+    return {"ok": True, "status": ann.status, "itemCount": len(ann.shapes.get("items") or [])}
+
+
+@router.post(
+    "/datasets/{dataset_id}/assets/{asset_id}/assist-suggestions/reject",
+)
+def reject(
+    dataset_id: UUID,
+    asset_id: UUID,
+    body: RejectIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    _require_write(db, ds, user)
+    reject_suggestions(
+        db,
+        dataset_id=dataset_id,
+        asset_id=asset_id,
+        user_id=user.id,
+        indices=body.indices,
+    )
+    return {"ok": True}

@@ -37,6 +37,24 @@ class Settings(BaseSettings):
     # 训练 / 推测执行器：mock | local | external（P0 仅 mock 可用）
     train_executor: str = "mock"
     infer_executor: str = "mock"
+    # 标注台 AI 辅助（ONNX 或 Ultralytics .pt；与 ml_models 无关）
+    assist_weights_dir: str = "./data/assist_weights"
+    assist_detect_model_id: str = "yolov8n"
+    # 绝对/相对路径覆盖检测权重（.pt / .onnx）；空则按 model_id 在 weights_dir 解析
+    assist_detect_weight_path: str = ""
+    assist_sam_model_id: str = "sam2_hiera_tiny"
+    assist_ort_device: str = "cpu"  # cpu | cuda
+    assist_detect_model_url: str = (
+        "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8n.onnx"
+    )
+    assist_sam_encoder_url: str = (
+        "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/"
+        "sam2.1_hiera_tiny.encoder.onnx"
+    )
+    assist_sam_decoder_url: str = (
+        "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/"
+        "sam2.1_hiera_tiny.decoder.onnx"
+    )
     # 逗号分隔的用户名。启动时只把已注册用户标为平台超管，不自动降权。
     platform_admins: str = ""
 

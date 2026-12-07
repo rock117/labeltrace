@@ -38,6 +38,17 @@ import {
   type AnnotationToolType,
 } from '../annotation/toolRegistry'
 import { AnnotatorCanvas, classColorCss } from '../annotation/AnnotatorCanvas'
+import {
+  acceptAssist,
+  assistSuggestionFlags,
+  getAssistSuggestions,
+  rejectAssist,
+  startAssistBatch,
+  suggestClick,
+  suggestImage,
+  type AssistItem,
+  type AssistSuggestion,
+} from '../lib/assistApi'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
 import { useProjectRoles } from '../hooks/useProjectRoles'
@@ -164,6 +175,14 @@ function AnnotateInner() {
   const [selectedShape, setSelectedShape] = useState<number | null>(null)
   const [brushWidth, setBrushWidth] = useState(18)
   const [brushMode, setBrushMode] = useState<'paint' | 'erase'>('paint')
+  const [assistClickMode, setAssistClickMode] = useState(false)
+  const [assistSuggestion, setAssistSuggestion] =
+    useState<AssistSuggestion | null>(null)
+  const [assistFlags, setAssistFlags] = useState<Record<string, boolean>>({})
+  const [batchOpen, setBatchOpen] = useState(false)
+  const [batchConf, setBatchConf] = useState(0.25)
+  const [batchIou, setBatchIou] = useState(0.45)
+  const [batchMax, setBatchMax] = useState(40)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -500,6 +519,7 @@ function AnnotateInner() {
       if (mem.length === 0) {
         setAsset(null)
         setShapes([])
+        setAssistSuggestion(null)
         setLineage(null)
         setImageUrl(null)
         baselineKeyRef.current = ''
@@ -536,6 +556,7 @@ function AnnotateInner() {
         shapesRef.current = loaded
         baselineKeyRef.current = shapesKey(loaded)
         setSelectedShape(null)
+        setAssistSuggestion(null)
         setDirty(false)
         dirtyRef.current = false
         resetShapeHistory()
@@ -544,12 +565,19 @@ function AnnotateInner() {
       }
 
       if (!dsId) return
-      const [a, ann, lin] = await Promise.all([
+      const [a, ann, lin, sug] = await Promise.all([
         api<Asset>(`/v1/assets/${member.asset_id}`),
         api<Annotation>(
           `/v1/datasets/${dsId}/assets/${member.asset_id}/annotation`,
         ),
         api<AssetLineage>(`/v1/assets/${member.asset_id}/lineage`),
+        getAssistSuggestions(dsId, member.asset_id).catch((err) => {
+          logError('assist_suggestions_load_failed', err, {
+            datasetId: dsId,
+            assetId: member.asset_id,
+          })
+          return null
+        }),
       ])
       const loaded = parseAnnotationItems(ann.shapes?.items)
       // 与库中真实标注对齐：列表状态可能滞后；有记录/有框时同步到 members
@@ -570,6 +598,7 @@ function AnnotateInner() {
       shapesRef.current = loaded
       baselineKeyRef.current = shapesKey(loaded)
       setSelectedShape(null)
+      setAssistSuggestion(sug)
       setDirty(false)
       dirtyRef.current = false
       resetShapeHistory()
@@ -1381,12 +1410,189 @@ function AnnotateInner() {
   }, [index])
 
   useEffect(() => {
+    if (editLocked || !dataset?.id || members.length === 0) {
+      setAssistFlags({})
+      return
+    }
+    let cancelled = false
+    const ids = members.map((m) => m.asset_id)
+    void assistSuggestionFlags(dataset.id, ids)
+      .then((flags) => {
+        if (!cancelled) setAssistFlags(flags)
+      })
+      .catch((err) => {
+        logError('assist_flags_failed', err, { datasetId: dataset.id })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dataset?.id, members, editLocked, assistSuggestion])
+
+  const reloadAssist = useCallback(async () => {
+    if (!dataset?.id || !asset?.id || editLocked) {
+      setAssistSuggestion(null)
+      return
+    }
+    try {
+      const sug = await getAssistSuggestions(dataset.id, asset.id)
+      setAssistSuggestion(sug)
+    } catch (err) {
+      logError('assist_reload_failed', err, {
+        datasetId: dataset.id,
+        assetId: asset.id,
+      })
+    }
+  }, [dataset?.id, asset?.id, editLocked])
+
+  const runSuggestImage = () => {
+    if (!dataset?.id || !asset?.id || editLocked) return
+    void run('assist-image', async () => {
+      try {
+        const sug = await suggestImage(dataset.id, asset.id)
+        setAssistSuggestion(sug)
+        setAssistFlags((f) => ({ ...f, [asset.id]: true }))
+        appToast.success(
+          sug.items.length ? `本图建议 ${sug.items.length} 条` : '无检测结果',
+        )
+      } catch (e) {
+        logError('assist_suggest_image_failed', e, {
+          datasetId: dataset.id,
+          assetId: asset.id,
+        })
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const onAssistPoint = (x: number, y: number) => {
+    if (!dataset?.id || !asset?.id || editLocked) return
+    void run('assist-click', async () => {
+      try {
+        const sug = await suggestClick(
+          dataset.id,
+          asset.id,
+          [{ type: 'point', data: [x, y], label: 1 }],
+          {
+            output: enabledTypes.includes('polygon') ? 'polygon' : 'rect',
+            activeClassId,
+          },
+        )
+        setAssistSuggestion(sug)
+        setAssistFlags((f) => ({ ...f, [asset.id]: true }))
+      } catch (e) {
+        logError('assist_suggest_click_failed', e, {
+          datasetId: dataset.id,
+          assetId: asset.id,
+        })
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const acceptAssistItems = (indices: number[] | null) => {
+    if (!dataset?.id || !asset?.id || editLocked) return
+    const items = assistSuggestion?.items ?? []
+    const overrides: Record<number, string> = {}
+    const pick = indices ?? items.map((_, i) => i)
+    for (const i of pick) {
+      const it = items[i]
+      if (!it) continue
+      if (!it.classId) {
+        if (!activeClassId) {
+          appToast.error(`建议 #${i + 1} 无类别，请先选中类别或拒绝`)
+          return
+        }
+        overrides[i] = activeClassId
+      }
+    }
+    void run('assist-accept', async () => {
+      try {
+        await acceptAssist(dataset.id, asset.id, {
+          indices,
+          classOverrides:
+            Object.keys(overrides).length > 0 ? overrides : undefined,
+        })
+        const ann = await api<Annotation>(
+          `/v1/datasets/${dataset.id}/assets/${asset.id}/annotation`,
+        )
+        const loaded = parseAnnotationItems(ann.shapes?.items)
+        setShapes(loaded)
+        shapesRef.current = loaded
+        baselineKeyRef.current = shapesKey(loaded)
+        setDirty(false)
+        dirtyRef.current = false
+        resetShapeHistory()
+        await reloadAssist()
+        appToast.success('已采纳建议')
+      } catch (e) {
+        logError('assist_accept_failed', e, {
+          datasetId: dataset.id,
+          assetId: asset.id,
+        })
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const rejectAssistItems = (indices: number[] | null) => {
+    if (!dataset?.id || !asset?.id || editLocked) return
+    void run('assist-reject', async () => {
+      try {
+        await rejectAssist(dataset.id, asset.id, indices)
+        await reloadAssist()
+        if (indices == null) {
+          setAssistFlags((f) => {
+            const next = { ...f }
+            delete next[asset.id]
+            return next
+          })
+        }
+      } catch (e) {
+        logError('assist_reject_failed', e, {
+          datasetId: dataset.id,
+          assetId: asset.id,
+        })
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const submitBatch = () => {
+    if (!dataset?.id || editLocked) return
+    void run('assist-batch', async () => {
+      try {
+        const r = await startAssistBatch(dataset.id, {
+          scope: 'unlabeled',
+          conf: batchConf,
+          iou: batchIou,
+          maxAssets: batchMax,
+        })
+        setBatchOpen(false)
+        appToast.success(`已入队批量预标 ${r.assetCount} 张`)
+      } catch (e) {
+        logError('assist_batch_failed', e, { datasetId: dataset.id })
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
       )
         return
+      if (e.code === 'Escape' && assistSuggestion?.items?.length) {
+        e.preventDefault()
+        rejectAssistItems(null)
+        return
+      }
+      if (e.code === 'Space' && assistSuggestion?.items?.length && !editLocked) {
+        e.preventDefault()
+        acceptAssistItems(null)
+        return
+      }
       // 空格留给画布平移，勿翻页
       if (e.code === 'Space') return
 
@@ -1917,6 +2123,21 @@ function AnnotateInner() {
                   >
                     <AuthImage assetId={m.asset_id} alt={m.filename} />
                     <span className="lt-filmstrip-idx">{globalIdx}</span>
+                    {assistFlags[m.asset_id] ? (
+                      <span
+                        className="lt-filmstrip-idx"
+                        style={{
+                          left: 'auto',
+                          right: 2,
+                          top: 2,
+                          background: '#c2410c',
+                          color: '#fff',
+                        }}
+                        title="有 AI 建议"
+                      >
+                        AI
+                      </span>
+                    ) : null}
                     <span
                       className={`lt-filmstrip-mark ${status}${pending ? ' pending' : ''}`}
                     >
@@ -2000,13 +2221,50 @@ function AnnotateInner() {
               >
                 {toolHint(tools, activeTool)}
               </span>
+              {!editLocked ? (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    gap: 6,
+                    marginLeft: 12,
+                    alignItems: 'center',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={`lt-annotate-tool${assistClickMode ? ' active' : ''}`}
+                    disabled={is('assist-click')}
+                    onClick={() => setAssistClickMode((v) => !v)}
+                    title="智能点选：在目标上点击"
+                  >
+                    {is('assist-click') ? '点选中…' : '智能点选'}
+                  </button>
+                  <button
+                    type="button"
+                    className="lt-annotate-tool"
+                    disabled={is('assist-image')}
+                    onClick={runSuggestImage}
+                    title="对本图跑检测建议"
+                  >
+                    {is('assist-image') ? '建议中…' : '本图建议'}
+                  </button>
+                  <button
+                    type="button"
+                    className="lt-annotate-tool"
+                    onClick={() => setBatchOpen(true)}
+                    title="批量预标未标注成员"
+                  >
+                    批量预标…
+                  </button>
+                </span>
+              ) : null}
               <span
                 style={{
                   marginLeft: 'auto',
                   fontSize: 11,
                   color: 'var(--lt-fg-subtle)',
                 }}
-                title="A/D 翻图 · N 下一未标 · Ctrl+Z/Y 撤销重做 · Ctrl+C/V 复制粘贴 · 1-9 类别 · Del 删除"
+                title="A/D 翻图 · N 下一未标 · Ctrl+Z/Y 撤销重做 · Ctrl+C/V 复制粘贴 · 1-9 类别 · Del 删除 · 有建议时 Space 全接受 / Esc 拒绝"
               >
                 A/D 翻图 · N 未标 · ⌘Z/Y · ⌘C/V · 1–9 · Del
               </span>
@@ -2028,6 +2286,9 @@ function AnnotateInner() {
                 onChange={markShapes}
                 brushWidth={brushWidth}
                 brushMode={brushMode}
+                assistItems={(assistSuggestion?.items ?? []) as AssistItem[]}
+                assistClickMode={assistClickMode && !editLocked}
+                onAssistPoint={onAssistPoint}
               />
             ) : (
               <LoadingBlock />
@@ -2100,6 +2361,84 @@ function AnnotateInner() {
               </div>
             )}
           </div>
+
+          {!editLocked && (assistSuggestion?.items?.length ?? 0) > 0 ? (
+            <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
+              <h3>AI 建议（{assistSuggestion!.items.length}）</h3>
+              <p
+                style={{
+                  margin: '0 0 6px',
+                  fontSize: 11,
+                  color: 'var(--lt-fg-subtle)',
+                }}
+              >
+                虚线为建议；Space 全接受 · Esc 全拒绝；无 class 时用当前类别
+              </p>
+              <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-primary"
+                  disabled={is('assist-accept')}
+                  onClick={() => acceptAssistItems(null)}
+                >
+                  {is('assist-accept') ? '采纳中…' : '全部接受'}
+                </button>
+                <button
+                  type="button"
+                  className="lt-btn"
+                  disabled={is('assist-reject')}
+                  onClick={() => rejectAssistItems(null)}
+                >
+                  全部拒绝
+                </button>
+              </div>
+              <ul
+                style={{
+                  margin: 0,
+                  padding: 0,
+                  listStyle: 'none',
+                  fontSize: 12,
+                }}
+              >
+                {assistSuggestion!.items.map((it, i) => (
+                  <li
+                    key={i}
+                    style={{
+                      display: 'flex',
+                      gap: 4,
+                      marginBottom: 4,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span style={{ flex: 1 }}>
+                      #{i + 1} {it.type}
+                      {it.labelHint ? ` · ${it.labelHint}` : ''}
+                      {it.score != null
+                        ? ` · ${Number(it.score).toFixed(2)}`
+                        : ''}
+                      {!it.classId ? ' · 待选类' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="lt-btn"
+                      disabled={is('assist-accept')}
+                      onClick={() => acceptAssistItems([i])}
+                    >
+                      接受
+                    </button>
+                    <button
+                      type="button"
+                      className="lt-btn"
+                      disabled={is('assist-reject')}
+                      onClick={() => rejectAssistItems([i])}
+                    >
+                      拒
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
             <h3>标注</h3>
@@ -2269,6 +2608,70 @@ function AnnotateInner() {
       </div>
     </div>
     {datasetPickerModal}
+    <Modal
+      open={batchOpen}
+      onClose={() => setBatchOpen(false)}
+      title="批量预标"
+    >
+      <p style={{ marginTop: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+        对当前数据集中尚无标注记录的成员跑 YOLO 检测建议（真实 ONNX）。完成后打开对应胶片条可见 AI 角标。
+      </p>
+      <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+        conf
+        <input
+          className="lt-input"
+          type="number"
+          min={0.01}
+          max={1}
+          step={0.05}
+          value={batchConf}
+          onChange={(e) => setBatchConf(Number(e.target.value))}
+          style={{ marginLeft: 8, width: 88 }}
+        />
+      </label>
+      <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+        iou
+        <input
+          className="lt-input"
+          type="number"
+          min={0.01}
+          max={1}
+          step={0.05}
+          value={batchIou}
+          onChange={(e) => setBatchIou(Number(e.target.value))}
+          style={{ marginLeft: 8, width: 88 }}
+        />
+      </label>
+      <label style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
+        最多张数
+        <input
+          className="lt-input"
+          type="number"
+          min={1}
+          max={100}
+          value={batchMax}
+          onChange={(e) => setBatchMax(Number(e.target.value))}
+          style={{ marginLeft: 8, width: 88 }}
+        />
+      </label>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+        <button
+          type="button"
+          className="lt-btn"
+          onClick={() => setBatchOpen(false)}
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          className="lt-btn lt-btn-primary"
+          disabled={is('assist-batch')}
+          onClick={submitBatch}
+        >
+          {is('assist-batch') ? '入队中…' : '开始'}
+        </button>
+      </div>
+    </Modal>
     </>
   )
 }
