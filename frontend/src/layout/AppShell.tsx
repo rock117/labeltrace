@@ -23,7 +23,13 @@ const nav: NavEntry[] = [
   { to: '/tags', label: '标签' },
   { to: '/datasets', label: '数据集' },
   { to: '/annotate', label: '标注台' },
-  { to: '/versions', label: '版本' },
+  {
+    label: '版本',
+    children: [
+      { to: '/versions', label: '版本列表' },
+      { to: '/versions/publish', label: '发布版本' },
+    ],
+  },
 ]
 
 /** 设备级侧栏分组展开偏好（与项目/会话无关） */
@@ -189,6 +195,8 @@ export function AppShell() {
                       <NavLink
                         key={child.to}
                         to={child.to}
+                        // /versions 勿前缀匹配 /versions/publish、/versions/:id
+                        end={child.to === '/versions'}
                         state={browseRootNav(child.to)}
                         className={({ isActive }) =>
                           isActive

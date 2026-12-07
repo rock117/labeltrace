@@ -12,6 +12,7 @@ import { DatasetsPage } from './pages/DatasetsPage'
 import { AnnotatePage } from './pages/AnnotatePage'
 import { VideoClassifyPage } from './pages/VideoClassifyPage'
 import { VersionsPage } from './pages/VersionsPage'
+import { PublishVersionPage } from './pages/PublishVersionPage'
 import { VersionDetailPage } from './pages/VersionDetailPage'
 import { useAppStore } from './store/appStore'
 import './styles/tokens.css'
@@ -38,8 +39,9 @@ export default function App() {
           <Route path="datasets" element={<DatasetsPage />} />
           <Route path="annotate/video" element={<VideoClassifyPage />} />
           <Route path="annotate" element={<AnnotatePage />} />
-          <Route path="versions" element={<VersionsPage />} />
+          <Route path="versions/publish" element={<PublishVersionPage />} />
           <Route path="versions/:versionId" element={<VersionDetailPage />} />
+          <Route path="versions" element={<VersionsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

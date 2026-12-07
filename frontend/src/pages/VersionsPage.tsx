@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { Dataset, Version, VersionsPage } from '../lib/types'
@@ -7,7 +7,6 @@ import { useActionPending } from '../hooks/useActionPending'
 import { useProjectRoles } from '../hooks/useProjectRoles'
 import { ListPager } from '../components/ListPager'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
-import { Modal } from '../components/Modal'
 import { RequireProject } from '../components/RequireProject'
 import { useAppStore } from '../store/appStore'
 import { appToast } from '../store/toastStore'
@@ -46,25 +45,9 @@ function VersionsInner() {
   const [versions, setVersions] = useState<Version[]>([])
   const [versionsTotal, setVersionsTotal] = useState(0)
   const [versionsPage, setVersionsPage] = useState(0)
-  const [publishOpen, setPublishOpen] = useState(false)
-  const [publishDatasetId, setPublishDatasetId] = useState('')
-  const [parentVersion, setParentVersion] = useState<Version | null>(null)
-  const [parentLoading, setParentLoading] = useState(false)
-  const [name, setName] = useState('')
-  const [note, setNote] = useState('')
-  const [splitMode, setSplitMode] = useState<'random' | 'preserve'>('random')
-  const [splitTrain, setSplitTrain] = useState(0.7)
-  const [splitVal, setSplitVal] = useState(0.2)
-  const [splitTest, setSplitTest] = useState(0.1)
-  const [splitSeed, setSplitSeed] = useState(42)
   const [loading, setLoading] = useState(true)
   const [listLoading, setListLoading] = useState(true)
-  const { is, run } = useActionPending()
-
-  const publishDataset = useMemo(
-    () => datasets.find((d) => d.id === publishDatasetId) ?? null,
-    [datasets, publishDatasetId],
-  )
+  const { is } = useActionPending()
 
   const setDatasetFilter = useCallback(
     (id: string) => {
@@ -79,27 +62,9 @@ function VersionsInner() {
     [datasets, projectId, setParams],
   )
 
-  const openPublish = () => {
-    const initial = filterDatasetId || datasets[0]?.id || ''
-    setPublishDatasetId(initial)
-    setName('')
-    setNote('')
-    setSplitMode('random')
-    setSplitTrain(0.7)
-    setSplitVal(0.2)
-    setSplitTest(0.1)
-    setSplitSeed(42)
-    setPublishOpen(true)
-  }
-
-  const closePublish = () => {
-    if (is('publish')) return
-    setPublishOpen(false)
-  }
-
-  const splitSum =
-    Math.round((splitTrain + splitVal + splitTest) * 1000) / 1000
-  const splitOk = Math.abs(splitSum - 1) < 0.001
+  const publishHref = filterDatasetId
+    ? `/versions/publish?dataset=${filterDatasetId}`
+    : '/versions/publish'
 
   const versionsPageCount = Math.max(
     1,
@@ -170,83 +135,6 @@ function VersionsInner() {
     void reloadVersions(0)
   }, [listLoading, reloadVersions])
 
-  useEffect(() => {
-    if (!publishOpen || !publishDatasetId) {
-      setParentVersion(null)
-      return
-    }
-    let cancelled = false
-    setParentLoading(true)
-    void api<VersionsPage>(
-      `/v1/datasets/${publishDatasetId}/versions?limit=1&offset=0`,
-    )
-      .then((page) => {
-        if (!cancelled) setParentVersion(page.items[0] ?? null)
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setParentVersion(null)
-          appToast.error(formatError(e))
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setParentLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [publishOpen, publishDatasetId])
-
-  const publish = async () => {
-    if (!publishDatasetId || !name.trim()) return
-    if (splitMode === 'random' && !splitOk) return
-    await run('publish', async () => {
-      try {
-        const parent = parentVersion?.id ?? null
-        const ver = await api<Version>(
-          `/v1/datasets/${publishDatasetId}/versions`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              name: name.trim(),
-              note: note.trim() || null,
-              parent_id: parent,
-              split_mode: splitMode,
-              split_train: splitTrain,
-              split_val: splitVal,
-              split_test: splitTest,
-              split_seed: splitSeed,
-            }),
-          },
-        )
-        const dsName = publishDataset?.name || ''
-        setStoredDataset(
-          { id: publishDatasetId, name: dsName },
-          { projectId },
-        )
-        setPublishOpen(false)
-        const counts = ver.change_summary?.split?.counts
-        appToast.success(
-          splitMode === 'preserve'
-            ? `已发版 ${ver.name}（保留工作区划分` +
-                (counts
-                  ? ` ${counts.train ?? 0}/${counts.val ?? 0}/${counts.test ?? 0}`
-                  : '') +
-                `）`
-            : `已发版 ${ver.name}（${ver.entry_count} 条）· 按 ${splitTrain}/${splitVal}/${splitTest} 随机划分`,
-        )
-        // 发版后切到该数据集过滤，便于立刻看到新版本
-        if (filterDatasetId !== publishDatasetId) {
-          setParams({ dataset: publishDatasetId }, { replace: true })
-        } else {
-          await reloadVersions()
-        }
-      } catch (e) {
-        appToast.error(formatError(e))
-      }
-    })
-  }
-
   if (listLoading && versions.length === 0) return <LoadingBlock />
 
   if (!listLoading && datasets.length === 0) {
@@ -267,7 +155,7 @@ function VersionsInner() {
     <div>
       <div className="lt-page-head">
         <div>
-          <h1>版本</h1>
+          <h1>版本列表</h1>
           <div
             style={{
               display: 'flex',
@@ -297,7 +185,7 @@ function VersionsInner() {
             </select>
           </div>
           <p>
-            列出本项目全部已发版本。可按数据集过滤；点某一行进入版本详情。发版请用右上角按钮。
+            列出本项目全部已发版本。可按数据集过滤；点某一行进入版本详情。发版请用侧栏「发布版本」。
           </p>
         </div>
         <div
@@ -317,13 +205,9 @@ function VersionsInner() {
             </Link>
           ) : null}
           {isOwner ? (
-            <button
-              type="button"
-              className="lt-btn lt-btn-primary"
-              onClick={openPublish}
-            >
+            <Link to={publishHref} className="lt-btn lt-btn-primary">
               发布版本
-            </button>
+            </Link>
           ) : null}
         </div>
       </div>
@@ -342,234 +226,6 @@ function VersionsInner() {
         </p>
       ) : null}
 
-      <Modal
-        open={publishOpen}
-        title="发布版本"
-        onClose={closePublish}
-        footer={
-          <>
-            <button
-              type="button"
-              className="lt-btn"
-              disabled={is('publish')}
-              onClick={closePublish}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              className="lt-btn lt-btn-primary"
-              disabled={
-                is('publish') ||
-                !publishDatasetId ||
-                !name.trim() ||
-                (splitMode === 'random' && !splitOk)
-              }
-              onClick={() => void publish()}
-            >
-              {is('publish') ? '发版中…' : '发布'}
-            </button>
-          </>
-        }
-      >
-        <div style={{ display: 'grid', gap: 12 }}>
-          <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-            <span style={{ color: 'var(--lt-fg-muted)' }}>数据集</span>
-            <select
-              className="lt-select"
-              value={publishDatasetId}
-              onChange={(e) => setPublishDatasetId(e.target.value)}
-              aria-label="选择要发版的数据集"
-            >
-              <option value="" disabled>
-                选择数据集…
-              </option>
-              {datasets.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-            <span style={{ color: 'var(--lt-fg-muted)' }}>版本名</span>
-            <input
-              className="lt-input"
-              placeholder="如 v1"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoFocus
-            />
-          </label>
-          <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-            <span style={{ color: 'var(--lt-fg-muted)' }}>备注（可选）</span>
-            <input
-              className="lt-input"
-              placeholder="本次发版说明"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </label>
-          <fieldset style={{ margin: 0, border: 'none', padding: 0 }}>
-            <legend
-              style={{
-                fontSize: 13,
-                color: 'var(--lt-fg-muted)',
-                marginBottom: 6,
-              }}
-            >
-              划分方式
-            </legend>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <label
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  alignItems: 'flex-start',
-                  fontSize: 13,
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="radio"
-                  name="splitMode"
-                  checked={splitMode === 'random'}
-                  onChange={() => setSplitMode('random')}
-                  style={{ marginTop: 3 }}
-                />
-                <span>
-                  <strong>按比例随机划分</strong>
-                  <span style={{ color: 'var(--lt-fg-subtle)' }}>
-                    （手建标注主路径）
-                  </span>
-                </span>
-              </label>
-              <label
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  alignItems: 'flex-start',
-                  fontSize: 13,
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="radio"
-                  name="splitMode"
-                  checked={splitMode === 'preserve'}
-                  onChange={() => setSplitMode('preserve')}
-                  style={{ marginTop: 3 }}
-                />
-                <span>
-                  <strong>保留工作区已有划分</strong>
-                  <span style={{ color: 'var(--lt-fg-subtle)' }}>
-                    （YOLO 导入 / 服务器加载的 train·val·test）
-                  </span>
-                </span>
-              </label>
-            </div>
-          </fieldset>
-          {splitMode === 'random' ? (
-            <div>
-              <div
-                style={{
-                  fontSize: 13,
-                  color: 'var(--lt-fg-muted)',
-                  marginBottom: 6,
-                }}
-              >
-                划分比例（之和须为 1）
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                }}
-              >
-                <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                  train
-                  <input
-                    className="lt-input"
-                    type="number"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={splitTrain}
-                    onChange={(e) => setSplitTrain(Number(e.target.value))}
-                    style={{ width: 72, marginLeft: 6 }}
-                  />
-                </label>
-                <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                  val
-                  <input
-                    className="lt-input"
-                    type="number"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={splitVal}
-                    onChange={(e) => setSplitVal(Number(e.target.value))}
-                    style={{ width: 72, marginLeft: 6 }}
-                  />
-                </label>
-                <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                  test
-                  <input
-                    className="lt-input"
-                    type="number"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={splitTest}
-                    onChange={(e) => setSplitTest(Number(e.target.value))}
-                    style={{ width: 72, marginLeft: 6 }}
-                  />
-                </label>
-                <label style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                  seed
-                  <input
-                    className="lt-input"
-                    type="number"
-                    value={splitSeed}
-                    onChange={(e) => setSplitSeed(Number(e.target.value))}
-                    style={{ width: 80, marginLeft: 6 }}
-                  />
-                </label>
-              </div>
-            </div>
-          ) : (
-            <p
-              style={{
-                margin: 0,
-                fontSize: 13,
-                color: 'var(--lt-fg-subtle)',
-              }}
-            >
-              将冻结当前工作区每张图的 train/val/test。若仍有未划分成员，发版会失败。
-            </p>
-          )}
-          <p
-            style={{
-              margin: 0,
-              fontSize: 13,
-              color: 'var(--lt-fg-subtle)',
-            }}
-          >
-            父版本：
-            {parentLoading
-              ? '加载中…'
-              : (parentVersion?.name ?? '（首版无父）')}
-            {splitMode === 'random'
-              ? ` · 比例之和 ${splitSum}${!splitOk ? '（请调整为 1）' : ''}`
-              : ' · 保留已有划分'}
-            {' · '}
-            未提交完会被拒绝
-          </p>
-        </div>
-      </Modal>
-
       <section className="lt-panel" style={{ padding: '0.85rem' }}>
         {loading && versionsTotal === 0 ? (
           <LoadingBlock />
@@ -578,18 +234,14 @@ function VersionsInner() {
             title="尚无版本"
             description={
               filterDatasetId
-                ? '该数据集还没有发版。点右上角「发布版本」。'
-                : '本项目还没有发版。点右上角「发布版本」选择数据集后发布。'
+                ? '该数据集还没有发版。可前往「发布版本」。'
+                : '本项目还没有发版。可前往「发布版本」选择数据集后发布。'
             }
             action={
               isOwner ? (
-                <button
-                  type="button"
-                  className="lt-btn lt-btn-primary"
-                  onClick={openPublish}
-                >
+                <Link to={publishHref} className="lt-btn lt-btn-primary">
                   发布版本
-                </button>
+                </Link>
               ) : undefined
             }
           />
