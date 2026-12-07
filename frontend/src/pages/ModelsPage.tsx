@@ -39,6 +39,7 @@ function ModelsInner() {
   const [items, setItems] = useState<MlModel[]>([])
   const [loading, setLoading] = useState(true)
   const [importName, setImportName] = useState('')
+  const [importDesc, setImportDesc] = useState('')
   const [trains, setTrains] = useState<TrainingRun[]>([])
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE))
@@ -99,6 +100,7 @@ function ModelsInner() {
         const fd = new FormData()
         fd.append('file', file)
         if (importName.trim()) fd.append('name', importName.trim())
+        if (importDesc.trim()) fd.append('desc', importDesc.trim())
         const token = getToken()
         const res = await fetch(`/api/v1/projects/${projectId}/models/import`, {
           method: 'POST',
@@ -110,6 +112,7 @@ function ModelsInner() {
           throw new Error(text || res.statusText)
         }
         setImportName('')
+        setImportDesc('')
         if (fileRef.current) fileRef.current.value = ''
         appToast.success('模型已导入')
         await reload(0, true)
@@ -202,6 +205,14 @@ function ModelsInner() {
               disabled={is('import')}
             />
             <input
+              className="lt-input"
+              placeholder="说明（可选）"
+              value={importDesc}
+              onChange={(e) => setImportDesc(e.target.value)}
+              style={{ maxWidth: 280 }}
+              disabled={is('import')}
+            />
+            <input
               ref={fileRef}
               type="file"
               accept=".pt,.pth,.onnx,.bin,*"
@@ -275,6 +286,7 @@ function ModelsInner() {
                 <thead>
                   <tr>
                     <th>名称</th>
+                    <th>说明</th>
                     <th>来源</th>
                     <th>指标</th>
                     <th>时间</th>
@@ -285,6 +297,7 @@ function ModelsInner() {
                   {items.map((m) => (
                     <tr key={m.id}>
                       <td>{modelDisplayName(m)}</td>
+                      <td style={{ fontSize: 12, maxWidth: 240 }}>{m.desc || '—'}</td>
                       <td>{sourceLabel(m.source)}</td>
                       <td className="mono" style={{ fontSize: 12 }}>
                         {m.metrics && typeof m.metrics.map50 === 'number'

@@ -371,6 +371,7 @@ export type MlModel = {
   classes: { id?: string; name?: string }[]
   metrics: Record<string, unknown> | null
   notes: string | null
+  desc: string | null
   created_by: string
   created_at: string
   files: MlModelFile[]

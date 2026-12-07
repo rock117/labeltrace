@@ -73,6 +73,7 @@ class ModelOut(BaseModel):
     classes: list[Any]
     metrics: dict[str, Any] | None
     notes: str | None
+    desc: str | None = None
     created_by: str
     created_at: datetime
     files: list[ModelFileOut] = []
@@ -201,6 +202,7 @@ def _model_out(m: MlModel, files: list[ModelFileOut] | None = None) -> ModelOut:
         classes=list(m.classes or []),
         metrics=m.metrics,
         notes=m.notes,
+        desc=m.desc,
         created_by=m.created_by,
         created_at=m.created_at,
         files=files or [],
@@ -363,6 +365,7 @@ async def import_model(
     file: UploadFile = File(...),
     name: Annotated[str | None, Form()] = None,
     notes: Annotated[str | None, Form()] = None,
+    desc: Annotated[str | None, Form()] = None,
 ) -> ModelOut:
     raw = await file.read()
     if not raw:
@@ -392,6 +395,7 @@ async def import_model(
         format=ext,
         classes=[],
         notes=(notes or "").strip() or None,
+        desc=(desc or "").strip() or None,
         created_by=user.id,
     )
     db.add(model)

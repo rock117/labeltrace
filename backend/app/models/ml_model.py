@@ -15,7 +15,7 @@ from app.db.base import Base, SoftDeleteMixin
 _TABLE = (
     "项目级模型注册表：外部导入或训练产物。"
     "主键：id。"
-    "索引：project_id、training_run_id、version_id。"
+    "索引：project_id、training_run_id、version_id。desc 无索引。"
     "关系：project_id → projects.id ON DELETE RESTRICT；"
     "version_id → dataset_versions.id ON DELETE SET NULL；"
     "training_run_id → training_runs.id ON DELETE SET NULL；"
@@ -92,7 +92,13 @@ class MlModel(SoftDeleteMixin, Base):
     metrics: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB, nullable=True, comment="指标快照，可空"
     )
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True, comment="备注，可空")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True, comment="备注，可空；无索引")
+    desc: Mapped[str | None] = mapped_column(
+        "desc",
+        Text,
+        nullable=True,
+        comment="模型说明，可空；无索引",
+    )
     created_by: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
