@@ -34,7 +34,6 @@ import {
 } from '../lib/annStatus'
 import {
   resolveToolbarTools,
-  toolHint,
   type AnnotationToolType,
 } from '../annotation/toolRegistry'
 import { AnnotatorCanvas, classColorCss } from '../annotation/AnnotatorCanvas'
@@ -179,6 +178,10 @@ function AnnotateInner() {
   const [assistSuggestion, setAssistSuggestion] =
     useState<AssistSuggestion | null>(null)
   const [assistFlags, setAssistFlags] = useState<Record<string, boolean>>({})
+  /** 右侧：标注（类/shapes）| 建议（AI） */
+  const [sidePanelTab, setSidePanelTab] = useState<'annotate' | 'assist'>(
+    'annotate',
+  )
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchConf, setBatchConf] = useState(0.25)
   const [batchIou, setBatchIou] = useState(0.45)
@@ -599,6 +602,9 @@ function AnnotateInner() {
       baselineKeyRef.current = shapesKey(loaded)
       setSelectedShape(null)
       setAssistSuggestion(sug)
+      setSidePanelTab(
+        sug && sug.items.length > 0 ? 'assist' : 'annotate',
+      )
       setDirty(false)
       dirtyRef.current = false
       resetShapeHistory()
@@ -1451,6 +1457,7 @@ function AnnotateInner() {
         const sug = await suggestImage(dataset.id, asset.id)
         setAssistSuggestion(sug)
         setAssistFlags((f) => ({ ...f, [asset.id]: true }))
+        setSidePanelTab('assist')
         appToast.success(
           sug.items.length ? `本图建议 ${sug.items.length} 条` : '无检测结果',
         )
@@ -1479,6 +1486,7 @@ function AnnotateInner() {
         )
         setAssistSuggestion(sug)
         setAssistFlags((f) => ({ ...f, [asset.id]: true }))
+        setSidePanelTab('assist')
       } catch (e) {
         logError('assist_suggest_click_failed', e, {
           datasetId: dataset.id,
@@ -2153,7 +2161,7 @@ function AnnotateInner() {
         <div className="lt-annotate-canvas-col">
           {!editLocked && tools.length > 0 ? (
             <div
-              className="lt-annotate-toolbar"
+              className="lt-annotate-toolrail"
               role="toolbar"
               aria-label="标注工具"
             >
@@ -2161,446 +2169,476 @@ function AnnotateInner() {
                 <button
                   key={t.type}
                   type="button"
-                  className={`lt-annotate-tool${activeTool === t.type ? ' active' : ''}`}
-                  onClick={() => setActiveTool(t.type)}
-                  title={t.shortcut ? `${t.hint}（${t.shortcut}）` : t.hint}
+                  className={`lt-annotate-tool${activeTool === t.type && !assistClickMode ? ' active' : ''}`}
+                  onClick={() => {
+                    setAssistClickMode(false)
+                    setActiveTool(t.type)
+                  }}
+                  title={
+                    t.shortcut
+                      ? `${t.label} · ${t.hint}（${t.shortcut}）`
+                      : `${t.label} · ${t.hint}`
+                  }
                 >
-                  {t.shortcut ? (
-                    <span className="lt-ann-key">{t.shortcut}</span>
-                  ) : null}
-                  {t.label}
+                  <span className="lt-ann-key">
+                    {t.shortcut ?? t.label.slice(0, 1)}
+                  </span>
                 </button>
               ))}
-              {activeTool === 'mask' ? (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    gap: 6,
-                    alignItems: 'center',
-                    marginLeft: 8,
-                    fontSize: 12,
-                    color: 'var(--lt-fg-muted)',
-                  }}
-                >
+              <div className="lt-annotate-toolrail-sep" aria-hidden />
+              <button
+                type="button"
+                className={`lt-annotate-tool${assistClickMode ? ' active' : ''}`}
+                disabled={is('assist-click')}
+                onClick={() => setAssistClickMode((v) => !v)}
+                title="智能点选：在目标上点击（S）"
+              >
+                <span className="lt-ann-key">S</span>
+              </button>
+              {activeTool === 'mask' && !assistClickMode ? (
+                <div className="lt-annotate-brush-dock">
                   <button
                     type="button"
                     className={`lt-annotate-tool${brushMode === 'paint' ? ' active' : ''}`}
                     onClick={() => setBrushMode('paint')}
+                    title="画笔"
                   >
-                    画笔
+                    <span className="lt-ann-key">✎</span>
                   </button>
                   <button
                     type="button"
                     className={`lt-annotate-tool${brushMode === 'erase' ? ' active' : ''}`}
                     onClick={() => setBrushMode('erase')}
+                    title="橡皮"
                   >
-                    橡皮
+                    <span className="lt-ann-key">⌫</span>
                   </button>
-                  <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                    粗细
-                    <input
-                      className="lt-input"
-                      type="range"
-                      min={4}
-                      max={48}
-                      value={brushWidth}
-                      onChange={(e) => setBrushWidth(Number(e.target.value))}
-                      style={{ width: 88 }}
-                    />
-                    <span className="mono">{brushWidth}</span>
-                  </label>
-                </span>
+                  <input
+                    className="lt-input"
+                    type="range"
+                    min={4}
+                    max={48}
+                    value={brushWidth}
+                    onChange={(e) => setBrushWidth(Number(e.target.value))}
+                    title={`笔刷粗细 ${brushWidth}`}
+                    aria-label="笔刷粗细"
+                  />
+                </div>
               ) : null}
-              <span
-                style={{
-                  marginLeft: 8,
-                  fontSize: 11,
-                  color: 'var(--lt-fg-muted)',
-                }}
-                title={toolHint(tools, activeTool)}
+              <div
+                className="lt-annotate-toolrail-hint"
+                title="A/D 翻图 · N 下一未标 · Ctrl+Z/Y · Ctrl+C/V · 1-9 类别 · Del · 有建议时 Space/Esc"
               >
-                {toolHint(tools, activeTool)}
-              </span>
-              {!editLocked ? (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    gap: 6,
-                    marginLeft: 12,
-                    alignItems: 'center',
-                  }}
-                >
-                  <button
-                    type="button"
-                    className={`lt-annotate-tool${assistClickMode ? ' active' : ''}`}
-                    disabled={is('assist-click')}
-                    onClick={() => setAssistClickMode((v) => !v)}
-                    title="智能点选：在目标上点击"
-                  >
-                    {is('assist-click') ? '点选中…' : '智能点选'}
-                  </button>
-                  <button
-                    type="button"
-                    className="lt-annotate-tool"
-                    disabled={is('assist-image')}
-                    onClick={runSuggestImage}
-                    title="对本图跑检测建议"
-                  >
-                    {is('assist-image') ? '建议中…' : '本图建议'}
-                  </button>
-                  <button
-                    type="button"
-                    className="lt-annotate-tool"
-                    onClick={() => setBatchOpen(true)}
-                    title="批量预标未标注成员"
-                  >
-                    批量预标…
-                  </button>
-                </span>
-              ) : null}
-              <span
-                style={{
-                  marginLeft: 'auto',
-                  fontSize: 11,
-                  color: 'var(--lt-fg-subtle)',
-                }}
-                title="A/D 翻图 · N 下一未标 · Ctrl+Z/Y 撤销重做 · Ctrl+C/V 复制粘贴 · 1-9 类别 · Del 删除 · 有建议时 Space 全接受 / Esc 拒绝"
-              >
-                A/D 翻图 · N 未标 · ⌘Z/Y · ⌘C/V · 1–9 · Del
-              </span>
+                A/D
+              </div>
             </div>
           ) : null}
-          <div className="lt-annotate-canvas-wrap">
-            {imageUrl && asset ? (
-              <AnnotatorCanvas
-                imageUrl={imageUrl}
-                naturalWidth={nw}
-                naturalHeight={nh}
-                shapes={shapes}
-                classes={classes}
-                activeClassId={activeClassId}
-                activeTool={activeTool}
-                readOnly={editLocked}
-                selectedIndex={selectedShape}
-                onSelect={setSelectedShape}
-                onChange={markShapes}
-                brushWidth={brushWidth}
-                brushMode={brushMode}
-                assistItems={(assistSuggestion?.items ?? []) as AssistItem[]}
-                assistClickMode={assistClickMode && !editLocked}
-                onAssistPoint={onAssistPoint}
-              />
-            ) : (
-              <LoadingBlock />
-            )}
+          <div className="lt-annotate-canvas-main">
+            <div className="lt-annotate-canvas-wrap">
+              {imageUrl && asset ? (
+                <AnnotatorCanvas
+                  imageUrl={imageUrl}
+                  naturalWidth={nw}
+                  naturalHeight={nh}
+                  shapes={shapes}
+                  classes={classes}
+                  activeClassId={activeClassId}
+                  activeTool={activeTool}
+                  readOnly={editLocked}
+                  selectedIndex={selectedShape}
+                  onSelect={setSelectedShape}
+                  onChange={markShapes}
+                  brushWidth={brushWidth}
+                  brushMode={brushMode}
+                  assistItems={(assistSuggestion?.items ?? []) as AssistItem[]}
+                  assistClickMode={assistClickMode && !editLocked}
+                  onAssistPoint={onAssistPoint}
+                />
+              ) : (
+                <LoadingBlock />
+              )}
+            </div>
           </div>
         </div>
 
         <aside className="lt-annotate-side" aria-label="类别与标注">
-          <div className="lt-ann-section">
-            <h3>{activeTool === 'classification' ? '整图标签' : '类别'}</h3>
-            {selectedShape != null &&
-            activeTool !== 'classification' &&
-            !editLocked ? (
-              <p
-                style={{
-                  margin: '0 0 6px',
-                  fontSize: 11,
-                  color: 'var(--lt-fg-subtle)',
-                }}
-              >
-                点类别可改选中标注的类
-              </p>
-            ) : null}
-            {classes.length === 0 ? (
-              <p style={{ margin: 0, color: 'var(--lt-fg-subtle)', fontSize: 12 }}>
-                本集未启用类别。请到 YOLO类别 / 数据集页配置。
-              </p>
-            ) : (
-              <div style={{ display: 'grid', gap: 4 }}>
-                {classes.map((c, i) => {
-                  const tagged = shapes.some(
-                    (s) =>
-                      s.type === 'classification' && s.classId === c.id,
-                  )
-                  const selectedCls =
-                    selectedShape != null
-                      ? shapes[selectedShape]?.classId === c.id
-                      : false
-                  const active =
-                    activeTool === 'classification'
-                      ? tagged
-                      : selectedShape != null
-                        ? selectedCls
-                        : activeClassId === c.id
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className={`lt-btn lt-annotate-class${active ? ' active' : ''}`}
-                      disabled={editLocked}
-                      style={{
-                        borderLeft: `3px solid ${classColorCss(c, i)}`,
-                      }}
-                      onClick={() =>
-                        !editLocked && toggleClassification(c.id)
-                      }
-                    >
-                      <span className="mono" style={{ opacity: 0.7 }}>
-                        {i + 1}
-                      </span>{' '}
-                      {c.name}
-                      {activeTool === 'classification' && tagged ? (
-                        <span style={{ marginLeft: 'auto', fontSize: 12 }}>
-                          ✓
-                        </span>
-                      ) : null}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
+          <div className="lt-annotate-side-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidePanelTab === 'annotate'}
+              className={`lt-annotate-side-tab${sidePanelTab === 'annotate' ? ' active' : ''}`}
+              onClick={() => setSidePanelTab('annotate')}
+            >
+              标注
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidePanelTab === 'assist'}
+              className={`lt-annotate-side-tab${sidePanelTab === 'assist' ? ' active' : ''}`}
+              onClick={() => setSidePanelTab('assist')}
+            >
+              建议
+              {(assistSuggestion?.items?.length ?? 0) > 0 ? (
+                <span className="lt-annotate-side-tab-badge">
+                  {assistSuggestion!.items.length}
+                </span>
+              ) : null}
+            </button>
           </div>
-
-          {!editLocked && (assistSuggestion?.items?.length ?? 0) > 0 ? (
-            <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
-              <h3>AI 建议（{assistSuggestion!.items.length}）</h3>
-              <p
-                style={{
-                  margin: '0 0 6px',
-                  fontSize: 11,
-                  color: 'var(--lt-fg-subtle)',
-                }}
-              >
-                虚线为建议；Space 全接受 · Esc 全拒绝；无 class 时用当前类别
-              </p>
-              <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-                <button
-                  type="button"
-                  className="lt-btn lt-btn-primary"
-                  disabled={is('assist-accept')}
-                  onClick={() => acceptAssistItems(null)}
-                >
-                  {is('assist-accept') ? '采纳中…' : '全部接受'}
-                </button>
-                <button
-                  type="button"
-                  className="lt-btn"
-                  disabled={is('assist-reject')}
-                  onClick={() => rejectAssistItems(null)}
-                >
-                  全部拒绝
-                </button>
-              </div>
-              <ul
-                style={{
-                  margin: 0,
-                  padding: 0,
-                  listStyle: 'none',
-                  fontSize: 12,
-                }}
-              >
-                {assistSuggestion!.items.map((it, i) => (
-                  <li
-                    key={i}
-                    style={{
-                      display: 'flex',
-                      gap: 4,
-                      marginBottom: 4,
-                      alignItems: 'center',
-                    }}
-                  >
-                    <span style={{ flex: 1 }}>
-                      #{i + 1} {it.type}
-                      {it.labelHint ? ` · ${it.labelHint}` : ''}
-                      {it.score != null
-                        ? ` · ${Number(it.score).toFixed(2)}`
-                        : ''}
-                      {!it.classId ? ' · 待选类' : ''}
-                    </span>
-                    <button
-                      type="button"
-                      className="lt-btn"
-                      disabled={is('assist-accept')}
-                      onClick={() => acceptAssistItems([i])}
-                    >
-                      接受
-                    </button>
-                    <button
-                      type="button"
-                      className="lt-btn"
-                      disabled={is('assist-reject')}
-                      onClick={() => rejectAssistItems([i])}
-                    >
-                      拒
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
-            <h3>标注</h3>
-            {shapes.length === 0 ? (
-              <p style={{ margin: 0, color: 'var(--lt-fg-subtle)', fontSize: 12 }}>
-                {editLocked
-                  ? readOnly
-                    ? '快照中无标注'
-                    : '只读不可编辑'
-                  : '选工具后在画布绘制；选中后可改/删'}
-              </p>
-            ) : (
-              <ul
-                style={{
-                  margin: 0,
-                  padding: 0,
-                  listStyle: 'none',
-                  fontSize: 12,
-                }}
-              >
-                {shapes.map((s, i) => {
-                  const cls = classes.find((c) => c.id === s.classId)
-                  const idx = classes.findIndex((c) => c.id === s.classId)
-                  const on = selectedShape === i
-                  return (
-                    <li
-                      key={i}
+          <div className="lt-annotate-side-body">
+            {sidePanelTab === 'annotate' ? (
+              <>
+                <div className="lt-ann-section">
+                  <h3>
+                    {activeTool === 'classification' ? '整图标签' : '类别'}
+                  </h3>
+                  {selectedShape != null &&
+                  activeTool !== 'classification' &&
+                  !editLocked ? (
+                    <p
                       style={{
-                        display: 'flex',
-                        gap: 4,
-                        marginBottom: 4,
-                        alignItems: 'stretch',
+                        margin: '0 0 6px',
+                        fontSize: 11,
+                        color: 'var(--lt-fg-subtle)',
                       }}
                     >
+                      点类别可改选中标注的类
+                    </p>
+                  ) : null}
+                  {classes.length === 0 ? (
+                    <p
+                      style={{
+                        margin: 0,
+                        color: 'var(--lt-fg-subtle)',
+                        fontSize: 12,
+                      }}
+                    >
+                      本集未启用类别。请到 YOLO类别 / 数据集页配置。
+                    </p>
+                  ) : (
+                    <div style={{ display: 'grid', gap: 4 }}>
+                      {classes.map((c, i) => {
+                        const tagged = shapes.some(
+                          (s) =>
+                            s.type === 'classification' && s.classId === c.id,
+                        )
+                        const selectedCls =
+                          selectedShape != null
+                            ? shapes[selectedShape]?.classId === c.id
+                            : false
+                        const active =
+                          activeTool === 'classification'
+                            ? tagged
+                            : selectedShape != null
+                              ? selectedCls
+                              : activeClassId === c.id
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`lt-btn lt-annotate-class${active ? ' active' : ''}`}
+                            disabled={editLocked}
+                            style={{
+                              borderLeft: `3px solid ${classColorCss(c, i)}`,
+                            }}
+                            onClick={() =>
+                              !editLocked && toggleClassification(c.id)
+                            }
+                          >
+                            <span className="mono" style={{ opacity: 0.7 }}>
+                              {i + 1}
+                            </span>{' '}
+                            {c.name}
+                            {activeTool === 'classification' && tagged ? (
+                              <span
+                                style={{ marginLeft: 'auto', fontSize: 12 }}
+                              >
+                                ✓
+                              </span>
+                            ) : null}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
+                  <h3>本图（{shapes.length}）</h3>
+                  {shapes.length === 0 ? (
+                    <p
+                      style={{
+                        margin: 0,
+                        color: 'var(--lt-fg-subtle)',
+                        fontSize: 12,
+                      }}
+                    >
+                      {editLocked
+                        ? readOnly
+                          ? '快照中无标注'
+                          : '只读不可编辑'
+                        : '左侧选工具后在画布绘制'}
+                    </p>
+                  ) : (
+                    <ul
+                      style={{
+                        margin: 0,
+                        padding: 0,
+                        listStyle: 'none',
+                        fontSize: 12,
+                      }}
+                    >
+                      {shapes.map((s, i) => {
+                        const cls = classes.find((c) => c.id === s.classId)
+                        const idx = classes.findIndex((c) => c.id === s.classId)
+                        const on = selectedShape === i
+                        return (
+                          <li
+                            key={i}
+                            style={{
+                              display: 'flex',
+                              gap: 4,
+                              marginBottom: 4,
+                              alignItems: 'stretch',
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="lt-btn"
+                              style={{
+                                flex: 1,
+                                justifyContent: 'flex-start',
+                                background: on
+                                  ? 'var(--lt-accent-soft)'
+                                  : undefined,
+                              }}
+                              onClick={() => setSelectedShape(i)}
+                            >
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: 2,
+                                  background: classColorCss(
+                                    cls,
+                                    idx >= 0 ? idx : i,
+                                  ),
+                                  marginRight: 6,
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <span style={{ textAlign: 'left' }}>
+                                {cls?.name ?? s.classId.slice(0, 8)} ·{' '}
+                                {shapeSummary(s)}
+                              </span>
+                            </button>
+                            {!editLocked ? (
+                              <button
+                                type="button"
+                                className="lt-btn lt-btn-danger"
+                                title="删除"
+                                style={{ padding: '0 0.45rem' }}
+                                onClick={() => {
+                                  markShapes(
+                                    shapesRef.current.filter((_, j) => j !== i),
+                                  )
+                                  if (selectedShape === i) setSelectedShape(null)
+                                  else if (
+                                    selectedShape != null &&
+                                    selectedShape > i
+                                  ) {
+                                    setSelectedShape(selectedShape - 1)
+                                  }
+                                }}
+                              >
+                                ×
+                              </button>
+                            ) : null}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                  {!editLocked ? (
+                    <div className="lt-annotate-edit-row">
                       <button
                         type="button"
                         className="lt-btn"
-                        style={{
-                          flex: 1,
-                          justifyContent: 'flex-start',
-                          background: on
-                            ? 'var(--lt-accent-soft)'
-                            : undefined,
-                        }}
-                        onClick={() => setSelectedShape(i)}
+                        onClick={undoShapes}
+                        title="Ctrl+Z"
                       >
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            width: 8,
-                            height: 8,
-                            borderRadius: 2,
-                            background: classColorCss(
-                              cls,
-                              idx >= 0 ? idx : i,
-                            ),
-                            marginRight: 6,
-                            flexShrink: 0,
-                          }}
-                        />
-                        <span style={{ textAlign: 'left' }}>
-                          {cls?.name ?? s.classId.slice(0, 8)} ·{' '}
-                          {shapeSummary(s)}
-                        </span>
+                        撤销
                       </button>
-                      {!editLocked ? (
-                        <button
-                          type="button"
-                          className="lt-btn lt-btn-danger"
-                          title="删除"
-                          style={{ padding: '0 0.45rem' }}
-                          onClick={() => {
-                            markShapes(
-                              shapesRef.current.filter((_, j) => j !== i),
-                            )
-                            if (selectedShape === i) setSelectedShape(null)
-                            else if (
-                              selectedShape != null &&
-                              selectedShape > i
-                            ) {
-                              setSelectedShape(selectedShape - 1)
-                            }
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        onClick={redoShapes}
+                        title="Ctrl+Y"
+                      >
+                        重做
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        onClick={copySelected}
+                        title="Ctrl+C"
+                      >
+                        复制
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        onClick={pasteClipboard}
+                        title="Ctrl+V"
+                      >
+                        粘贴
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn lt-btn-danger"
+                        disabled={shapes.length === 0}
+                        onClick={deleteSelectedShape}
+                      >
+                        {selectedShape != null ? '删除' : '删末'}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="lt-annotate-side-foot">
+                  {lineage?.mediaKind === 'frame' ? (
+                    <>
+                      帧 {lineage.frameIndex ?? '—'} · 视频{' '}
+                      <span className="mono">
+                        {lineage.parentVideoId?.slice(0, 8)}…
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {lineage?.mediaKind || asset?.media_kind}
+                      {lineage?.origin ? ` · ${lineage.origin}` : ''}
+                    </>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="lt-ann-section">
+                {(assistSuggestion?.items?.length ?? 0) > 0 ? (
+                  <>
+                    <h3>AI 建议（{assistSuggestion!.items.length}）</h3>
+                    <p
+                      style={{
+                        margin: '0 0 6px',
+                        fontSize: 11,
+                        color: 'var(--lt-fg-subtle)',
+                      }}
+                    >
+                      画布虚线为建议；Space 全接受 · Esc 全拒绝；无类别时用当前类
+                    </p>
+                    <div
+                      style={{ display: 'flex', gap: 6, marginBottom: 8 }}
+                    >
+                      <button
+                        type="button"
+                        className="lt-btn lt-btn-primary"
+                        disabled={editLocked || is('assist-accept')}
+                        onClick={() => acceptAssistItems(null)}
+                      >
+                        {is('assist-accept') ? '采纳中…' : '全部接受'}
+                      </button>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={editLocked || is('assist-reject')}
+                        onClick={() => rejectAssistItems(null)}
+                      >
+                        全部拒绝
+                      </button>
+                    </div>
+                    <ul
+                      style={{
+                        margin: 0,
+                        padding: 0,
+                        listStyle: 'none',
+                        fontSize: 12,
+                      }}
+                    >
+                      {assistSuggestion!.items.map((it, i) => (
+                        <li
+                          key={i}
+                          style={{
+                            display: 'flex',
+                            gap: 4,
+                            marginBottom: 4,
+                            alignItems: 'center',
                           }}
                         >
-                          ×
+                          <span style={{ flex: 1 }}>
+                            #{i + 1} {it.type}
+                            {it.labelHint ? ` · ${it.labelHint}` : ''}
+                            {it.score != null
+                              ? ` · ${Number(it.score).toFixed(2)}`
+                              : ''}
+                            {!it.classId ? ' · 待选类' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            className="lt-btn"
+                            disabled={editLocked || is('assist-accept')}
+                            onClick={() => acceptAssistItems([i])}
+                          >
+                            接受
+                          </button>
+                          <button
+                            type="button"
+                            className="lt-btn"
+                            disabled={editLocked || is('assist-reject')}
+                            onClick={() => rejectAssistItems([i])}
+                          >
+                            拒
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <>
+                    <h3>AI 建议</h3>
+                    <p
+                      style={{
+                        margin: '0 0 10px',
+                        fontSize: 12,
+                        color: 'var(--lt-fg-muted)',
+                      }}
+                    >
+                      {editLocked
+                        ? '只读模式下不可跑建议'
+                        : '对本图检测，或左侧点选工具（S）在目标上点击。结果出现在此，不与类别列表抢视线。'}
+                    </p>
+                    {!editLocked ? (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="lt-btn lt-btn-primary"
+                          disabled={is('assist-image')}
+                          onClick={runSuggestImage}
+                        >
+                          {is('assist-image') ? '建议中…' : '本图建议'}
                         </button>
-                      ) : null}
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-            {!editLocked ? (
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  marginTop: 8,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <button
-                  type="button"
-                  className="lt-btn"
-                  onClick={undoShapes}
-                  title="Ctrl+Z"
-                >
-                  撤销
-                </button>
-                <button
-                  type="button"
-                  className="lt-btn"
-                  onClick={redoShapes}
-                  title="Ctrl+Y"
-                >
-                  重做
-                </button>
-                <button
-                  type="button"
-                  className="lt-btn"
-                  onClick={copySelected}
-                  title="Ctrl+C"
-                >
-                  复制
-                </button>
-                <button
-                  type="button"
-                  className="lt-btn"
-                  onClick={pasteClipboard}
-                  title="Ctrl+V"
-                >
-                  粘贴
-                </button>
-                <button
-                  type="button"
-                  className="lt-btn lt-btn-danger"
-                  disabled={shapes.length === 0}
-                  onClick={deleteSelectedShape}
-                >
-                  {selectedShape != null ? '删除选中' : '删末条'}
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
-            <h3>来源</h3>
-            {lineage?.mediaKind === 'frame' ? (
-              <div style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
-                <div>
-                  视频{' '}
-                  <span className="mono">
-                    {lineage.parentVideoId?.slice(0, 8)}…
-                  </span>
-                </div>
-                <div>
-                  帧号 <strong>{lineage.frameIndex ?? '—'}</strong>
-                </div>
-              </div>
-            ) : (
-              <div style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
-                {lineage?.mediaKind || asset?.media_kind} · {lineage?.origin}
+                        <button
+                          type="button"
+                          className="lt-btn"
+                          onClick={() => setBatchOpen(true)}
+                        >
+                          批量预标…
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
             )}
           </div>

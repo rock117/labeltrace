@@ -908,7 +908,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 148px minmax(0, 1fr) 240px;
+  grid-template-columns: 148px minmax(0, 1fr) 268px;
   gap: 0;
 }
 
@@ -921,40 +921,72 @@
   min-width: 0;
   min-height: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: stretch;
   background: var(--lt-bg-canvas, var(--lt-bg-muted));
   border-left: 1px solid var(--lt-border);
   border-right: 1px solid var(--lt-border);
 }
 
-.lt-annotate-toolbar {
+/* 画布左侧竖条工具轨（Roboflow 风格：图标 + 快捷键，少文案） */
+.lt-annotate-toolrail {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
-  padding: 0.45rem 0.65rem;
-  border-bottom: 1px solid var(--lt-border);
-  background: var(--lt-bg-elevated);
+  width: 48px;
   flex-shrink: 0;
+  padding: 0.5rem 0.3rem;
+  border-right: 1px solid var(--lt-border);
+  background: var(--lt-bg-elevated);
+  overflow-y: auto;
+}
+
+.lt-annotate-toolrail-sep {
+  width: 22px;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--lt-border);
+  flex-shrink: 0;
+}
+
+.lt-annotate-toolrail-hint {
+  margin-top: auto;
+  padding: 4px 2px;
+  font-size: 9px;
+  line-height: 1.2;
+  color: var(--lt-fg-subtle);
+  text-align: center;
+  writing-mode: horizontal-tb;
+  max-width: 100%;
+  word-break: break-all;
 }
 
 .lt-annotate-tool {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0.35rem 0.55rem;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--lt-fg-muted);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
-.lt-annotate-tool:hover {
+.lt-annotate-tool:hover:not(:disabled) {
   color: var(--lt-fg);
   background: var(--lt-bg-muted);
+}
+
+.lt-annotate-tool:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .lt-annotate-tool.active {
@@ -966,15 +998,40 @@
 .lt-annotate-tool .lt-ann-key {
   display: inline-grid;
   place-items: center;
-  min-width: 1.25rem;
-  height: 1.25rem;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--lt-bg-muted);
-  border: 1px solid var(--lt-border);
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border-radius: 5px;
+  background: transparent;
+  border: none;
   font-family: var(--lt-font-mono);
-  font-size: 10px;
-  color: var(--lt-fg);
+  font-size: 12px;
+  font-weight: 700;
+  color: inherit;
+}
+
+.lt-annotate-brush-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  padding-top: 2px;
+}
+
+.lt-annotate-brush-dock .lt-input[type='range'] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 18px;
+  height: 72px;
+  padding: 0;
+}
+
+.lt-annotate-canvas-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .lt-annotate-canvas-wrap {
@@ -991,10 +1048,68 @@
   background: var(--lt-bg-elevated);
   border: none;
   border-radius: 0;
-  padding: 0.75rem 0.85rem;
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
   min-height: 0;
   max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.lt-annotate-side-tabs {
+  display: flex;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--lt-border);
+  background: var(--lt-bg);
+}
+
+.lt-annotate-side-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0.55rem 0.4rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--lt-fg-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lt-annotate-side-tab:hover {
+  color: var(--lt-fg);
+  background: var(--lt-bg-muted);
+}
+
+.lt-annotate-side-tab.active {
+  color: var(--lt-fg);
+  border-bottom-color: var(--lt-accent);
+}
+
+.lt-annotate-side-tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #c2410c;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--lt-font-mono);
+}
+
+.lt-annotate-side-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.75rem 0.85rem;
 }
 
 .lt-annotate-side h3 {
@@ -1009,6 +1124,27 @@
 .lt-annotate-side h3 + h3,
 .lt-annotate-side .lt-ann-section + .lt-ann-section {
   margin-top: 1rem;
+}
+
+.lt-annotate-edit-row {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.lt-annotate-edit-row .lt-btn {
+  padding: 0.25rem 0.45rem;
+  font-size: 12px;
+  min-height: 1.7rem;
+}
+
+.lt-annotate-side-foot {
+  margin-top: 1rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--lt-border);
+  font-size: 11px;
+  color: var(--lt-fg-subtle);
 }
 
 .lt-annotate-class {
