@@ -93,6 +93,8 @@ export function AnnotatorCanvas({
   >(null)
   const [polyDraft, setPolyDraft] = useState<[number, number][]>([])
   const [polyCursor, setPolyCursor] = useState<[number, number] | null>(null)
+  /** 贯穿图像 X/Y 的瞄准辅助线（图像坐标） */
+  const [guidePt, setGuidePt] = useState<[number, number] | null>(null)
   const [hoverClose, setHoverClose] = useState(false)
   const [brushDraft, setBrushDraft] = useState<[number, number][] | null>(null)
   /** 多边形/关键点：当前正在编辑的顶点下标 */
@@ -116,6 +118,7 @@ export function AnnotatorCanvas({
 
   useEffect(() => {
     setEditPoint(null)
+    setGuidePt(null)
   }, [selectedIndex, imageUrl])
 
   const byId = new Map(classes.map((c) => [c.id, c]))
@@ -478,11 +481,16 @@ export function AnnotatorCanvas({
       const dy = e.evt.clientY - panLast.current.y
       panLast.current = { x: e.evt.clientX, y: e.evt.clientY }
       setPan((p) => ({ x: p.x + dx, y: p.y + dy }))
+      setGuidePt(null)
       return
     }
     const imgPos = pointerImage()
-    if (!imgPos) return
+    if (!imgPos) {
+      setGuidePt(null)
+      return
+    }
     const [ix, iy] = imgPos
+    setGuidePt([ix, iy])
 
     if (activeTool === 'polygon' && polyDraft.length > 0) {
       setPolyCursor([ix, iy])
@@ -617,6 +625,16 @@ export function AnnotatorCanvas({
   const activeIdx = classes.findIndex((c) => c.id === activeClassId)
   const activeColor = resolveColor(activeCls, activeIdx >= 0 ? activeIdx : 0)
 
+  const showAxisGuide =
+    !readOnly &&
+    !spaceDown &&
+    !panning &&
+    (assistClickMode ||
+      activeTool === 'rect' ||
+      activeTool === 'polygon' ||
+      activeTool === 'obb' ||
+      activeTool === 'keypoint')
+
   const cursor =
     spaceDown || panning
       ? panning
@@ -624,11 +642,11 @@ export function AnnotatorCanvas({
         : 'grab'
       : readOnly || activeTool === 'classification'
         ? 'default'
-        : activeTool === 'mask'
-          ? brushMode === 'erase'
-            ? 'cell'
-            : 'cell'
-          : 'crosshair'
+        : activeTool === 'mask' && !assistClickMode
+          ? 'cell'
+          : showAxisGuide
+            ? 'none'
+            : 'crosshair'
 
   const strokeScreen = (n: number) => n / viewScale
 
@@ -705,6 +723,7 @@ export function AnnotatorCanvas({
           }
         }}
         onMouseLeave={() => {
+          setGuidePt(null)
           if (panning) {
             setPanning(false)
             panLast.current = null
@@ -1175,6 +1194,42 @@ export function AnnotatorCanvas({
                 strokeWidth={strokeScreen(1.5)}
                 strokeScaleEnabled={false}
               />
+            ) : null}
+
+            {/* 贯穿整图的 X/Y 准线（对齐 Roboflow 画框瞄准） */}
+            {showAxisGuide && guidePt ? (
+              <>
+                <Line
+                  points={[0, guidePt[1], naturalWidth, guidePt[1]]}
+                  stroke="rgba(255,255,255,0.55)"
+                  strokeWidth={strokeScreen(1)}
+                  strokeScaleEnabled={false}
+                  listening={false}
+                />
+                <Line
+                  points={[0, guidePt[1], naturalWidth, guidePt[1]]}
+                  stroke="rgba(15,23,42,0.45)"
+                  strokeWidth={strokeScreen(1)}
+                  strokeScaleEnabled={false}
+                  dash={[6 / viewScale, 4 / viewScale]}
+                  listening={false}
+                />
+                <Line
+                  points={[guidePt[0], 0, guidePt[0], naturalHeight]}
+                  stroke="rgba(255,255,255,0.55)"
+                  strokeWidth={strokeScreen(1)}
+                  strokeScaleEnabled={false}
+                  listening={false}
+                />
+                <Line
+                  points={[guidePt[0], 0, guidePt[0], naturalHeight]}
+                  stroke="rgba(15,23,42,0.45)"
+                  strokeWidth={strokeScreen(1)}
+                  strokeScaleEnabled={false}
+                  dash={[6 / viewScale, 4 / viewScale]}
+                  listening={false}
+                />
+              </>
             ) : null}
 
             {!readOnly ? (

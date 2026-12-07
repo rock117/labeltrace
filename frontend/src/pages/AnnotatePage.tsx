@@ -1929,14 +1929,7 @@ function AnnotateInner() {
                 打开工作区
               </Link>
             </>
-          ) : (
-            <Link
-              to={`/versions?dataset=${dataset?.id ?? ''}`}
-              className="lt-btn"
-            >
-              版本
-            </Link>
-          )}
+          ) : null}
           <button
             type="button"
             className="lt-btn"
