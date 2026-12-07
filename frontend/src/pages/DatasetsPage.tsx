@@ -26,7 +26,7 @@ type DatasetDetailTab = 'overview' | 'members' | 'add'
 const DATASET_DETAIL_TABS: { id: DatasetDetailTab; label: string }[] = [
   { id: 'overview', label: '概览' },
   { id: 'members', label: '图片' },
-  { id: 'add', label: '添加成员' },
+  { id: 'add', label: '加入图片' },
 ]
 
 import { ANNOTATION_TYPE_OPTIONS } from '../lib/annotationShapes'
@@ -1282,14 +1282,14 @@ function DatasetsInner() {
                 {sources.length === 0 ? (
                   <StateBlock
                     title="尚无图片"
-                    description="到「添加成员」从抽帧任务或素材库加入图片。"
+                    description="到「加入图片」从抽帧任务或素材库加入图片。"
                     action={
                       <button
                         type="button"
                         className="lt-btn lt-btn-primary"
                         onClick={() => setDetailTab('add')}
                       >
-                        去添加成员
+                        去加入图片
                       </button>
                     }
                   />
@@ -1791,7 +1791,7 @@ function DatasetsInner() {
                     description={
                       filterSource || filterAssignee
                         ? '试试换来源或分配人，或清除筛选。'
-                        : '到「添加成员」从抽帧任务或素材库加入图片。'
+                        : '到「加入图片」从抽帧任务或素材库加入图片。'
                     }
                     action={
                       filterSource || filterAssignee ? (
@@ -1810,7 +1810,7 @@ function DatasetsInner() {
                           className="lt-btn lt-btn-primary"
                           onClick={() => setDetailTab('add')}
                         >
-                          去添加成员
+                          去加入图片
                         </button>
                       )
                     }
