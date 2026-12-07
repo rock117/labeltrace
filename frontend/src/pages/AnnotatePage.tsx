@@ -468,23 +468,13 @@ function AnnotateInner() {
     [],
   )
 
-  /** 工作区：服务端已按 ann_status 过滤，本页即筛选结果；版本快照仍本地筛。 */
+  /** 状态筛选只过滤胶片/翻页队列，不重拉整页、不踢出标注台。 */
   const filteredMemberIndices = useMemo(() => {
     return members.map((_, i) => i).filter((i) => {
       const s = memberStatusAt(i)
-      const matches = filterMatchesStatus(memberFilter, s)
-      if (i === index && dirty && !editLocked && !matches) return true
-      return matches
+      return filterMatchesStatus(memberFilter, s)
     })
-  }, [
-    members,
-    memberFilter,
-    memberStatusAt,
-    filterMatchesStatus,
-    index,
-    dirty,
-    editLocked,
-  ])
+  }, [members, memberFilter, memberStatusAt, filterMatchesStatus])
 
   useEffect(() => {
     if (tools.length === 0) return
@@ -602,7 +592,7 @@ function AnnotateInner() {
       try {
         if (versionParam) {
           const qs = new URLSearchParams()
-          qs.set('ann_status', memberFilter)
+          qs.set('ann_status', 'all')
           qs.set('limit', String(MEMBER_PAGE_SIZE))
           qs.set('offset', '0')
           if (assetParam) qs.set('focus_asset_id', assetParam)
@@ -684,7 +674,7 @@ function AnnotateInner() {
           const scopeMine = !isOwner || memberScope === 'mine'
           const qs = new URLSearchParams()
           if (scopeMine) qs.set('mine', '1')
-          qs.set('ann_status', memberFilter)
+          qs.set('ann_status', 'all')
           qs.set('limit', String(MEMBER_PAGE_SIZE))
           qs.set('offset', '0')
           if (assetParam) qs.set('focus_asset_id', assetParam)
@@ -723,14 +713,13 @@ function AnnotateInner() {
     return () => {
       cancelled = true
     }
-    // 筛选/范围变化重拉成员页；单张 asset 翻页走 go()/胶片
+    // 仅归属范围（全部/只看我的）变化重拉；状态筛选纯前端，不重进空态
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     datasetParam,
     versionParam,
     projectId,
     memberScope,
-    memberFilter,
     me?.id,
     isOwner,
     rolesLoading,
@@ -1000,7 +989,7 @@ function AnnotateInner() {
     } | null> => {
       if (readOnly && versionParam) {
         const qs = new URLSearchParams()
-        qs.set('ann_status', memberFilter)
+        qs.set('ann_status', 'all')
         qs.set('limit', String(MEMBER_PAGE_SIZE))
         qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
         if (opts?.focusAssetId) qs.set('focus_asset_id', opts.focusAssetId)
@@ -1013,7 +1002,7 @@ function AnnotateInner() {
       const scopeMine = !isOwner || memberScope === 'mine'
       const qs = new URLSearchParams()
       if (scopeMine) qs.set('mine', '1')
-      qs.set('ann_status', memberFilter)
+      qs.set('ann_status', 'all')
       qs.set('limit', String(MEMBER_PAGE_SIZE))
       qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
       if (opts?.focusAssetId) qs.set('focus_asset_id', opts.focusAssetId)
@@ -1031,7 +1020,6 @@ function AnnotateInner() {
       readOnly,
       isOwner,
       memberScope,
-      memberFilter,
       versionParam,
       applyManifestPage,
     ],
@@ -1150,46 +1138,56 @@ function AnnotateInner() {
       appToast.info('没有未标注的图片了')
       return
     }
+    // 本页先找
+    for (let i = index + 1; i < members.length; i++) {
+      if (memberStatusAt(i) === 'none') {
+        setMemberFilter('none')
+        await goTo(i)
+        return
+      }
+    }
+    for (let i = 0; i < index; i++) {
+      if (memberStatusAt(i) === 'none') {
+        setMemberFilter('none')
+        await goTo(i)
+        return
+      }
+    }
     setLoading(true)
     try {
       const ok = await flushOnNavigate()
       if (!ok) return
       const scopeMine = !isOwner || memberScope === 'mine'
-      const qs = new URLSearchParams()
-      if (scopeMine) qs.set('mine', '1')
-      qs.set('ann_status', 'none')
-      qs.set('limit', String(MEMBER_PAGE_SIZE))
-      qs.set('offset', '0')
-      const page = await api<DatasetAssetsPage>(
-        `/v1/datasets/${dataset.id}/assets?${qs}`,
+      const findQs = new URLSearchParams()
+      if (scopeMine) findQs.set('mine', '1')
+      findQs.set('ann_status', 'none')
+      findQs.set('limit', '1')
+      findQs.set('offset', '0')
+      const found = await api<DatasetAssetsPage>(
+        `/v1/datasets/${dataset.id}/assets?${findQs}`,
       )
-      if (page.items.length === 0) {
+      const targetId = found.items[0]?.asset_id
+      if (!targetId) {
         appToast.info('没有未标注的图片了')
         return
       }
-      // 不 setMemberFilter，避免与主加载 effect 抢跑；仅跳到未标页数据
-      setMembers(page.items)
-      setMembersTotal(page.total)
-      setMembersPage(0)
-      setStatusCounts(page.status_counts)
-      const curId = asset?.id
-      let idx = page.items.findIndex((m) => m.asset_id === curId)
-      if (idx >= 0 && idx + 1 < page.items.length) idx += 1
-      else if (idx >= 0) idx = 0
-      else idx = 0
-      if (page.items[idx]?.asset_id === curId && page.items.length === 1) {
+      if (targetId === asset?.id) {
         appToast.info('没有未标注的图片了')
         return
       }
-      if (page.items[idx]?.asset_id === curId) {
-        idx = (idx + 1) % page.items.length
+      setMemberFilter('none')
+      const page = await fetchMembersPage(0, { focusAssetId: targetId })
+      if (!page || page.mem.length === 0) {
+        appToast.info('没有未标注的图片了')
+        return
       }
+      const idx = page.mem.findIndex((m) => m.asset_id === targetId)
       await showMember({
         dsId: dataset.id,
         verId: null,
-        mem: page.items,
+        mem: page.mem,
         entries: [],
-        idx,
+        idx: idx >= 0 ? idx : 0,
       })
     } catch (e) {
       appToast.error(formatError(e))
@@ -1572,6 +1570,7 @@ function AnnotateInner() {
   }
 
   if (members.length === 0) {
+    const mineEmpty = !readOnly && (memberScope === 'mine' || !isOwner)
     return (
       <>
         <div style={{ padding: '1.25rem' }}>
@@ -1579,15 +1578,15 @@ function AnnotateInner() {
             title={
               readOnly
                 ? '该版本没有成员'
-                : memberScope === 'mine' || !isOwner
-                  ? '没有分给你的成员'
+                : mineEmpty
+                  ? '没有分给你的图片'
                   : '数据集没有可标注成员'
             }
             description={
               readOnly
                 ? '此快照为空。'
-                : memberScope === 'mine' || !isOwner
-                  ? '请让负责人在数据集页把图片分配给你，或（负责人）切换到「全部」。'
+                : mineEmpty
+                  ? '请让负责人分配图片给你，或切换到「全部」查看整集。'
                   : '请先将审查保留帧或图片加入数据集；也可切换到其他数据集。'
             }
             action={
@@ -1605,12 +1604,12 @@ function AnnotateInner() {
                 {isOwner && !editLocked ? (
                   <button
                     type="button"
-                    className="lt-btn"
+                    className="lt-btn lt-btn-primary"
                     onClick={() =>
                       setMemberScope((s) => (s === 'mine' ? 'all' : 'mine'))
                     }
                   >
-                    {memberScope === 'mine' ? '查看全部' : '只看我的'}
+                    {memberScope === 'mine' ? '查看全部图片' : '只看分给我的'}
                   </button>
                 ) : null}
                 <Link
@@ -1621,7 +1620,7 @@ function AnnotateInner() {
                         : '/versions'
                       : '/datasets'
                   }
-                  className="lt-btn lt-btn-primary"
+                  className="lt-btn"
                 >
                   返回
                 </Link>
@@ -1680,12 +1679,13 @@ function AnnotateInner() {
             <button
               type="button"
               className="lt-btn"
-              onClick={() =>
+              onClick={() => {
+                setMemberFilter('all')
                 setMemberScope((s) => (s === 'mine' ? 'all' : 'mine'))
-              }
-              title="负责人可切换只看自己的分配或全部成员"
+              }}
+              title="筛选：全部图片 / 只看分给我的"
             >
-              {memberScope === 'mine' ? '只看我的' : '全部'}
+              {memberScope === 'mine' ? '只看我的' : '全部图片'}
             </button>
           ) : null}
           {readOnly ? (
@@ -1876,15 +1876,27 @@ function AnnotateInner() {
           <div className="lt-filmstrip" ref={stripRef}>
             {filteredMemberIndices.length === 0 ? (
               <div className="lt-filmstrip-empty">
-                {memberFilter === 'none'
-                  ? '没有未处理'
-                  : memberFilter === 'draft'
-                    ? '没有进行中'
-                    : memberFilter === 'in_review'
-                      ? '没有待审'
-                      : memberFilter === 'ready'
-                        ? '没有已就绪'
-                        : '暂无图片'}
+                <div>
+                  {memberFilter === 'none'
+                    ? '没有未处理'
+                    : memberFilter === 'draft'
+                      ? '没有进行中'
+                      : memberFilter === 'in_review'
+                        ? '没有待审'
+                        : memberFilter === 'ready'
+                          ? '没有已就绪'
+                          : '暂无图片'}
+                </div>
+                {memberFilter !== 'all' ? (
+                  <button
+                    type="button"
+                    className="lt-btn"
+                    style={{ marginTop: 8 }}
+                    onClick={() => setMemberFilter('all')}
+                  >
+                    显示全部
+                  </button>
+                ) : null}
               </div>
             ) : (
               filteredMemberIndices.map((i) => {

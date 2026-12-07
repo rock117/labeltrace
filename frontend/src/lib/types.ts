@@ -137,6 +137,11 @@ export type Tag = {
   id: string
   project_id: string
   name: string
+  created_by?: string | null
+  created_by_username?: string | null
+  created_at?: string | null
+  /** 库可见素材挂载数 */
+  asset_count?: number
 }
 
 /** 按标签筛选返回的库可见素材摘要 */

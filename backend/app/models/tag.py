@@ -16,6 +16,7 @@ _TABLE = (
     "主键：id。"
     "索引：project_id；唯一约束 uq_tag_project_name(project_id, name)。"
     "关系：project_id → projects.id ON DELETE CASCADE；"
+    "created_by 逻辑对应用户 id（字符串），无数据库外键；"
     "被 asset_tags.tag_id 引用，ON DELETE CASCADE。"
 )
 
@@ -45,6 +46,11 @@ class Tag(Base):
         String(128),
         nullable=False,
         comment="标签名，项目内唯一；唯一约束的一部分",
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        comment="创建者 users.id 字符串；可空（历史行）；无数据库外键",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

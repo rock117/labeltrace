@@ -1490,7 +1490,7 @@ function LibraryInner() {
                     }
                     onClick={() => void switchBrowseKind('image')}
                   >
-                    上传图片 {imageCount}
+                    图片 {imageCount}
                   </button>
                 </div>
                 <span
@@ -1520,7 +1520,7 @@ function LibraryInner() {
 
               {assets.length === 0 ? (
                 <StateBlock
-                  title={browseKind === 'video' ? '暂无视频' : '暂无上传图片'}
+                  title={browseKind === 'video' ? '暂无视频' : '暂无图片'}
                   description={
                     browseKind === 'video'
                       ? '上传 mp4 / mov 等到当前素材库。抽帧产生的图不会出现在这里。'
