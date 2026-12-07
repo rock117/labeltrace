@@ -450,6 +450,7 @@ export type InferenceRun = {
   id: string
   project_id: string
   model_id: string
+  name: string
   executor: string
   input_kind: 'library' | 'dataset' | 'assets' | string
   input_ref: Record<string, unknown>

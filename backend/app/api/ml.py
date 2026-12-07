@@ -117,6 +117,7 @@ class TrainingRunsPage(BaseModel):
 
 
 class InferCreateIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=256)
     model_id: UUID = Field(..., alias="modelId")
     input_kind: Literal["library", "dataset", "assets"] = Field(
         ..., alias="inputKind"
@@ -132,6 +133,7 @@ class InferenceRunOut(BaseModel):
     id: UUID
     project_id: UUID
     model_id: UUID
+    name: str
     executor: str
     input_kind: str
     input_ref: dict[str, Any]
@@ -262,6 +264,7 @@ def _infer_out(r: InferenceRun) -> InferenceRunOut:
         id=r.id,
         project_id=r.project_id,
         model_id=r.model_id,
+        name=r.name,
         executor=r.executor,
         input_kind=r.input_kind,
         input_ref=dict(r.input_ref or {}),
@@ -275,6 +278,36 @@ def _infer_out(r: InferenceRun) -> InferenceRunOut:
         created_at=r.created_at,
         finished_at=r.finished_at,
     )
+
+
+def _clamp_num(raw: Any, default: float, lo: float, hi: float) -> float:
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, v))
+
+
+def _infer_run_config(executor: str, raw: dict[str, Any] | None) -> dict[str, Any]:
+    """按执行器冻结本次推测参数。"""
+    src = raw or {}
+    max_assets = int(_clamp_num(src.get("maxAssets"), 100, 1, 100))
+    if executor == "mock":
+        return {"maxAssets": max_assets}
+    conf = _clamp_num(src.get("conf"), 0.25, 0, 1)
+    iou = _clamp_num(src.get("iou"), 0.45, 0, 1)
+    imgsz = int(_clamp_num(src.get("imgsz"), 640, 32, 2048))
+    out: dict[str, Any] = {
+        "conf": conf,
+        "iou": iou,
+        "imgsz": imgsz,
+        "maxAssets": max_assets,
+    }
+    if executor == "external":
+        base = str(src.get("baseUrl") or "").strip()
+        if base:
+            out["baseUrl"] = base
+    return out
 
 
 def _require_member(db: Session, project_id: UUID, user: CurrentUser) -> Membership:
@@ -632,21 +665,24 @@ def create_inference_run(
     else:
         raise ValidationAppError("无效 input_kind")
 
-    mem = get_membership(db, project_id, user.id)
-    assert mem is not None
-    executor_raw = body.executor
-    if executor_raw and not has_any_role(mem, OWNER_ROLES):
-        raise ForbiddenError("仅负责人可覆盖执行器")
+    name = body.name.strip()
+    if not name:
+        raise ValidationAppError("请填写推测名称")
     executor = normalize_executor(
-        executor_raw, default=default_infer_executor()
+        body.executor, default=default_infer_executor()
     )
+    if executor == "local":
+        fmt = (model.format or "").lower().lstrip(".")
+        if fmt not in ("pt", "pth"):
+            raise ValidationAppError("本机推测仅支持 .pt / .pth 权重")
     run = InferenceRun(
         project_id=project_id,
         model_id=model.id,
+        name=name,
         executor=executor,
         input_kind=kind,
         input_ref=ref,
-        config=dict(body.config or {}),
+        config=_infer_run_config(executor, body.config),
         status="queued",
         created_by=user.id,
     )

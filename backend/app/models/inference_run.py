@@ -13,9 +13,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 _TABLE = (
-    "一次模型推测任务；输入来源显式声明，结果在 prediction_items。"
+    "一次模型推测任务；有展示名称，输入来源显式声明，结果在 prediction_items。"
     "主键：id。"
-    "索引：project_id、model_id、job_id、status。"
+    "索引：project_id、model_id、job_id、status。name 无单独索引。"
     "关系：project_id → projects.id ON DELETE CASCADE；"
     "model_id → ml_models.id ON DELETE CASCADE；"
     "job_id → jobs.id ON DELETE SET NULL；"
@@ -48,6 +48,11 @@ class InferenceRun(Base):
         nullable=False,
         index=True,
         comment="外键 → ml_models.id，ON DELETE CASCADE；索引",
+    )
+    name: Mapped[str] = mapped_column(
+        String(256),
+        nullable=False,
+        comment="本次推测的展示名称；无单独索引",
     )
     executor: Mapped[str] = mapped_column(
         String(32),

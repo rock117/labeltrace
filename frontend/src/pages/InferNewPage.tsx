@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import type {
@@ -16,7 +16,14 @@ import { useProjectRoles } from '../hooks/useProjectRoles'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { RequireProject } from '../components/RequireProject'
 import { logError } from '../lib/log'
-import { modelDisplayName } from '../lib/mlModelDisplay'
+import { modelDisplayName, modelFormatExt } from '../lib/mlModelDisplay'
+
+type InferExecutor = 'mock' | 'local' | 'external'
+
+function isPtModel(m: MlModel): boolean {
+  const ext = modelFormatExt(m)
+  return ext === 'pt' || ext === 'pth'
+}
 
 function InferNewInner() {
   const projectId = useAppStore((s) => s.projectId)!
@@ -29,10 +36,22 @@ function InferNewInner() {
   const [models, setModels] = useState<MlModel[]>([])
   const [libraries, setLibraries] = useState<Library[]>([])
   const [datasets, setDatasets] = useState<Dataset[]>([])
+  const [name, setName] = useState('')
   const [modelId, setModelId] = useState(params.get('model') || '')
   const [inputKind, setInputKind] = useState<'library' | 'dataset'>('library')
   const [libraryId, setLibraryId] = useState('')
   const [datasetId, setDatasetId] = useState('')
+  const [executor, setExecutor] = useState<InferExecutor>('mock')
+  const [maxAssets, setMaxAssets] = useState(100)
+  const [conf, setConf] = useState(0.25)
+  const [iou, setIou] = useState(0.45)
+  const [imgsz, setImgsz] = useState(640)
+  const [baseUrl, setBaseUrl] = useState('')
+
+  const modelChoices = useMemo(
+    () => (executor === 'local' ? models.filter(isPtModel) : models),
+    [executor, models],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -69,7 +88,17 @@ function InferNewInner() {
     }
   }, [projectId, params])
 
+  useEffect(() => {
+    if (modelChoices.some((m) => m.id === modelId)) return
+    setModelId(modelChoices[0]?.id || '')
+  }, [modelChoices, modelId])
+
   const createRun = async () => {
+    const trimmed = name.trim()
+    if (!trimmed) {
+      appToast.error('请填写推测名称')
+      return
+    }
     if (!modelId) return
     if (inputKind === 'library' && !libraryId) {
       appToast.error('请选择素材库')
@@ -83,6 +112,12 @@ function InferNewInner() {
       inputKind === 'library'
         ? { library_id: libraryId }
         : { dataset_id: datasetId }
+    const config =
+      executor === 'mock'
+        ? { maxAssets }
+        : executor === 'external'
+          ? { conf, iou, imgsz, maxAssets, baseUrl: baseUrl.trim() || undefined }
+          : { conf, iou, imgsz, maxAssets }
     await run('create', async () => {
       try {
         const created = await api<InferenceRun>(
@@ -90,9 +125,12 @@ function InferNewInner() {
           {
             method: 'POST',
             body: JSON.stringify({
+              name: trimmed,
               modelId,
               inputKind,
               inputRef,
+              executor,
+              config,
             }),
           },
         )
@@ -150,20 +188,141 @@ function InferNewInner() {
       <div className="lt-panel" style={{ padding: '1rem' }}>
         <div style={{ display: 'grid', gap: 14 }}>
           <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+            <span style={{ color: 'var(--lt-fg-muted)' }}>名称</span>
+            <input
+              className="lt-input"
+              placeholder="如 工服检测 · 验证集"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={256}
+              autoFocus
+            />
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
             <span style={{ color: 'var(--lt-fg-muted)' }}>模型</span>
             <select
               className="lt-select"
               value={modelId}
               onChange={(e) => setModelId(e.target.value)}
-              disabled={is('create')}
             >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {modelDisplayName(m)}
-                </option>
-              ))}
+              {modelChoices.length === 0 ? (
+                <option value="">没有可用的 .pt 模型</option>
+              ) : (
+                modelChoices.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {modelDisplayName(m)}
+                  </option>
+                ))
+              )}
             </select>
           </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+            <span style={{ color: 'var(--lt-fg-muted)' }}>推测执行器</span>
+            <select
+              className="lt-select"
+              value={executor}
+              onChange={(e) => setExecutor(e.target.value as InferExecutor)}
+            >
+              <option value="mock">Mock（假结果）</option>
+              <option value="local">本机</option>
+              <option value="external">外部服务</option>
+            </select>
+          </label>
+          {executor === 'mock' ? (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-subtle)' }}>
+              生成假检测框，用来走通列表、统计和导出。不调用真实模型。
+            </p>
+          ) : null}
+          {executor === 'local' ? (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-subtle)' }}>
+              在本机加载 .pt 权重推理。rknn / dxnn 请改用外部服务。本机执行器尚未接入时任务会失败并写明原因。
+            </p>
+          ) : null}
+          {executor === 'external' ? (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-subtle)' }}>
+              把本次参数发给外部推理服务。不填地址时用服务器环境变量里的默认地址。外部执行器尚未接入时任务会失败并写明原因。
+            </p>
+          ) : null}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+              gap: 12,
+            }}
+          >
+            {executor !== 'mock' ? (
+              <>
+                <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                  <span style={{ color: 'var(--lt-fg-muted)' }}>置信度</span>
+                  <input
+                    className="lt-input"
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={conf}
+                    onChange={(e) => setConf(Number(e.target.value))}
+                  />
+                </label>
+                <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                  <span style={{ color: 'var(--lt-fg-muted)' }}>重叠阈值</span>
+                  <input
+                    className="lt-input"
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={iou}
+                    onChange={(e) => setIou(Number(e.target.value))}
+                  />
+                </label>
+                <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                  <span style={{ color: 'var(--lt-fg-muted)' }}>输入尺寸</span>
+                  <input
+                    className="lt-input"
+                    type="number"
+                    min={32}
+                    max={2048}
+                    step={32}
+                    value={imgsz}
+                    onChange={(e) => setImgsz(Number(e.target.value))}
+                  />
+                </label>
+              </>
+            ) : null}
+            <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+              <span style={{ color: 'var(--lt-fg-muted)' }}>最多张数</span>
+              <input
+                className="lt-input"
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                value={maxAssets}
+                onChange={(e) => setMaxAssets(Number(e.target.value))}
+              />
+            </label>
+            {executor === 'external' ? (
+              <label
+                style={{
+                  display: 'grid',
+                  gap: 6,
+                  fontSize: 13,
+                  gridColumn: '1 / -1',
+                }}
+              >
+                <span style={{ color: 'var(--lt-fg-muted)' }}>
+                  服务地址（可选）
+                </span>
+                <input
+                  className="lt-input"
+                  placeholder="https://infer.example/v1"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                />
+              </label>
+            ) : null}
+          </div>
           <fieldset style={{ margin: 0, border: 'none', padding: 0 }}>
             <legend style={{ fontSize: 13, color: 'var(--lt-fg-muted)', marginBottom: 6 }}>
               输入
@@ -175,7 +334,6 @@ function InferNewInner() {
                   name="inferInput"
                   checked={inputKind === 'library'}
                   onChange={() => setInputKind('library')}
-                  disabled={is('create')}
                 />{' '}
                 素材库
               </label>
@@ -185,7 +343,6 @@ function InferNewInner() {
                   name="inferInput"
                   checked={inputKind === 'dataset'}
                   onChange={() => setInputKind('dataset')}
-                  disabled={is('create')}
                 />{' '}
                 数据集
               </label>
@@ -198,7 +355,6 @@ function InferNewInner() {
                 className="lt-select"
                 value={libraryId}
                 onChange={(e) => setLibraryId(e.target.value)}
-                disabled={is('create')}
               >
                 {libraries.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -214,7 +370,6 @@ function InferNewInner() {
                 className="lt-select"
                 value={datasetId}
                 onChange={(e) => setDatasetId(e.target.value)}
-                disabled={is('create')}
               >
                 {datasets.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -228,7 +383,7 @@ function InferNewInner() {
             <button
               type="button"
               className="lt-btn lt-btn-primary"
-              disabled={is('create') || !modelId}
+              disabled={is('create') || !modelId || !name.trim()}
               onClick={() => void createRun()}
             >
               {is('create') ? '创建中…' : '开始推测'}

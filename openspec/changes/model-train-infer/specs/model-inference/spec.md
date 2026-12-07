@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: 创建推测 Run
-项目成员（至少 annotator 与 owner）SHALL 能选择 `ready` 模型创建推测 Run，并声明输入：`input_kind` 为 `library` | `dataset` | `assets`，且 `input_ref` 含对应显式 id（`library_id` / `dataset_id` / `asset_ids`）。缺字段或 id 不属于本项目时 MUST 4xx。系统 SHALL 入队异步任务；执行器默认可配置，创建时可覆盖（owner）。
+项目成员（至少 annotator 与 owner）SHALL 能选择 `ready` 模型创建推测 Run。创建时 MUST 提供非空展示名称（写入 `name`）。并声明输入：`input_kind` 为 `library` | `dataset` | `assets`，且 `input_ref` 含对应显式 id（`library_id` / `dataset_id` / `asset_ids`）。缺字段或 id 不属于本项目时 MUST 4xx。系统 SHALL 入队异步任务。新建页 SHALL 提供执行器选择（`mock` | `local` | `external`），并按所选执行器展示对应设置：mock 为最多张数；local 为置信度、重叠阈值、输入尺寸、最多张数（且仅 `.pt`/`.pth`）；external 为上述阈值加可选服务地址。这些设置 MUST 冻结进该 Run 的 `config`。可创建推测的成员均可选择执行器。
 
 #### Scenario: 对素材库 mock 推测
 - **WHEN** 用户以某 ready 模型、`input_kind=library` 与合法 `library_id` 创建推测且执行器为 mock

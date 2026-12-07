@@ -297,11 +297,11 @@ function InferDetailInner() {
               推测列表
             </Link>
             <span className="lt-muted">/</span>
-            <span style={{ fontWeight: 600 }}>{statusLabel(run.status)}</span>
+            <span style={{ fontWeight: 600 }}>{run.name || '未命名推测'}</span>
           </nav>
-          <h1 style={{ margin: 0 }}>推测结果</h1>
+          <h1 style={{ margin: 0 }}>{run.name || '未命名推测'}</h1>
           <p style={{ margin: '0.35rem 0 0' }}>
-            {modelName || '模型'} · {kindLabel(run.input_kind)}
+            {statusLabel(run.status)} · {modelName || '模型'} · {kindLabel(run.input_kind)}
             {processed != null ? ` · 处理 ${String(processed)} 张` : ''}
             。点图查看框与置信度。只读，不改工作区标注。
           </p>

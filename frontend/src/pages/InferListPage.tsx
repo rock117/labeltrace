@@ -165,6 +165,7 @@ function InferListInner() {
               <table className="lt-table">
                 <thead>
                   <tr>
+                    <th>名称</th>
                     <th>状态</th>
                     <th>模型</th>
                     <th>输入</th>
@@ -178,6 +179,7 @@ function InferListInner() {
                       onClick={() => navigate(`/infer/${r.id}`)}
                       style={{ cursor: 'pointer' }}
                     >
+                      <td style={{ fontWeight: 600 }}>{r.name || '未命名推测'}</td>
                       <td>{statusLabel(r.status)}</td>
                       <td>{modelNames[r.model_id] || '—'}</td>
                       <td>
