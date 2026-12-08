@@ -11,7 +11,6 @@ const NAV = [
   { to: '/admin/assets', label: '素材管理', end: false },
   { to: '/admin/assist-models', label: '模型管理', end: false },
   { to: '/admin/jobs', label: '任务', end: false },
-  { to: '/admin/rows', label: '数据行', end: false },
 ] as const
 
 export function AdminShell() {
