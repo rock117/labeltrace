@@ -493,7 +493,9 @@ export type ProjectJob = {
   progress: number | null
   error_message: string | null
   project_id: string | null
+  project_name?: string | null
   created_by: string | null
+  created_by_username?: string | null
   cancel_requested: boolean
   attempt: number
   created_at: string

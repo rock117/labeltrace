@@ -23,6 +23,7 @@ from app.db.session import get_db
 from app.jobs.service import JobService, can_manage_job, get_job_service
 from app.models.job import Job
 from app.models.membership import Membership
+from app.services.entity_labels import project_names, user_usernames
 
 router = APIRouter(tags=["project-jobs"])
 logger = get_logger("labeltrace.api.project_jobs")
@@ -35,7 +36,9 @@ class ProjectJobOut(BaseModel):
     progress: float | None
     error_message: str | None
     project_id: UUID | None
+    project_name: str | None = None
     created_by: str | None
+    created_by_username: str | None = None
     cancel_requested: bool
     attempt: int
     created_at: datetime
@@ -57,12 +60,15 @@ class ProjectJobsPage(BaseModel):
 
 
 def _out(
+    db: Session,
     job: Job,
     *,
     user_id: str,
     membership: Membership,
     include_payload: bool = False,
 ) -> ProjectJobOut:
+    pmap = project_names(db, {job.project_id} if job.project_id else set())
+    umap = user_usernames(db, {job.created_by} if job.created_by else set())
     return ProjectJobOut(
         id=job.id,
         job_type=job.job_type,
@@ -70,7 +76,11 @@ def _out(
         progress=job.progress,
         error_message=job.error_message,
         project_id=job.project_id,
+        project_name=pmap.get(str(job.project_id)) if job.project_id else None,
         created_by=job.created_by,
+        created_by_username=(
+            umap.get(job.created_by) if job.created_by else None
+        ),
         cancel_requested=bool(job.cancel_requested),
         attempt=job.attempt,
         created_at=job.created_at,
@@ -81,6 +91,42 @@ def _out(
         result=job.result,
         payload=dict(job.payload or {}) if include_payload else None,
     )
+
+
+def _outs(
+    db: Session,
+    jobs: list[Job],
+    *,
+    user_id: str,
+    membership: Membership,
+) -> list[ProjectJobOut]:
+    pmap = project_names(db, {j.project_id for j in jobs if j.project_id})
+    umap = user_usernames(db, {j.created_by for j in jobs if j.created_by})
+    return [
+        ProjectJobOut(
+            id=j.id,
+            job_type=j.job_type,
+            status=j.status,
+            progress=j.progress,
+            error_message=j.error_message,
+            project_id=j.project_id,
+            project_name=pmap.get(str(j.project_id)) if j.project_id else None,
+            created_by=j.created_by,
+            created_by_username=(
+                umap.get(j.created_by) if j.created_by else None
+            ),
+            cancel_requested=bool(j.cancel_requested),
+            attempt=j.attempt,
+            created_at=j.created_at,
+            started_at=j.started_at,
+            finished_at=j.finished_at,
+            updated_at=j.updated_at,
+            can_manage=can_manage_job(membership, j, user_id),
+            result=j.result,
+            payload=None,
+        )
+        for j in jobs
+    ]
 
 
 def _project_job(db: Session, project_id: UUID, job_id: UUID) -> Job:
@@ -134,7 +180,7 @@ def list_project_jobs(
         ).all()
     )
     return ProjectJobsPage(
-        items=[_out(j, user_id=user.id, membership=membership) for j in rows],
+        items=_outs(db, rows, user_id=user.id, membership=membership),
         total=total,
         limit=limit,
         offset=offset,
@@ -154,7 +200,11 @@ def get_project_job(
 ) -> ProjectJobOut:
     job = _project_job(db, project_id, job_id)
     return _out(
-        job, user_id=user.id, membership=membership, include_payload=True
+        db,
+        job,
+        user_id=user.id,
+        membership=membership,
+        include_payload=True,
     )
 
 
@@ -181,7 +231,7 @@ def cancel_project_job(
         user.id,
         job.status,
     )
-    return _out(job, user_id=user.id, membership=membership)
+    return _out(db, job, user_id=user.id, membership=membership)
 
 
 @router.post(
@@ -208,4 +258,4 @@ def retry_project_job(
         new_job.id,
         user.id,
     )
-    return _out(new_job, user_id=user.id, membership=membership)
+    return _out(db, new_job, user_id=user.id, membership=membership)

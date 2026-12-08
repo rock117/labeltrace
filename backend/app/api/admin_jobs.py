@@ -18,6 +18,7 @@ from app.core.logging import get_logger
 from app.db.session import get_db
 from app.jobs.service import JobService, get_job_service
 from app.models.job import Job
+from app.services.entity_labels import project_names, user_usernames
 
 router = APIRouter(prefix="/admin/jobs", tags=["admin-jobs"])
 logger = get_logger("labeltrace.api.admin_jobs")
@@ -30,7 +31,9 @@ class AdminJobOut(BaseModel):
     progress: float | None
     error_message: str | None
     project_id: UUID | None
+    project_name: str | None = None
     created_by: str | None
+    created_by_username: str | None = None
     cancel_requested: bool
     attempt: int
     created_at: datetime
@@ -50,7 +53,13 @@ class AdminJobsPage(BaseModel):
     offset: int
 
 
-def _out(job: Job, *, include_payload: bool = False) -> AdminJobOut:
+def _out(
+    job: Job,
+    *,
+    include_payload: bool = False,
+    project_name: str | None = None,
+    created_by_username: str | None = None,
+) -> AdminJobOut:
     return AdminJobOut(
         id=job.id,
         job_type=job.job_type,
@@ -58,7 +67,9 @@ def _out(job: Job, *, include_payload: bool = False) -> AdminJobOut:
         progress=job.progress,
         error_message=job.error_message,
         project_id=job.project_id,
+        project_name=project_name,
         created_by=job.created_by,
+        created_by_username=created_by_username,
         cancel_requested=bool(job.cancel_requested),
         attempt=job.attempt,
         created_at=job.created_at,
@@ -68,6 +79,14 @@ def _out(job: Job, *, include_payload: bool = False) -> AdminJobOut:
         result=job.result,
         payload=dict(job.payload or {}) if include_payload else None,
     )
+
+
+def _labels_for_jobs(
+    db: Session, jobs: list[Job]
+) -> tuple[dict[str, str], dict[str, str]]:
+    pmap = project_names(db, {j.project_id for j in jobs if j.project_id})
+    umap = user_usernames(db, {j.created_by for j in jobs if j.created_by})
+    return pmap, umap
 
 
 def _get_job(db: Session, job_id: UUID) -> Job:
@@ -116,8 +135,16 @@ def list_admin_jobs(
             q.order_by(Job.created_at.desc()).offset(offset).limit(limit)
         ).all()
     )
+    pmap, umap = _labels_for_jobs(db, rows)
     return AdminJobsPage(
-        items=[_out(j) for j in rows],
+        items=[
+            _out(
+                j,
+                project_name=pmap.get(str(j.project_id)) if j.project_id else None,
+                created_by_username=umap.get(j.created_by) if j.created_by else None,
+            )
+            for j in rows
+        ],
         total=total,
         limit=limit,
         offset=offset,
@@ -130,7 +157,14 @@ def get_admin_job(
     _: Annotated[CurrentUser, Depends(require_platform_admin)],
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminJobOut:
-    return _out(_get_job(db, job_id), include_payload=True)
+    job = _get_job(db, job_id)
+    pmap, umap = _labels_for_jobs(db, [job])
+    return _out(
+        job,
+        include_payload=True,
+        project_name=pmap.get(str(job.project_id)) if job.project_id else None,
+        created_by_username=umap.get(job.created_by) if job.created_by else None,
+    )
 
 
 @router.post("/{job_id}/cancel", response_model=AdminJobOut)
@@ -148,7 +182,12 @@ def cancel_admin_job(
         actor.id,
         job.status,
     )
-    return _out(job)
+    pmap, umap = _labels_for_jobs(db, [job])
+    return _out(
+        job,
+        project_name=pmap.get(str(job.project_id)) if job.project_id else None,
+        created_by_username=umap.get(job.created_by) if job.created_by else None,
+    )
 
 
 @router.post("/{job_id}/retry", response_model=AdminJobOut, status_code=201)
@@ -168,4 +207,11 @@ def retry_admin_job(
         new_job.id,
         actor.id,
     )
-    return _out(new_job)
+    pmap, umap = _labels_for_jobs(db, [new_job])
+    return _out(
+        new_job,
+        project_name=pmap.get(str(new_job.project_id)) if new_job.project_id else None,
+        created_by_username=(
+            umap.get(new_job.created_by) if new_job.created_by else None
+        ),
+    )

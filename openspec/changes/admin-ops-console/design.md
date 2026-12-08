@@ -58,6 +58,8 @@ See proposal.md — Why。已有：独立 `frontend/src/admin` 壳；用户审�
 `AdminShell` 导航：用户管理 `/admin/users`、素材管理 `/admin/assets`、模型管理 `/admin/assist-models`、任务 `/admin/jobs`；「数据行」移到 `/admin/rows` 可选保留链接「高级 / 表工具」。  
 模型管理 UI：列表/添加双页签；添加优先「官方目录」一键安装，其次上传或 `GET /v1/admin/ml-models-pickable` 勾选（slug 可服务端自动生成）；不以路径字符串/UUID 粘贴为主路径。
 
+列表展示名：任务列表/详情与素材列表 MUST 返回并优先展示 `project_name`、`created_by_username`（批量解析）；id 可作次要信息（详情或 title），禁止仅截断 UUID 作为主文案。
+
 ## Risks / Trade-offs
 
 - [大权重上传占请求] → 上限（如 512MB）+ 同步路由 `run_in_threadpool`；DB 会话不跨上传

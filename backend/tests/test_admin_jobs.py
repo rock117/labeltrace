@@ -110,6 +110,9 @@ def test_admin_list_cancel_retry_orphan() -> None:
             assert body["total"] >= 2
             ids = {i["id"] for i in body["items"]}
             assert orphan_id in ids and failed_id in ids
+            hit = next(i for i in body["items"] if i["id"] == orphan_id)
+            assert hit.get("created_by_username") == admin
+            assert hit.get("project_name") is None
 
             cancel = client.post(
                 f"/api/v1/admin/jobs/{orphan_id}/cancel",

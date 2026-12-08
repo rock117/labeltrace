@@ -13,6 +13,7 @@ type AdminAsset = {
   filename: string
   media_kind: string
   project_id: string
+  project_name?: string | null
   library_id: string | null
   is_deleted: number
   created_at: string | null
@@ -188,8 +189,11 @@ export function AssetsPanel() {
                         {row.filename}
                       </td>
                       <td>{row.media_kind}</td>
-                      <td style={{ fontSize: 11 }} className="mono">
-                        {row.project_id.slice(0, 8)}…
+                      <td
+                        style={{ fontSize: '0.85rem', maxWidth: 160 }}
+                        title={row.project_id}
+                      >
+                        {row.project_name || '（项目已删）'}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {row.is_deleted === 1 ? (

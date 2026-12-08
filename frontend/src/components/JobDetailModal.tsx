@@ -98,11 +98,23 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
             <dd style={{ margin: 0 }}>{job.attempt}</dd>
             <dt className="lt-muted">项目</dt>
             <dd style={{ margin: 0, wordBreak: 'break-all' }}>
-              {job.project_id || '—'}
+              {job.project_name ||
+                (job.project_id ? '（项目已删）' : '—')}
+              {job.project_id ? (
+                <div className="lt-muted" style={{ fontSize: '0.75rem' }}>
+                  {job.project_id}
+                </div>
+              ) : null}
             </dd>
             <dt className="lt-muted">发起人</dt>
             <dd style={{ margin: 0, wordBreak: 'break-all' }}>
-              {job.created_by || '—'}
+              {job.created_by_username ||
+                (job.created_by ? '（用户已删）' : '—')}
+              {job.created_by ? (
+                <div className="lt-muted" style={{ fontSize: '0.75rem' }}>
+                  {job.created_by}
+                </div>
+              ) : null}
             </dd>
             <dt className="lt-muted">入队</dt>
             <dd style={{ margin: 0 }}>{formatWhen(job.created_at)}</dd>

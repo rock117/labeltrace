@@ -271,18 +271,18 @@ export function JobsPanel() {
                         <td>{progressText(j)}</td>
                         <td>{formatDuration(j, nowMs)}</td>
                         <td
-                          className="lt-muted"
-                          style={{ fontSize: '0.8rem', maxWidth: 120 }}
+                          style={{ fontSize: '0.85rem', maxWidth: 140 }}
                           title={j.project_id || undefined}
                         >
-                          {j.project_id ? `${j.project_id.slice(0, 8)}…` : '—'}
+                          {j.project_name ||
+                            (j.project_id ? '（项目已删）' : '—')}
                         </td>
                         <td
-                          className="lt-muted"
-                          style={{ fontSize: '0.8rem', maxWidth: 100 }}
+                          style={{ fontSize: '0.85rem', maxWidth: 120 }}
                           title={j.created_by || undefined}
                         >
-                          {j.created_by ? `${j.created_by.slice(0, 8)}…` : '—'}
+                          {j.created_by_username ||
+                            (j.created_by ? '（用户已删）' : '—')}
                         </td>
                         <td>{formatWhen(j.created_at)}</td>
                         <td>

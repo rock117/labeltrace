@@ -20,6 +20,7 @@ from app.db.session import get_db
 from app.db.soft_delete import INCLUDE_DELETED, mark_deleted, restore_deleted
 from app.models.asset import Asset
 from app.models.library import Library
+from app.services.entity_labels import project_names
 from app.services.libraries import _blob_targets_for_asset, delete_blobs_best_effort
 
 logger = get_logger("labeltrace.api.admin_assets")
@@ -34,6 +35,7 @@ class AdminAssetOut(BaseModel):
     filename: str
     media_kind: str
     project_id: UUID
+    project_name: str | None = None
     library_id: UUID | None
     is_deleted: int
     created_at: datetime | None = None
@@ -52,12 +54,13 @@ class AssetIdIn(BaseModel):
     model_config = {"populate_by_name": True}
 
 
-def _out(row: Asset) -> AdminAssetOut:
+def _out(row: Asset, *, project_name: str | None = None) -> AdminAssetOut:
     return AdminAssetOut(
         id=row.id,
         filename=row.filename,
         media_kind=row.media_kind,
         project_id=row.project_id,
+        project_name=project_name,
         library_id=row.library_id,
         is_deleted=int(row.is_deleted or 0),
         created_at=getattr(row, "created_at", None),
@@ -124,9 +127,12 @@ def list_admin_assets(
     total = db.scalar(count_stmt) or 0
     if hasattr(Asset, "created_at"):
         stmt = stmt.order_by(Asset.created_at.desc())
-    rows = db.scalars(stmt.limit(limit).offset(offset)).all()
+    rows = list(db.scalars(stmt.limit(limit).offset(offset)).all())
+    pmap = project_names(db, {r.project_id for r in rows if r.project_id})
     return AdminAssetPage(
-        items=[_out(r) for r in rows],
+        items=[
+            _out(r, project_name=pmap.get(str(r.project_id))) for r in rows
+        ],
         total=int(total),
         limit=limit,
         offset=offset,
