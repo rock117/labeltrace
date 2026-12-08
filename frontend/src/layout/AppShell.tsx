@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { api, getToken } from '../lib/api'
 import { logError } from '../lib/log'
 import { useAppStore } from '../store/appStore'
+import { NotificationBell } from '../components/NotificationBell'
 import './shell.css'
 
 type NavLeaf = { to: string; label: string }
@@ -77,6 +78,65 @@ function pathInGroup(pathname: string, children: NavLeaf[]): boolean {
 }
 
 export type BrowseRootState = { browseRoot: number }
+
+function UserMenu({
+  username,
+  userId,
+  onLogout,
+}: {
+  username: string
+  userId: string
+  onLogout: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDoc = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [open])
+
+  return (
+    <div className="lt-user-menu" ref={rootRef}>
+      <button
+        type="button"
+        className="lt-user-chip lt-user-menu-btn"
+        title={userId}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {username}
+      </button>
+      {open ? (
+        <div className="lt-user-menu-panel" role="menu">
+          <Link
+            to="/account"
+            role="menuitem"
+            className="lt-user-menu-item"
+            onClick={() => setOpen(false)}
+          >
+            个人资料
+          </Link>
+          <button
+            type="button"
+            role="menuitem"
+            className="lt-user-menu-item"
+            onClick={() => {
+              setOpen(false)
+              onLogout()
+            }}
+          >
+            退出
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 export function AppShell() {
   const theme = useAppStore((s) => s.theme)
@@ -272,17 +332,17 @@ export function AppShell() {
             )}
           </div>
           <div className="lt-topbar-actions">
+            <NotificationBell />
             {user.is_platform_admin ? (
               <Link to="/admin" className="lt-btn lt-btn-ghost">
                 后台
               </Link>
             ) : null}
-            <span className="lt-user-chip" title={user.id}>
-              {user.username}
-            </span>
-            <button type="button" className="lt-btn lt-btn-ghost" onClick={logout}>
-              退出
-            </button>
+            <UserMenu
+              username={user.username}
+              userId={user.id}
+              onLogout={logout}
+            />
             <button type="button" className="lt-btn lt-btn-ghost" onClick={flipTheme}>
               {theme === 'light' ? '深色' : '浅色'}
             </button>

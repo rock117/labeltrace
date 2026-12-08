@@ -14,6 +14,7 @@
   权限：owner 管本项目全部；annotator 仅自己发起的；viewer 只读（以 `can_manage` 为准）。
 - 超管：`/api/v1/admin/jobs…` 全站列表（含无归属）；后台「任务」页可取消/重试任意任务。
 - 取消：pending 立即 `cancelled`；running 置 `cancel_requested`，claim/收尾时落 cancelled。
+- 通知：job 终态且有 `created_by` 时写入 `notifications`；工作区顶栏铃铛可见未读。
 
 ## 日后：独立 worker（仍可用 pg）
 

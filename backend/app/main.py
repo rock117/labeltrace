@@ -16,6 +16,7 @@ from app.api.admin_jobs import router as admin_jobs_router
 from app.api.annotations import router as annotations_router
 from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
+from app.api.me import router as me_router
 from app.api.datasets import router as datasets_router
 from app.api.project_classes import router as project_classes_router
 from app.api.extract import router as extract_router
@@ -82,6 +83,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(me_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 app.include_router(admin_users_router, prefix="/api/v1")
 app.include_router(admin_assist_models_router, prefix="/api/v1")

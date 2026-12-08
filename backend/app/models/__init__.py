@@ -28,6 +28,7 @@ from app.models.inference_run import InferenceRun
 from app.models.prediction_item import PredictionItem
 from app.models.assist_suggestion import AssistSuggestion
 from app.models.assist_model import AssistModel
+from app.models.notification import Notification
 
 __all__ = [
     "Base",
@@ -58,4 +59,5 @@ __all__ = [
     "PredictionItem",
     "AssistSuggestion",
     "AssistModel",
+    "Notification",
 ]

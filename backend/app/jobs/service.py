@@ -119,6 +119,10 @@ class JobService:
             db.commit()
             db.refresh(job)
             logger.info("job_cancelled_pending job_id=%s", job.id)
+            from app.services.notifications import notify_job_terminal
+
+            notify_job_terminal(db, job)
+            db.refresh(job)
             return job
         if job.status == "running":
             job.cancel_requested = True

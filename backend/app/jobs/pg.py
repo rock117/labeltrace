@@ -209,6 +209,9 @@ class PgJobBackend(JobBackend):
             job.lease_until = None
             db.commit()
             logger.info("job_succeeded job_type=%s", job_type)
+            from app.services.notifications import notify_job_terminal
+
+            notify_job_terminal(db, job)
         except Exception as exc:
             logger.exception("job_failed job_type=%s", job_type)
             db.rollback()
@@ -233,6 +236,9 @@ class PgJobBackend(JobBackend):
         job.locked_by = None
         job.lease_until = None
         db.commit()
+        from app.services.notifications import notify_job_terminal
+
+        notify_job_terminal(db, job)
 
     def _mark_failed(self, db: Any, job_id: UUID, message: str) -> None:
         job = db.get(Job, job_id)
@@ -245,3 +251,6 @@ class PgJobBackend(JobBackend):
         job.locked_by = None
         job.lease_until = None
         db.commit()
+        from app.services.notifications import notify_job_terminal
+
+        notify_job_terminal(db, job)

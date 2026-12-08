@@ -350,6 +350,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | `prediction_item.py` | `prediction_items` |
 | `assist_suggestion.py` | `assist_suggestions` |
 | `assist_model.py` | `assist_models` |
+| `notification.py` | `notifications` |
 
 数据集详情聚合 `memberSources`（抽帧任务 / 上传图统计 / 导入任务）。发版写入快照字段 `member_sources`。逐成员来源仍以 Asset 字段为准。
 

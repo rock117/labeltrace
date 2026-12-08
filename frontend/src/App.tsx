@@ -19,6 +19,7 @@ import { InferListPage } from './pages/InferListPage'
 import { InferNewPage } from './pages/InferNewPage'
 import { InferDetailPage } from './pages/InferDetailPage'
 import { JobsPage } from './pages/JobsPage'
+import { AccountPage } from './pages/AccountPage'
 import {
   AdminShell,
   AssetsPanel,
@@ -69,6 +70,7 @@ export default function App() {
           <Route path="infer/:runId" element={<InferDetailPage />} />
           <Route path="infer" element={<InferListPage />} />
           <Route path="jobs" element={<JobsPage />} />
+          <Route path="account" element={<AccountPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
