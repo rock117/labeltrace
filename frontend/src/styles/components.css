@@ -1256,11 +1256,14 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  max-height: none;
+  /* 高度由 JS 按当前图画布显示高度设置；未就绪时先拉满 */
   height: 100%;
+  max-height: 100%;
   min-height: 0;
+  align-self: start;
   position: static;
   min-width: 0;
+  border-bottom: 1px solid var(--lt-border);
 }
 
 .lt-filmstrip-head {

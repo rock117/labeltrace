@@ -203,6 +203,10 @@ function AnnotateInner() {
   /** owner 可切全部；annotator 后端强制 mine */
   const [memberScope, setMemberScope] = useState<'mine' | 'all'>('all')
   const stripRef = useRef<HTMLDivElement>(null)
+  const canvasWrapRef = useRef<HTMLDivElement>(null)
+  const filmstripWrapRef = useRef<HTMLElement>(null)
+  /** 左侧胶片高度跟当前图画布显示高度对齐 */
+  const [filmstripHeight, setFilmstripHeight] = useState<number | null>(null)
   const baselineKeyRef = useRef('')
   const shapesRef = useRef<AnnotationShape[]>([])
   const dirtyRef = useRef(false)
@@ -234,6 +238,35 @@ function AnnotateInner() {
   useEffect(() => {
     editLockedRef.current = editLocked
   }, [editLocked])
+
+  // 胶片容器高度 ≈ 当前图在画布上的显示高度（与 AnnotatorCanvas fit 公式一致）
+  useEffect(() => {
+    const wrap = canvasWrapRef.current
+    if (!wrap) return
+    const sync = () => {
+      // 窄屏改横条，高度交给 CSS
+      if (window.matchMedia('(max-width: 960px)').matches) {
+        setFilmstripHeight(null)
+        return
+      }
+      const pad = 8
+      const maxW = Math.max(1, wrap.clientWidth - pad)
+      const maxH = Math.max(1, wrap.clientHeight - pad)
+      const iw = Math.max(1, asset?.width || 640)
+      const ih = Math.max(1, asset?.height || 480)
+      const fs = Math.min(maxW / iw, maxH / ih, 2)
+      const imgH = Math.round(ih * fs + pad)
+      setFilmstripHeight(Math.max(160, Math.min(imgH, wrap.clientHeight)))
+    }
+    sync()
+    const ro = new ResizeObserver(sync)
+    ro.observe(wrap)
+    window.addEventListener('resize', sync)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', sync)
+    }
+  }, [asset?.id, asset?.width, asset?.height, imageUrl])
 
   useEffect(() => {
     if (editLocked || !projectId) return
@@ -2143,7 +2176,16 @@ function AnnotateInner() {
       </header>
 
       <div className="lt-annotate-body">
-        <aside className="lt-filmstrip-wrap" aria-label="全部图片">
+        <aside
+          ref={filmstripWrapRef}
+          className="lt-filmstrip-wrap"
+          aria-label="全部图片"
+          style={
+            filmstripHeight != null
+              ? { height: filmstripHeight, maxHeight: filmstripHeight }
+              : undefined
+          }
+        >
           <div className="lt-filmstrip-head">
             <span>队列</span>
             <span
@@ -2347,7 +2389,7 @@ function AnnotateInner() {
             </div>
           ) : null}
           <div className="lt-annotate-canvas-main">
-            <div className="lt-annotate-canvas-wrap">
+            <div className="lt-annotate-canvas-wrap" ref={canvasWrapRef}>
               {imageUrl && asset ? (
                 <AnnotatorCanvas
                   imageUrl={imageUrl}
