@@ -119,10 +119,25 @@ def list_presets_with_status(db: Session) -> list[dict[str, Any]]:
 
 
 def download_preset_weights(preset: AssistPreset) -> None:
-    """拉取缺失权重到 ASSIST_WEIGHTS_DIR（长 IO，调用方须已归还 DB 连接）。"""
+    """拉取缺失权重到 ASSIST_WEIGHTS_DIR（长 IO，调用方须已归还 DB 连接）。
+
+    HuggingFace 仓库页 / API 型链接不可整包直链下载，须跳过并提示复制地址。
+    """
     if not preset.files:
         raise ValidationAppError("该预设没有可下载的权重 URL")
+    direct: list[PresetFile] = []
     for f in preset.files:
+        if f.role == "huggingface":
+            continue
+        if "huggingface.co/" in f.url and "/resolve/" not in f.url:
+            continue
+        direct.append(f)
+    if not direct:
+        raise ValidationAppError(
+            "该模型为 HuggingFace/远程服务 checkpoint，无 ONNX 直链；"
+            "请复制地址后用 huggingface-cli / git-lfs 拉取，或待 LabelTrace 接入 Remote-Server"
+        )
+    for f in direct:
         resolve_weight(f.filename, f.url)
 
 

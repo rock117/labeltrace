@@ -64,6 +64,48 @@
     ]
   },
   {
+    "slug": "qwen3vl_caption_transformers",
+    "display_name": "Qwen3-VL Caption (detailed)",
+    "kind": "other",
+    "provider": "Alibaba",
+    "xal_type": "remote_server:qwen3vl_caption_transformers",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=Qwen/Qwen3-VL-2B-Instruct）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "Qwen__Qwen3-VL-2B-Instruct.hf",
+        "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
+    "slug": "qwen3vl_caption_api",
+    "display_name": "Qwen3-VL Caption (vLLM)",
+    "kind": "other",
+    "provider": "Alibaba",
+    "xal_type": "remote_server:qwen3vl_caption_api",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=?）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": []
+  },
+  {
+    "slug": "qwen3vl_grounding_transformers",
+    "display_name": "Qwen3-VL Grounding (Transformers)",
+    "kind": "other",
+    "provider": "Alibaba",
+    "xal_type": "remote_server:qwen3vl_grounding_transformers",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=Qwen/Qwen3-VL-2B-Instruct）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "Qwen__Qwen3-VL-2B-Instruct.hf",
+        "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
     "slug": "rmbg_v14-r20240908",
     "display_name": "RMBG v1.4",
     "kind": "other",
@@ -976,6 +1018,16 @@
     ]
   },
   {
+    "slug": "segment_anything_3",
+    "display_name": "Segment Anything 3",
+    "kind": "other",
+    "provider": "Meta",
+    "xal_type": "remote_server:segment_anything_3",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=sam3.pt）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": []
+  },
+  {
     "slug": "sam3_vit_h-r20260426",
     "display_name": "Segment Anything 3 (ViT-H)",
     "kind": "segment",
@@ -1015,6 +1067,26 @@
         "role": "encoder"
       }
     ]
+  },
+  {
+    "slug": "segment_anything_3_video",
+    "display_name": "Segment Anything 3 Video",
+    "kind": "other",
+    "provider": "Meta",
+    "xal_type": "remote_server:segment_anything_3_video",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=sam3.pt）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": []
+  },
+  {
+    "slug": "segment_anything_3_1_video",
+    "display_name": "Segment Anything 3.1 Video",
+    "kind": "other",
+    "provider": "Meta",
+    "xal_type": "remote_server:segment_anything_3_1_video",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=sam3.1_multiplex.pt）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": []
   },
   {
     "slug": "florence2_large_ft",
@@ -1685,6 +1757,32 @@
     ]
   },
   {
+    "slug": "ppocr_layoutstructv3_vl_1_5",
+    "display_name": "PaddleOCR (Local)",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "remote_server:ppocr_layoutstructv3_vl_1_5",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=?）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": []
+  },
+  {
+    "slug": "paddleocr_vl_1_5",
+    "display_name": "PaddleOCR-VL-1.5",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "remote_server:paddleocr_vl_1_5",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=PaddlePaddle/PaddleOCR-VL-1.5）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "PaddlePaddle__PaddleOCR-VL-1.5.hf",
+        "url": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.5",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
     "slug": "pulc_person_attribute-r20231111",
     "display_name": "Person-Attribute Paddle-PULC",
     "kind": "other",
@@ -1697,6 +1795,22 @@
         "filename": "pulc_person_attribute.onnx",
         "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/pulc_person_attribute.onnx",
         "role": null
+      }
+    ]
+  },
+  {
+    "slug": "pp_doclayout_v3",
+    "display_name": "PP-DocLayoutV3",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "remote_server:pp_doclayout_v3",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=PaddlePaddle/PP-DocLayoutV3_safetensors）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "PaddlePaddle__PP-DocLayoutV3_safetensors.hf",
+        "url": "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_safetensors",
+        "role": "huggingface"
       }
     ]
   },
@@ -1917,6 +2031,128 @@
     ]
   },
   {
+    "slug": "geco2",
+    "display_name": "GECO2",
+    "kind": "other",
+    "provider": "Remote-Server",
+    "xal_type": "remote_server:geco2",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=CNTQG_multitrain_ca44.pth）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": []
+  },
+  {
+    "slug": "groundanything",
+    "display_name": "GroundAnything",
+    "kind": "other",
+    "provider": "Remote-Server",
+    "xal_type": "remote_server:groundanything",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=GroundingPI/GroundAnything）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "GroundingPI__GroundAnything.hf",
+        "url": "https://huggingface.co/GroundingPI/GroundAnything",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
+    "slug": "groundanything_vlm",
+    "display_name": "GroundAnything-VLM",
+    "kind": "other",
+    "provider": "Remote-Server",
+    "xal_type": "remote_server:groundanything_vlm",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=GroundingPI/GroundAnything-VLM）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "GroundingPI__GroundAnything-VLM.hf",
+        "url": "https://huggingface.co/GroundingPI/GroundAnything-VLM",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
+    "slug": "groundingpi",
+    "display_name": "GroundingPI",
+    "kind": "other",
+    "provider": "Remote-Server",
+    "xal_type": "remote_server:groundingpi",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=GroundingPI/GroundingPI）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "GroundingPI__GroundingPI.hf",
+        "url": "https://huggingface.co/GroundingPI/GroundingPI",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
+    "slug": "locateanything",
+    "display_name": "LocateAnything",
+    "kind": "other",
+    "provider": "Remote-Server",
+    "xal_type": "remote_server:locateanything",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=nvidia/LocateAnything-3B）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "nvidia__LocateAnything-3B.hf",
+        "url": "https://huggingface.co/nvidia/LocateAnything-3B",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
+    "slug": "relateanything",
+    "display_name": "RelateAnything",
+    "kind": "other",
+    "provider": "Remote-Server",
+    "xal_type": "remote_server:relateanything",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=maelic/relsgg-vits16plus）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "maelic__relsgg-vits16plus.hf",
+        "url": "https://huggingface.co/maelic/relsgg-vits16plus",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
+    "slug": "rexomni",
+    "display_name": "Rex-Omni",
+    "kind": "other",
+    "provider": "Remote-Server",
+    "xal_type": "remote_server:rexomni",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=IDEA-Research/Rex-Omni）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "IDEA-Research__Rex-Omni.hf",
+        "url": "https://huggingface.co/IDEA-Research/Rex-Omni",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
+    "slug": "unlimited_ocr_2",
+    "display_name": "Unlimited-OCR-2",
+    "kind": "other",
+    "provider": "Remote-Server",
+    "xal_type": "remote_server:unlimited_ocr_2",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=baidu/Unlimited-OCR-2）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "baidu__Unlimited-OCR-2.hf",
+        "url": "https://huggingface.co/baidu/Unlimited-OCR-2",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
     "slug": "rfdetr_base-r20250426",
     "display_name": "RF-DETR Base",
     "kind": "detect",
@@ -2025,6 +2261,22 @@
         "filename": "rf-detr-small.onnx",
         "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rf-detr-small.onnx",
         "role": null
+      }
+    ]
+  },
+  {
+    "slug": "wevisone_vl",
+    "display_name": "WeVisOne-VL",
+    "kind": "other",
+    "provider": "Tencent",
+    "xal_type": "remote_server:wevisone_vl",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=tencent/WeVisOne-VL-2B）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "tencent__WeVisOne-VL-2B.hf",
+        "url": "https://huggingface.co/tencent/WeVisOne-VL-2B",
+        "role": "huggingface"
       }
     ]
   },
@@ -3473,6 +3725,22 @@
     ]
   },
   {
+    "slug": "xiaomi_lens",
+    "display_name": "Xiaomi-Lens-0",
+    "kind": "other",
+    "provider": "Xiaomi",
+    "xal_type": "remote_server:xiaomi_lens",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=SeerRay-Lab/Xiaomi-Lens-0）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": [
+      {
+        "filename": "SeerRay-Lab__Xiaomi-Lens-0.hf",
+        "url": "https://huggingface.co/SeerRay-Lab/Xiaomi-Lens-0",
+        "role": "huggingface"
+      }
+    ]
+  },
+  {
     "slug": "deimv2_dinov3_m_coco-r20251001",
     "display_name": "DEIMv2-DINOv3-M-COCO",
     "kind": "other",
@@ -3519,5 +3787,15 @@
         "role": null
       }
     ]
+  },
+  {
+    "slug": "glm_4_6v_grounding_api",
+    "display_name": "GLM-4.6V Grounding (API)",
+    "kind": "other",
+    "provider": "Zhipu",
+    "xal_type": "remote_server:glm_4_6v_grounding_api",
+    "runnable": false,
+    "description": "X-AnyLabeling-Server Remote-Server 模型（checkpoint=?）。官网需启用 Server 并取消注释 models.yaml 中对应项；LabelTrace 推理暂未接入。",
+    "files": []
   }
 ]

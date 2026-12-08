@@ -50,7 +50,7 @@ See proposal.md — Why。已有：独立 `frontend/src/admin` 壳；用户审�
 - detect：字段 `file` → key `assist_models/{uuid}/{filename}`  
 - segment：字段 `encoder` + `decoder` → `{uuid}/{stem}.encoder.onnx` 与同目录 `.decoder.onnx`；`storage_key` 存 encoder，解析时按约定找 decoder  
 从项目引入：`POST .../from-ml-model` body `{ mlModelId, displayName?, description?, kind, isDefault? }`，校验文件存在后写定位（P0 仍以 detect 为主）。  
-官方预设：`backend/app/assist/presets.json`（可由 `scripts/sync_xal_presets.py` 自 X-AnyLabeling 同步；含 `provider` / `xal_type` / `runnable`）；`GET /v1/admin/assist-models/presets`；`POST .../presets/{slug}/download`（仅缓存权重）；`POST .../presets/{slug}/install`（仅 runnable：先 close DB 再下载，再短事务登记 `source=preset`、`enabled=true`）。UI 按 provider 分组。
+官方预设：`backend/app/assist/presets.json`（可由 `scripts/sync_xal_presets.py` 同步：**客户端** `models.yaml` ONNX 动物园 + **X-AnyLabeling-Server** Remote 模型如 WeVisOne-VL；含 `provider` / `xal_type` / `runnable`）。Server 侧模型默认在对方 `models.yaml` 注释掉，且多为 HuggingFace VLM，无 Release ONNX 直链。`GET /v1/admin/assist-models/presets`；`POST .../presets/{slug}/download`（仅直链权重）；`POST .../presets/{slug}/install`（仅 runnable）。UI 按 provider 分组。
 
 ### D4. 前端导航
 

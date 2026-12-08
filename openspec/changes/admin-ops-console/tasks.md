@@ -18,6 +18,7 @@
 - [x] 3.3 后台「模型管理」页：列表/添加双页签；添加=上传（检测/分割）或从模型库勾选；列表列名称/类型/路径/时间/描述/启用；导航用户/素材/模型；指南同步
 - [x] 3.4 官方预设：`presets.json` + `GET/POST .../presets` 安装；`source=preset` 进 CATALOG_SOURCES；后台「官方目录」一键下载启用；pytest 覆盖安装与冲突；指南同步
 - [x] 3.5 官方目录对齐 X-AnyLabeling 动物园：`sync_xal_presets.py`、provider 分组 UI、runnable/仅下载权重；未接入推理不可 install
+- [x] 3.6 指南：`docs/guides/智能标注模型说明.md`（已实现 / 未实现类别与接入工作项）
 
 ## 4. 集成验收
 
