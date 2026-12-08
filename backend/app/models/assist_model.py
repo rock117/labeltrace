@@ -84,7 +84,7 @@ class AssistModel(SoftDeleteMixin, Base):
         nullable=False,
         default="path",
         server_default=text("'path'"),
-        comment="path | upload | ml_model；权重来源；索引",
+        comment="path | upload | ml_model | preset；权重来源；索引",
     )
     storage_backend: Mapped[str | None] = mapped_column(
         String(32),

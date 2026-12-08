@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, getToken } from '../lib/api'
-import { logError } from '../lib/log'
+import { logError, logWarn } from '../lib/log'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
 import { appToast } from '../store/toastStore'
@@ -48,23 +48,395 @@ type MlPickPage = {
 }
 
 type Tab = 'list' | 'add'
-type AddSource = 'upload' | 'ml'
+type AddSource = 'preset' | 'upload' | 'ml'
+
+type PresetFile = {
+  filename: string
+  url: string
+  role: string | null
+}
+
+type PresetRow = {
+  slug: string
+  display_name: string
+  kind: string
+  provider: string
+  xal_type: string | null
+  runnable: boolean
+  description: string
+  files: PresetFile[]
+  installed: boolean
+  enabled: boolean
+  assist_model_id: string | null
+  files_ready: boolean
+}
 
 const PAGE = 40
 const KIND_LABEL: Record<string, string> = {
   detect: '检测',
   segment: '分割',
+  other: '其它',
 }
 const SOURCE_LABEL: Record<string, string> = {
   path: '服务器路径',
   upload: '上传',
   ml_model: '项目模型',
+  preset: '官方预设',
 }
 
 function formatTime(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   return d.toLocaleString()
+}
+
+async function copyText(text: string, okMsg: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    appToast.success(okMsg)
+  } catch (err) {
+    logWarn('clipboard_copy_failed', err, { text })
+    appToast.error('复制失败')
+  }
+}
+
+function groupPresets(items: PresetRow[]): { provider: string; items: PresetRow[] }[] {
+  const map = new Map<string, PresetRow[]>()
+  for (const p of items) {
+    const key = p.provider || 'Others'
+    const list = map.get(key)
+    if (list) list.push(p)
+    else map.set(key, [p])
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'en'))
+    .map(([provider, rows]) => ({ provider, items: rows }))
+}
+
+function PresetCatalog({
+  presets,
+  loading,
+  q,
+  onQ,
+  provider,
+  onProvider,
+  runnableOnly,
+  onRunnableOnly,
+  onReload,
+  isPending,
+  onInstall,
+  onDownload,
+}: {
+  presets: PresetRow[]
+  loading: boolean
+  q: string
+  onQ: (v: string) => void
+  provider: string
+  onProvider: (v: string) => void
+  runnableOnly: boolean
+  onRunnableOnly: (v: boolean) => void
+  onReload: () => void
+  isPending: (key: string) => boolean
+  onInstall: (slug: string) => void
+  onDownload: (slug: string) => void
+}) {
+  const providers = [...new Set(presets.map((p) => p.provider || 'Others'))].sort(
+    (a, b) => a.localeCompare(b, 'en'),
+  )
+  const qn = q.trim().toLowerCase()
+  const filtered = presets.filter((p) => {
+    if (provider && (p.provider || 'Others') !== provider) return false
+    if (runnableOnly && !p.runnable) return false
+    if (!qn) return true
+    const hay = [
+      p.display_name,
+      p.slug,
+      p.provider,
+      p.xal_type || '',
+      p.description,
+      ...(p.files || []).map((f) => f.filename),
+    ]
+      .join(' ')
+      .toLowerCase()
+    return hay.includes(qn)
+  })
+  const groups = groupPresets(filtered)
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <p style={{ fontSize: 13, color: 'var(--lt-fg-muted)', margin: 0 }}>
+        与 X-AnyLabeling 同源模型动物园，按厂商分组。标记「可启用」的可一键下载并登记到标注台；其余可复制地址或「下载权重」，推理接入后即可启用。
+      </p>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 8,
+          alignItems: 'center',
+        }}
+      >
+        <input
+          className="lt-input"
+          value={q}
+          onChange={(e) => onQ(e.target.value)}
+          placeholder="搜索模型…"
+          style={{ width: 220 }}
+        />
+        <select
+          value={provider}
+          onChange={(e) => onProvider(e.target.value)}
+          style={{ fontSize: 13 }}
+        >
+          <option value="">全部分组</option>
+          {providers.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <label style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
+          <input
+            type="checkbox"
+            checked={runnableOnly}
+            onChange={(e) => onRunnableOnly(e.target.checked)}
+          />{' '}
+          仅可启用
+        </label>
+        <button
+          type="button"
+          className="lt-btn"
+          disabled={loading}
+          onClick={onReload}
+        >
+          {loading ? '加载中…' : '刷新'}
+        </button>
+        <span style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
+          {filtered.length}/{presets.length} 项
+        </span>
+      </div>
+      {loading ? (
+        <LoadingBlock />
+      ) : groups.length === 0 ? (
+        <p style={{ fontSize: 13, color: 'var(--lt-fg-muted)', margin: 0 }}>
+          无匹配模型。
+        </p>
+      ) : (
+        <div style={{ display: 'grid', gap: 18 }}>
+          {groups.map((g) => (
+            <section key={g.provider}>
+              <h3
+                style={{
+                  margin: '0 0 8px',
+                  fontSize: 14,
+                  fontWeight: 700,
+                  borderBottom: '1px solid var(--lt-border)',
+                  paddingBottom: 6,
+                }}
+              >
+                {g.provider}
+                <span
+                  style={{
+                    marginLeft: 8,
+                    fontWeight: 400,
+                    color: 'var(--lt-fg-muted)',
+                    fontSize: 12,
+                  }}
+                >
+                  {g.items.length}
+                </span>
+              </h3>
+              <div style={{ display: 'grid', gap: 10 }}>
+                {g.items.map((p) => {
+                  const urls = (p.files || []).map((f) => f.url).filter(Boolean)
+                  return (
+                    <div
+                      key={p.slug}
+                      style={{
+                        border: '1px solid var(--lt-border)',
+                        borderRadius: 8,
+                        padding: 12,
+                        display: 'grid',
+                        gap: 8,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: 10,
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: '1 1 220px' }}>
+                          <strong style={{ fontSize: 14 }}>
+                            {p.display_name}
+                          </strong>
+                          <div
+                            style={{
+                              fontSize: 12,
+                              color: 'var(--lt-fg-muted)',
+                              marginTop: 2,
+                            }}
+                          >
+                            {KIND_LABEL[p.kind] || p.kind}
+                            {p.xal_type ? ` · ${p.xal_type}` : ''}
+                            {p.runnable ? ' · 可启用' : ' · 后续支持'}
+                            {' · '}
+                            {p.installed
+                              ? p.enabled
+                                ? '已安装·已启用'
+                                : '已安装·已停用'
+                              : p.files_ready
+                                ? '权重已缓存'
+                                : '未缓存'}
+                          </div>
+                          {p.description ? (
+                            <p
+                              style={{
+                                fontSize: 12,
+                                margin: '6px 0 0',
+                                color: 'var(--lt-fg-muted)',
+                              }}
+                            >
+                              {p.description}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: 8,
+                            flexShrink: 0,
+                            alignItems: 'flex-start',
+                          }}
+                        >
+                          {urls.length > 0 ? (
+                            <button
+                              type="button"
+                              className="lt-btn"
+                              onClick={() =>
+                                void copyText(
+                                  urls.join('\n'),
+                                  urls.length > 1
+                                    ? '已复制全部下载地址'
+                                    : '已复制下载地址',
+                                )
+                              }
+                            >
+                              {urls.length > 1 ? '复制全部地址' : '复制地址'}
+                            </button>
+                          ) : null}
+                          {urls.length > 0 ? (
+                            <button
+                              type="button"
+                              className="lt-btn"
+                              disabled={
+                                isPending(`dl:${p.slug}`) || p.files_ready
+                              }
+                              onClick={() => onDownload(p.slug)}
+                            >
+                              {isPending(`dl:${p.slug}`)
+                                ? '下载中…'
+                                : p.files_ready
+                                  ? '已缓存'
+                                  : '下载权重'}
+                            </button>
+                          ) : null}
+                          {p.installed ? (
+                            <span
+                              style={{
+                                fontSize: 12,
+                                color: 'var(--lt-fg-muted)',
+                                alignSelf: 'center',
+                              }}
+                            >
+                              见「模型列表」
+                            </span>
+                          ) : p.runnable ? (
+                            <button
+                              type="button"
+                              className="lt-btn lt-btn-primary"
+                              disabled={isPending(`install:${p.slug}`)}
+                              onClick={() => onInstall(p.slug)}
+                            >
+                              {isPending(`install:${p.slug}`)
+                                ? '安装中…'
+                                : '下载并启用'}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      {(p.files || []).length > 0 ? (
+                        <div style={{ display: 'grid', gap: 6 }}>
+                          {p.files.map((f) => (
+                            <div
+                              key={f.filename}
+                              style={{
+                                display: 'flex',
+                                gap: 8,
+                                alignItems: 'flex-start',
+                                justifyContent: 'space-between',
+                                fontSize: 12,
+                              }}
+                            >
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 600 }}>
+                                  {f.role
+                                    ? `${f.role} · ${f.filename}`
+                                    : f.filename}
+                                </div>
+                                <code
+                                  className="mono"
+                                  style={{
+                                    display: 'block',
+                                    wordBreak: 'break-all',
+                                    color: 'var(--lt-fg-muted)',
+                                    marginTop: 2,
+                                  }}
+                                  title={f.url}
+                                >
+                                  {f.url}
+                                </code>
+                              </div>
+                              <button
+                                type="button"
+                                className="lt-btn"
+                                style={{
+                                  flexShrink: 0,
+                                  fontSize: 12,
+                                  padding: '0.2rem 0.5rem',
+                                }}
+                                onClick={() =>
+                                  void copyText(f.url, '已复制下载地址')
+                                }
+                              >
+                                复制
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--lt-fg-muted)',
+                            margin: 0,
+                          }}
+                        >
+                          无直链权重（API/特殊加载类），仅作目录占位。
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function AssistModelsPanel() {
@@ -81,7 +453,7 @@ export function AssistModelsPanel() {
   const [editEnabled, setEditEnabled] = useState(true)
   const [editDefault, setEditDefault] = useState(false)
 
-  const [addSource, setAddSource] = useState<AddSource>('upload')
+  const [addSource, setAddSource] = useState<AddSource>('preset')
   const [uploadKind, setUploadKind] = useState<'detect' | 'segment'>('detect')
   const [displayName, setDisplayName] = useState('')
   const [description, setDescription] = useState('')
@@ -90,6 +462,12 @@ export function AssistModelsPanel() {
   const [file, setFile] = useState<File | null>(null)
   const [encoderFile, setEncoderFile] = useState<File | null>(null)
   const [decoderFile, setDecoderFile] = useState<File | null>(null)
+
+  const [presets, setPresets] = useState<PresetRow[]>([])
+  const [presetsLoading, setPresetsLoading] = useState(false)
+  const [presetQ, setPresetQ] = useState('')
+  const [presetProvider, setPresetProvider] = useState('')
+  const [presetRunnableOnly, setPresetRunnableOnly] = useState(false)
 
   const [mlQ, setMlQ] = useState('')
   const [mlPage, setMlPage] = useState(0)
@@ -126,6 +504,22 @@ export function AssistModelsPanel() {
     [kindFilter],
   )
 
+  const reloadPresets = useCallback(async (quiet = false) => {
+    if (!quiet) setPresetsLoading(true)
+    try {
+      const data = await api<{ items: PresetRow[] }>(
+        '/v1/admin/assist-models/presets',
+      )
+      setPresets(data.items)
+    } catch (err) {
+      logError('admin_assist_presets_list_failed', err)
+      appToast.error(formatError(err))
+      setPresets([])
+    } finally {
+      if (!quiet) setPresetsLoading(false)
+    }
+  }, [])
+
   const reloadMl = useCallback(async (pageIndex: number, quiet = false) => {
     if (!quiet) setMlLoading(true)
     try {
@@ -151,6 +545,10 @@ export function AssistModelsPanel() {
   useEffect(() => {
     if (tab === 'list') void reload(0)
   }, [tab, reload])
+
+  useEffect(() => {
+    if (tab === 'add' && addSource === 'preset') void reloadPresets()
+  }, [tab, addSource, reloadPresets])
 
   useEffect(() => {
     if (tab === 'add' && addSource === 'ml') void reloadMl(0)
@@ -231,6 +629,38 @@ export function AssistModelsPanel() {
         await reload(page, true)
       } catch (err) {
         logError('admin_assist_model_delete_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
+  async function installPreset(slug: string) {
+    await run(`install:${slug}`, async () => {
+      try {
+        await api(`/v1/admin/assist-models/presets/${encodeURIComponent(slug)}/install`, {
+          method: 'POST',
+        })
+        appToast.success('已下载并启用，标注台可选用')
+        await reloadPresets(true)
+        await reload(0, true)
+      } catch (err) {
+        logError('admin_assist_preset_install_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
+  async function downloadPresetOnly(slug: string) {
+    await run(`dl:${slug}`, async () => {
+      try {
+        await api(
+          `/v1/admin/assist-models/presets/${encodeURIComponent(slug)}/download`,
+          { method: 'POST' },
+        )
+        appToast.success('权重已下载到服务器缓存目录')
+        await reloadPresets(true)
+      } catch (err) {
+        logError('admin_assist_preset_download_failed', err)
         appToast.error(formatError(err))
       }
     })
@@ -324,7 +754,9 @@ export function AssistModelsPanel() {
       ? uploadKind === 'detect'
         ? !!file
         : !!encoderFile && !!decoderFile
-      : !!pickedMlId
+      : addSource === 'ml'
+        ? !!pickedMlId
+        : false
 
   return (
     <div>
@@ -332,8 +764,7 @@ export function AssistModelsPanel() {
         <div>
           <h1>模型管理</h1>
           <p>
-            智能标注目录：检测可上传单文件；分割（智能点选）须上传 SAM encoder+decoder 两个
-            .onnx；也可从应用内模型库引入检测权重。
+            智能标注目录：可从官方预设一键下载启用；也可上传权重，或从应用内模型库引入检测权重。安装并启用后，标注台即可选用。
           </p>
         </div>
       </div>
@@ -557,6 +988,7 @@ export function AssistModelsPanel() {
           <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
             {(
               [
+                ['preset', '官方目录'],
                 ['upload', '上传文件'],
                 ['ml', '从模型库选择'],
               ] as const
@@ -579,7 +1011,22 @@ export function AssistModelsPanel() {
             ))}
           </div>
 
-          {addSource === 'upload' ? (
+          {addSource === 'preset' ? (
+            <PresetCatalog
+              presets={presets}
+              loading={presetsLoading}
+              q={presetQ}
+              onQ={setPresetQ}
+              provider={presetProvider}
+              onProvider={setPresetProvider}
+              runnableOnly={presetRunnableOnly}
+              onRunnableOnly={setPresetRunnableOnly}
+              onReload={() => void reloadPresets()}
+              isPending={is}
+              onInstall={(slug) => void installPreset(slug)}
+              onDownload={(slug) => void downloadPresetOnly(slug)}
+            />
+          ) : addSource === 'upload' ? (
             <div style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
               <div style={{ display: 'flex', gap: 8 }}>
                 {(

@@ -1,0 +1,3523 @@
+[
+  {
+    "slug": "damo_yolo_l-r20231001",
+    "display_name": "DAMO-YOLO-L",
+    "kind": "detect",
+    "provider": "Alibaba",
+    "xal_type": "damo_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=damo_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "damoyolo_tinynasL45_L_508.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/damoyolo_tinynasL45_L_508.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "damo_yolo_m-r20231001",
+    "display_name": "DAMO-YOLO-M",
+    "kind": "detect",
+    "provider": "Alibaba",
+    "xal_type": "damo_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=damo_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "damoyolo_tinynasL35_M_492.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/damoyolo_tinynasL35_M_492.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "damo_yolo_s-r20231001",
+    "display_name": "DAMO-YOLO-S",
+    "kind": "detect",
+    "provider": "Alibaba",
+    "xal_type": "damo_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=damo_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "damoyolo_tinynasL25_S_460.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/damoyolo_tinynasL25_S_460.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "damo_yolo_t-r20231001",
+    "display_name": "DAMO-YOLO-T",
+    "kind": "detect",
+    "provider": "Alibaba",
+    "xal_type": "damo_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=damo_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "damoyolo_tinynasL20_T_420.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/damoyolo_tinynasL20_T_420.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rmbg_v14-r20240908",
+    "display_name": "RMBG v1.4",
+    "kind": "other",
+    "provider": "BRIA-AI",
+    "xal_type": "rmbg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rmbg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "bria-rmbg-1.4.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.3/bria-rmbg-1.4.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rmbg_v20-r20250530",
+    "display_name": "RMBG v2.0",
+    "kind": "other",
+    "provider": "BRIA-AI",
+    "xal_type": "rmbg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rmbg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "bria-rmbg-2.0.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/bria-rmbg-2.0.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rmbg_v20_quant-r20250530",
+    "display_name": "RMBG v2.0 Quantized",
+    "kind": "other",
+    "provider": "BRIA-AI",
+    "xal_type": "rmbg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rmbg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "bria-rmbg-2.0-quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/bria-rmbg-2.0-quant.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "clrnet_tusimple_r18-r20230901",
+    "display_name": "CLRNet",
+    "kind": "other",
+    "provider": "CreateAI",
+    "xal_type": "clrnet",
+    "runnable": false,
+    "description": "X-AnyLabeling type=clrnet LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "clrnet_tusimple_r18.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/clrnet_tusimple_r18.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo_nas_l-r20230615",
+    "display_name": "YOLO-NAS-L",
+    "kind": "detect",
+    "provider": "Deci-AI",
+    "xal_type": "yolo_nas",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo_nas LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo_nas_l.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolo_nas_l.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo_nas_m-r20230615",
+    "display_name": "YOLO-NAS-M",
+    "kind": "detect",
+    "provider": "Deci-AI",
+    "xal_type": "yolo_nas",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo_nas LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo_nas_m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolo_nas_m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo_nas_s-r20230615",
+    "display_name": "YOLO-NAS-S",
+    "kind": "detect",
+    "provider": "Deci-AI",
+    "xal_type": "yolo_nas",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo_nas LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo_nas_s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolo_nas_s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "sam_hq_vit_b-r20231111",
+    "display_name": "SAM-HQ (ViT-Base)",
+    "kind": "segment",
+    "provider": "ETH Zürich",
+    "xal_type": "sam_hq",
+    "runnable": false,
+    "description": "X-AnyLabeling type=sam_hq LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_hq_vit_b_encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/sam_hq_vit_b_encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_hq_vit_b_decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/sam_hq_vit_b_decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "sam_hq_vit_h_quant-r20231111",
+    "display_name": "SAM-HQ (ViT-Huge Quant)",
+    "kind": "segment",
+    "provider": "ETH Zürich",
+    "xal_type": "sam_hq",
+    "runnable": false,
+    "description": "X-AnyLabeling type=sam_hq LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_hq_vit_h_encoder_quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/sam_hq_vit_h_encoder_quant.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_hq_vit_h_decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/sam_hq_vit_h_decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "sam_hq_vit_l_quant-r20231111",
+    "display_name": "SAM-HQ (ViT-Large Quant)",
+    "kind": "segment",
+    "provider": "ETH Zürich",
+    "xal_type": "sam_hq",
+    "runnable": false,
+    "description": "X-AnyLabeling type=sam_hq LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_hq_vit_l_encoder_quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/sam_hq_vit_l_encoder_quant.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_hq_vit_l_decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/sam_hq_vit_l_decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "sam_hq_vit_l-r20231111",
+    "display_name": "SAM-HQ (ViT-Large)",
+    "kind": "segment",
+    "provider": "ETH Zürich",
+    "xal_type": "sam_hq",
+    "runnable": false,
+    "description": "X-AnyLabeling type=sam_hq LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_hq_vit_l_encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/sam_hq_vit_l_encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_hq_vit_l_decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/sam_hq_vit_l_decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "depth_anything_vit_b-r20240124",
+    "display_name": "Depth Anything (ViT-Base)",
+    "kind": "other",
+    "provider": "HKU",
+    "xal_type": "depth_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=depth_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "depth_anything_vitb14.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/depth_anything_vitb14.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "depth_anything_vit_l-r20240124",
+    "display_name": "Depth Anything (ViT-Large)",
+    "kind": "other",
+    "provider": "HKU",
+    "xal_type": "depth_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=depth_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "depth_anything_vitl14.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/depth_anything_vitl14.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "depth_anything_vit_s-r20240124",
+    "display_name": "Depth Anything (ViT-Small)",
+    "kind": "other",
+    "provider": "HKU",
+    "xal_type": "depth_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=depth_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "depth_anything_vits14.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/depth_anything_vits14.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "depth_anything_v2_vit_b-r20240721",
+    "display_name": "Depth Anything V2 (ViT-Base)",
+    "kind": "other",
+    "provider": "HKU",
+    "xal_type": "depth_anything_v2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=depth_anything_v2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "depth_anything_v2_vitb.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/depth_anything_v2_vitb.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "depth_anything_v2_vit_l-r20240721",
+    "display_name": "Depth Anything V2 (ViT-Large)",
+    "kind": "other",
+    "provider": "HKU",
+    "xal_type": "depth_anything_v2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=depth_anything_v2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "depth_anything_v2_vitl.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/depth_anything_v2_vitl.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "depth_anything_v2_vit_s-r20240721",
+    "display_name": "Depth Anything V2 (ViT-Small)",
+    "kind": "other",
+    "provider": "HKU",
+    "xal_type": "depth_anything_v2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=depth_anything_v2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "depth_anything_v2_vits.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/depth_anything_v2_vits.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "gold_yolo_l-r20231001",
+    "display_name": "Gold-YOLO-L",
+    "kind": "detect",
+    "provider": "HuaWei",
+    "xal_type": "gold_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=gold_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "Gold_l_pre_dist.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/Gold_l_pre_dist.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "gold_yolo_m-r20231001",
+    "display_name": "Gold-YOLO-M",
+    "kind": "detect",
+    "provider": "HuaWei",
+    "xal_type": "gold_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=gold_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "Gold_m_pre_dist.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/Gold_m_pre_dist.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "gold_yolo_n-r20231001",
+    "display_name": "Gold-YOLO-N",
+    "kind": "detect",
+    "provider": "HuaWei",
+    "xal_type": "gold_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=gold_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "Gold_n_dist.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/Gold_n_dist.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "gold_yolo_s-r20231001",
+    "display_name": "Gold-YOLO-S",
+    "kind": "detect",
+    "provider": "HuaWei",
+    "xal_type": "gold_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=gold_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "Gold_s_pre_dist.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/Gold_s_pre_dist.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolox_l_dwpose_ucoco-r20230820",
+    "display_name": "DWPose",
+    "kind": "detect",
+    "provider": "IDEA-Research",
+    "xal_type": "yolox_dwpose",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolox_dwpose LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolox_l.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/yolox_l.onnx",
+        "role": "det"
+      },
+      {
+        "filename": "dw-ll_ucoco_384.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/dw-ll_ucoco_384.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "groundingdino_swinb_cogcoor_quant-r20231024",
+    "display_name": "GroundingDINO (SwinB-QInt8)",
+    "kind": "other",
+    "provider": "IDEA-Research",
+    "xal_type": "grounding_dino",
+    "runnable": false,
+    "description": "X-AnyLabeling type=grounding_dino LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "groundingdino_swinb_cogcoor_quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/groundingdino_swinb_cogcoor_quant.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "groundingdino_swint_ogc_quant-r20231024",
+    "display_name": "GroundingDINO (SwinT-QInt8)",
+    "kind": "other",
+    "provider": "IDEA-Research",
+    "xal_type": "grounding_dino",
+    "runnable": false,
+    "description": "X-AnyLabeling type=grounding_dino LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "groundingdino_swint_ogc_quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/groundingdino_swint_ogc_quant.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "groundingdino_swint_sam2_large-r20240806",
+    "display_name": "GroundingSAM2",
+    "kind": "other",
+    "provider": "IDEA-Research",
+    "xal_type": "grounding_sam2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=grounding_sam2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "groundingdino_swint_ogc_quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/groundingdino_swint_ogc_quant.onnx",
+        "role": null
+      },
+      {
+        "filename": "sam2.1_hiera_large.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_large.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam2.1_hiera_large.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_large.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "upn-r20241128",
+    "display_name": "Universal Proposal Network",
+    "kind": "other",
+    "provider": "IDEA-Research",
+    "xal_type": "upn",
+    "runnable": false,
+    "description": "X-AnyLabeling type=upn LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "upn_large.pth",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/upn_large.pth",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "hyper_yolos-r20241216",
+    "display_name": "Hyper-YOLOs",
+    "kind": "detect",
+    "provider": "iMoonLab",
+    "xal_type": "yolov8",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov8",
+    "files": [
+      {
+        "filename": "hyper-yolos.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.1/hyper-yolos.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "hyper_yolos_seg-r20241216",
+    "display_name": "Hyper-YOLOs-Seg",
+    "kind": "detect",
+    "provider": "iMoonLab",
+    "xal_type": "yolov8_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "hyper-yolos-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.1/hyper-yolos-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "scrfd_10g_bnkps",
+    "display_name": "SCRFD_10G_KPS",
+    "kind": "other",
+    "provider": "InsightFace",
+    "xal_type": "scrfd",
+    "runnable": false,
+    "description": "X-AnyLabeling type=scrfd LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "scrfd_10g_bnkps.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/scrfd_10g_bnkps.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolox_s-r20230520",
+    "display_name": "YOLOX",
+    "kind": "detect",
+    "provider": "Megvii",
+    "xal_type": "yolox",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolox LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolox_s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolox_s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6l_mbla-r20230520",
+    "display_name": "YOLOv6l_mbla",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov6",
+    "files": [
+      {
+        "filename": "yolov6l_mbla.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6l_mbla.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6lite_l_face-r20230520",
+    "display_name": "YOLOv6Lite_l-Face",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6_face",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov6_face LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov6lite_l_face.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6lite_l_face.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6lite_m_face-r20230520",
+    "display_name": "YOLOv6Lite_m-Face",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6_face",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov6_face LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov6lite_m_face.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6lite_m_face.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6lite_s_face-r20230520",
+    "display_name": "YOLOv6Lite_s-Face",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6_face",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov6_face LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov6lite_s_face.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6lite_s_face.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6m_mbla-r20230520",
+    "display_name": "YOLOv6m_mbla",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov6",
+    "files": [
+      {
+        "filename": "yolov6m_mbla.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6m_mbla.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6s-r20230520",
+    "display_name": "YOLOv6s",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov6",
+    "files": [
+      {
+        "filename": "yolov6s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6s6-r20230520",
+    "display_name": "YOLOv6s6",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov6",
+    "files": [
+      {
+        "filename": "yolov6s6.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6s6.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6s_mbla-r20230520",
+    "display_name": "YOLOv6s_mbla",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov6",
+    "files": [
+      {
+        "filename": "yolov6s_mbla.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6s_mbla.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov6x_mbla-r20230520",
+    "display_name": "YOLOv6x_mbla",
+    "kind": "detect",
+    "provider": "MeiTuan",
+    "xal_type": "yolov6",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov6",
+    "files": [
+      {
+        "filename": "yolov6x_mbla.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6x_mbla.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "segment_anything_vit_b_quant-r20230810",
+    "display_name": "Segment Anything (ViT-Base Quant)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_vit_b_01ec64.encoder.quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_b_01ec64.encoder.quant.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_vit_b_01ec64.decoder.quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_b_01ec64.decoder.quant.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "segment_anything_vit_b-r20230810",
+    "display_name": "Segment Anything (ViT-Base)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_vit_b_01ec64.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_b_01ec64.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_vit_b_01ec64.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_b_01ec64.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "segment_anything_vit_h_quant-r20230810",
+    "display_name": "Segment Anything (ViT-Huge Quant)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_vit_h_4b8939.encoder.quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_h_4b8939.encoder.quant.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_vit_h_4b8939.decoder.quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_h_4b8939.decoder.quant.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "segment_anything_vit_l_quant-r20230810",
+    "display_name": "Segment Anything (ViT-Large Quant)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_vit_l_0b3195.encoder.quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_l_0b3195.encoder.quant.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_vit_l_0b3195.decoder.quant.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_l_0b3195.decoder.quant.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "segment_anything_vit_l-r20230810",
+    "display_name": "Segment Anything (ViT-Large)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam_vit_l_0b3195.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_l_0b3195.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_vit_l_0b3195.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_l_0b3195.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "sam2_hiera_base_video-r20240901",
+    "display_name": "Segment Anything 2 Video (Base)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_2_video",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything_2_video LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam2_hiera_base_plus.pt",
+        "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_base_plus.pt",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "sam2_hiera_large_video-r20240901",
+    "display_name": "Segment Anything 2 Video (Large)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_2_video",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything_2_video LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam2_hiera_large.pt",
+        "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_large.pt",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "sam2_hiera_small_video-r20240901",
+    "display_name": "Segment Anything 2 Video (Small)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_2_video",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything_2_video LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam2_hiera_small.pt",
+        "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_small.pt",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "sam2_hiera_tiny_video-r20240901",
+    "display_name": "Segment Anything 2 Video (Tiny)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_2_video",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything_2_video LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam2_hiera_tiny.pt",
+        "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_tiny.pt",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "sam2_hiera_base-r20240801",
+    "display_name": "Segment Anything 2.1 (Base)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_2",
+    "runnable": true,
+    "description": "X-AnyLabeling type=segment_anything_2",
+    "files": [
+      {
+        "filename": "sam2.1_hiera_base_plus.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_base_plus.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam2.1_hiera_base_plus.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_base_plus.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "sam2_hiera_large-r20240801",
+    "display_name": "Segment Anything 2.1 (Large)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_2",
+    "runnable": true,
+    "description": "X-AnyLabeling type=segment_anything_2",
+    "files": [
+      {
+        "filename": "sam2.1_hiera_large.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_large.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam2.1_hiera_large.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_large.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "sam2_hiera_small-r20240801",
+    "display_name": "Segment Anything 2.1 (Small)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_2",
+    "runnable": true,
+    "description": "X-AnyLabeling type=segment_anything_2",
+    "files": [
+      {
+        "filename": "sam2.1_hiera_small.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_small.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam2.1_hiera_small.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_small.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "sam2_hiera_tiny-r20240801",
+    "display_name": "Segment Anything 2.1 (Tiny)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_2",
+    "runnable": true,
+    "description": "X-AnyLabeling type=segment_anything_2",
+    "files": [
+      {
+        "filename": "sam2.1_hiera_tiny.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_tiny.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam2.1_hiera_tiny.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_tiny.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "sam3_vit_h-r20260426",
+    "display_name": "Segment Anything 3 (ViT-H)",
+    "kind": "segment",
+    "provider": "Meta",
+    "xal_type": "segment_anything_3",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything_3 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam3_image_encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/sam3_image_encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam3_decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/sam3_decoder.onnx",
+        "role": "decoder"
+      },
+      {
+        "filename": "sam3_image_encoder.onnx.data",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/sam3_image_encoder.onnx.data",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam3_decoder.onnx.data",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/sam3_decoder.onnx.data",
+        "role": "decoder"
+      },
+      {
+        "filename": "sam3_language_encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/sam3_language_encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam3_language_encoder.onnx.data",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/sam3_language_encoder.onnx.data",
+        "role": "encoder"
+      }
+    ]
+  },
+  {
+    "slug": "florence2_large_ft",
+    "display_name": "Florence-2-large-ft",
+    "kind": "other",
+    "provider": "Microsoft",
+    "xal_type": "florence2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=florence2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": []
+  },
+  {
+    "slug": "efficientvit_sam_l0_vit_h-r20230920",
+    "display_name": "EfficientViT-SAM-l0 (ViT-Huge)",
+    "kind": "segment",
+    "provider": "MIT",
+    "xal_type": "efficientvit_sam",
+    "runnable": false,
+    "description": "X-AnyLabeling type=efficientvit_sam LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "efficientvit_sam_l0_vit_h.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.4/efficientvit_sam_l0_vit_h.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "efficientvit_sam_l0_vit_h.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.4/efficientvit_sam_l0_vit_h.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "efficientvit_sam_l1_vit_h-r20230920",
+    "display_name": "EfficientViT-SAM-l1 (ViT-Huge)",
+    "kind": "segment",
+    "provider": "MIT",
+    "xal_type": "efficientvit_sam",
+    "runnable": false,
+    "description": "X-AnyLabeling type=efficientvit_sam LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "efficientvit_sam_l1_vit_h.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.4/efficientvit_sam_l1_vit_h.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "efficientvit_sam_l1_vit_h.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.4/efficientvit_sam_l1_vit_h.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "doclayout_yolo-r20241024",
+    "display_name": "DocLayout-YOLO",
+    "kind": "detect",
+    "provider": "OpenDataLab",
+    "xal_type": "doclayout_yolo",
+    "runnable": false,
+    "description": "X-AnyLabeling type=doclayout_yolo LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "doclayout_yolo_docstructbench_imgsz1024.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/doclayout_yolo_docstructbench_imgsz1024.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "internimage_l_22kto1k_384-r20230520",
+    "display_name": "InternImage-L",
+    "kind": "other",
+    "provider": "OpenGVLab",
+    "xal_type": "internimage_cls",
+    "runnable": false,
+    "description": "X-AnyLabeling type=internimage_cls LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "internimage_l_22kto1k_384.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.1.0/internimage_l_22kto1k_384.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "sam_med2d_vit_b-r20230901",
+    "display_name": "SAM-Med2D-256x (ViT-Base)",
+    "kind": "segment",
+    "provider": "OpenGVLab",
+    "xal_type": "sam_med2d",
+    "runnable": false,
+    "description": "X-AnyLabeling type=sam_med2d LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "sam-med2d_b.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam-med2d_b.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam-med2d_b.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam-med2d_b.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "rtmdet_m_coco_person_rtmo_m-r20240112",
+    "display_name": "RTMDet-M-RTMO-M",
+    "kind": "other",
+    "provider": "OpenMMLab",
+    "xal_type": "rtmdet_pose",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rtmdet_pose LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtmdet_m_640-8xb32_coco-person.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.0/rtmdet_m_640-8xb32_coco-person.onnx",
+        "role": "det"
+      },
+      {
+        "filename": "rtmo_m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.0/rtmo_m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "ram_swin_large_14m-r20231024",
+    "display_name": "RAM (SwinL)",
+    "kind": "other",
+    "provider": "OPPO",
+    "xal_type": "ram",
+    "runnable": false,
+    "description": "X-AnyLabeling type=ram LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "ram_swin_large_14m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/ram_swin_large_14m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "ram_plus_swin_large_14m-r20240728",
+    "display_name": "RAM++ (SwinL)",
+    "kind": "other",
+    "provider": "OPPO",
+    "xal_type": "ram",
+    "runnable": false,
+    "description": "X-AnyLabeling type=ram LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "ram_plus_swin_large_14m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/ram_plus_swin_large_14m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_seg_l_coco-r20260812",
+    "display_name": "D-FINE-seg-L",
+    "kind": "other",
+    "provider": "Others",
+    "xal_type": "dfine_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_seg_l_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_l_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_seg_m_coco-r20260812",
+    "display_name": "D-FINE-seg-M",
+    "kind": "other",
+    "provider": "Others",
+    "xal_type": "dfine_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_seg_m_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_m_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_seg_n_coco-r20260812",
+    "display_name": "D-FINE-seg-N",
+    "kind": "other",
+    "provider": "Others",
+    "xal_type": "dfine_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_seg_n_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_n_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_seg_s_coco-r20260812",
+    "display_name": "D-FINE-seg-S",
+    "kind": "other",
+    "provider": "Others",
+    "xal_type": "dfine_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_seg_s_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_s_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_seg_x_coco-r20260812",
+    "display_name": "D-FINE-seg-X",
+    "kind": "other",
+    "provider": "Others",
+    "xal_type": "dfine_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_seg_x_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_x_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "edge_sam-r20231213",
+    "display_name": "EdgeSAM",
+    "kind": "segment",
+    "provider": "Others",
+    "xal_type": "edge_sam",
+    "runnable": false,
+    "description": "X-AnyLabeling type=edge_sam LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "edge_sam_encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.2.0/edge_sam_encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "edge_sam_decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.2.0/edge_sam_decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "edge_sam_with_chinese_clip-r20240131",
+    "display_name": "EdgeSAM-CN-CLIP ViT-B-16",
+    "kind": "segment",
+    "provider": "Others",
+    "xal_type": "edge_sam",
+    "runnable": false,
+    "description": "X-AnyLabeling type=edge_sam LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "edge_sam_encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.2.0/edge_sam_encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "edge_sam_decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.2.0/edge_sam_decoder.onnx",
+        "role": "decoder"
+      },
+      {
+        "filename": "vit-b-16.txt.fp16.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/vit-b-16.txt.fp16.onnx",
+        "role": null
+      },
+      {
+        "filename": "vit-b-16.img.fp16.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/vit-b-16.img.fp16.onnx",
+        "role": null
+      },
+      {
+        "filename": "vit-b-16.txt.fp16.onnx.extra_file",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/vit-b-16.txt.fp16.onnx.extra_file",
+        "role": null
+      },
+      {
+        "filename": "vit-b-16.img.fp16.onnx.extra_file",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.1/vit-b-16.img.fp16.onnx.extra_file",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "geco_sam_hq_vit_h-r20250330",
+    "display_name": "GECO (ViT-huge)",
+    "kind": "other",
+    "provider": "Others",
+    "xal_type": "geco",
+    "runnable": false,
+    "description": "X-AnyLabeling type=geco LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "GeCo_encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/GeCo_encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "GeCo_decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/GeCo_decoder.onnx",
+        "role": "decoder"
+      },
+      {
+        "filename": "GeCo_encoder_data.bin",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/GeCo_encoder_data.bin",
+        "role": "encoder"
+      }
+    ]
+  },
+  {
+    "slug": "mobile_sam_vit_h-r20230810",
+    "display_name": "MobileSAM (ViT-Huge)",
+    "kind": "segment",
+    "provider": "Others",
+    "xal_type": "segment_anything",
+    "runnable": false,
+    "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "mobile_sam.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/mobile_sam.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_vit_h_4b8939.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_h_4b8939.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "open_vision-r20241010",
+    "display_name": "Open Vision",
+    "kind": "other",
+    "provider": "Others",
+    "xal_type": "open_vision",
+    "runnable": false,
+    "description": "X-AnyLabeling type=open_vision LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "open_vision_fsc147.pth",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/open_vision_fsc147.pth",
+        "role": null
+      },
+      {
+        "filename": "sam2.1_hiera_large.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_large.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam2.1_hiera_large.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_large.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "yolov5m_ram-r20231101",
+    "display_name": "YOLOv5m-RAM",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov5_ram",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_ram LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5m.onnx",
+        "role": null
+      },
+      {
+        "filename": "ram_swin_large_14m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/ram_swin_large_14m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5m_obb_csl_dotav15-r20231024",
+    "display_name": "YOLOv5m_obb (DOTA-v1.5)",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov5_obb",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_obb LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5m_obb_csl_dotav15.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/yolov5m_obb_csl_dotav15.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5m_obb_csl_dotav20-r20231024",
+    "display_name": "YOLOv5m_obb (DOTA-v2.0)",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov5_obb",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_obb LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5m_obb_csl_dotav20.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/yolov5m_obb_csl_dotav20.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5s_mobile_sam_vit_h-r20230920",
+    "display_name": "YOLOv5s-MobileSAM (ViT-Huge)",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov5_sam",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_sam LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5s.onnx",
+        "role": null
+      },
+      {
+        "filename": "mobile_sam.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/mobile_sam.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam_vit_h_4b8939.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.0/sam_vit_h_4b8939.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "yolov5s_resnet50-r20230520",
+    "display_name": "YOLOv5s-ResNet50",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov5_resnet",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_resnet LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5s.onnx",
+        "role": null
+      },
+      {
+        "filename": "resnet50.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/resnet50.onnx",
+        "role": "cls"
+      }
+    ]
+  },
+  {
+    "slug": "yolov5s_obb_csl_dotav10-r20231024",
+    "display_name": "YOLOv5s_obb (DOTA-v1.0)",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov5_obb",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_obb LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5s_obb_csl_dotav10.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/yolov5s_obb_csl_dotav10.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov7-r20230520",
+    "display_name": "YOLOv7",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov7",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov7",
+    "files": [
+      {
+        "filename": "yolov7.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov7.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_sam2_hiera_base-r20250218",
+    "display_name": "YOLOv8s-SAM2 (Base)",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov8_sam2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_sam2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8s.onnx",
+        "role": null
+      },
+      {
+        "filename": "sam2.1_hiera_base_plus.encoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_base_plus.encoder.onnx",
+        "role": "encoder"
+      },
+      {
+        "filename": "sam2.1_hiera_base_plus.decoder.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_base_plus.decoder.onnx",
+        "role": "decoder"
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_worldv2_ram_plus-r20240529",
+    "display_name": "YOLOv8s-worldv2-RAM-plus",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolow_ram",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolow_ram LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s-worldv2.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8s-worldv2.onnx",
+        "role": null
+      },
+      {
+        "filename": "ram_plus_swin_large_14m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/ram_plus_swin_large_14m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov9_gelan_c-r20240224",
+    "display_name": "YOLOv9-GELAN-c",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov9",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov9",
+    "files": [
+      {
+        "filename": "gelan-c.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.2/gelan-c.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov9_gelan_e-r20240224",
+    "display_name": "YOLOv9-GELAN-e",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov9",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov9",
+    "files": [
+      {
+        "filename": "gelan-e.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.2/gelan-e.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov9c-r20240224",
+    "display_name": "YOLOv9c",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov9",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov9",
+    "files": [
+      {
+        "filename": "yolov9c.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.2/yolov9c.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov9e-r20240224",
+    "display_name": "YOLOv9e",
+    "kind": "detect",
+    "provider": "Others",
+    "xal_type": "yolov9",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov9",
+    "files": [
+      {
+        "filename": "yolov9e.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.2/yolov9e.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "ch_ppocr_v4-r20230915",
+    "display_name": "ch_PP-OCRv4",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "ppocr_v4",
+    "runnable": false,
+    "description": "X-AnyLabeling type=ppocr_v4 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "ch_PP-OCRv4_det_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.2/ch_PP-OCRv4_det_infer.onnx",
+        "role": "det"
+      },
+      {
+        "filename": "ch_PP-OCRv4_rec_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.2/ch_PP-OCRv4_rec_infer.onnx",
+        "role": "rec"
+      },
+      {
+        "filename": "ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.2/ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "role": "cls"
+      }
+    ]
+  },
+  {
+    "slug": "japan_ppocr-r20240803",
+    "display_name": "japan_PP-OCRv3",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "ppocr_v4",
+    "runnable": false,
+    "description": "X-AnyLabeling type=ppocr_v4 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "ch_PP-OCRv4_det_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.2/ch_PP-OCRv4_det_infer.onnx",
+        "role": "det"
+      },
+      {
+        "filename": "japan_PP-OCRv3_rec_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/japan_PP-OCRv3_rec_infer.onnx",
+        "role": "rec"
+      },
+      {
+        "filename": "ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.2.2/ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "role": "cls"
+      }
+    ]
+  },
+  {
+    "slug": "pulc_person_attribute-r20231111",
+    "display_name": "Person-Attribute Paddle-PULC",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "pulc_attribute",
+    "runnable": false,
+    "description": "X-AnyLabeling type=pulc_attribute LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "pulc_person_attribute.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/pulc_person_attribute.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "ch_chinese_cht_en_japan_ppocr_v5-r20250912",
+    "display_name": "PP-OCRv5",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "ppocr_v5",
+    "runnable": false,
+    "description": "X-AnyLabeling type=ppocr_v5 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "ppocrv5_mobile_det_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv5_mobile_det_infer.onnx",
+        "role": "det"
+      },
+      {
+        "filename": "ppocrv5_mobile_rec_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv5_mobile_rec_infer.onnx",
+        "role": "rec"
+      },
+      {
+        "filename": "ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "role": "cls"
+      }
+    ]
+  },
+  {
+    "slug": "ch_chinese_cht_en_japan_ppocr_v6_medium-r20260619",
+    "display_name": "PP-OCRv6 Medium",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "ppocr_v6",
+    "runnable": false,
+    "description": "X-AnyLabeling type=ppocr_v6 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "ppocrv6_medium_det_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_medium_det_infer.onnx",
+        "role": "det"
+      },
+      {
+        "filename": "ppocrv6_medium_rec_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_medium_rec_infer.onnx",
+        "role": "rec"
+      },
+      {
+        "filename": "ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "role": "cls"
+      }
+    ]
+  },
+  {
+    "slug": "ch_chinese_cht_en_japan_ppocr_v6_small-r20260619",
+    "display_name": "PP-OCRv6 Small",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "ppocr_v6",
+    "runnable": false,
+    "description": "X-AnyLabeling type=ppocr_v6 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "ppocrv6_small_det_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_small_det_infer.onnx",
+        "role": "det"
+      },
+      {
+        "filename": "ppocrv6_small_rec_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_small_rec_infer.onnx",
+        "role": "rec"
+      },
+      {
+        "filename": "ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "role": "cls"
+      }
+    ]
+  },
+  {
+    "slug": "ch_chinese_cht_en_japan_ppocr_v6_tiny-r20260619",
+    "display_name": "PP-OCRv6 Tiny",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "ppocr_v6",
+    "runnable": false,
+    "description": "X-AnyLabeling type=ppocr_v6 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "ppocrv6_tiny_det_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_tiny_det_infer.onnx",
+        "role": "det"
+      },
+      {
+        "filename": "ppocrv6_tiny_rec_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_tiny_rec_infer.onnx",
+        "role": "rec"
+      },
+      {
+        "filename": "ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ch_ppocr_mobile_v2.0_cls_infer.onnx",
+        "role": "cls"
+      }
+    ]
+  },
+  {
+    "slug": "rtdetr_r50-r20230520",
+    "display_name": "RT-DETR (ResNet50)",
+    "kind": "detect",
+    "provider": "PaddlePaddle",
+    "xal_type": "rtdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rtdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetr_r50vd_6x_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/rtdetr_r50vd_6x_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rtdetrv2l-r20240730",
+    "display_name": "RT-DETRv2-L",
+    "kind": "detect",
+    "provider": "PaddlePaddle",
+    "xal_type": "rtdetrv2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_r50vd_6x_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r50vd_6x_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rtdetrv2m-r20240730",
+    "display_name": "RT-DETRv2-M",
+    "kind": "detect",
+    "provider": "PaddlePaddle",
+    "xal_type": "rtdetrv2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_r34vd_120e_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r34vd_120e_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rtdetrv2m7x-r20240730",
+    "display_name": "RT-DETRv2-M*",
+    "kind": "detect",
+    "provider": "PaddlePaddle",
+    "xal_type": "rtdetrv2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_r50vd_m_7x_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r50vd_m_7x_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rtdetrv2s-r20240730",
+    "display_name": "RT-DETRv2-S",
+    "kind": "detect",
+    "provider": "PaddlePaddle",
+    "xal_type": "rtdetrv2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_r18vd_120e_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r18vd_120e_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rtdetrv2x-r20240730",
+    "display_name": "RT-DETRv2-X",
+    "kind": "detect",
+    "provider": "PaddlePaddle",
+    "xal_type": "rtdetrv2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_r101vd_6x_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r101vd_6x_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "pulc_vehicle_attribute-r20231111",
+    "display_name": "Vehicle-Attribute Paddle-PULC",
+    "kind": "other",
+    "provider": "PaddlePaddle",
+    "xal_type": "pulc_attribute",
+    "runnable": false,
+    "description": "X-AnyLabeling type=pulc_attribute LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "pulc_vehicle_attribute.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/pulc_vehicle_attribute.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rfdetr_base-r20250426",
+    "display_name": "RF-DETR Base",
+    "kind": "detect",
+    "provider": "Roboflow",
+    "xal_type": "rfdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rfdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rf-detr-base.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rf-detr-base.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rfdetr_base_coco-r20250426",
+    "display_name": "RF-DETR Base COCO",
+    "kind": "detect",
+    "provider": "Roboflow",
+    "xal_type": "rfdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rfdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rf-detr-base-coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rf-detr-base-coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rfdetr_large-r20250426",
+    "display_name": "RF-DETR Large",
+    "kind": "detect",
+    "provider": "Roboflow",
+    "xal_type": "rfdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rfdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rf-detr-large.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rf-detr-large.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rfdetr_medium-r20250814",
+    "display_name": "RF-DETR Medium",
+    "kind": "detect",
+    "provider": "Roboflow",
+    "xal_type": "rfdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rfdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rf-detr-medium.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rf-detr-medium.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rfdetr_nano-r20250814",
+    "display_name": "RF-DETR Nano",
+    "kind": "detect",
+    "provider": "Roboflow",
+    "xal_type": "rfdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rfdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rf-detr-nano.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rf-detr-nano.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rfdetr_seg_preview-r20251104",
+    "display_name": "RF-DETR Seg-Preview",
+    "kind": "other",
+    "provider": "Roboflow",
+    "xal_type": "rfdetr_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rfdetr_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rf-detr-seg-preview.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rf-detr-seg-preview.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rfdetr_small-r20250814",
+    "display_name": "RF-DETR Small",
+    "kind": "detect",
+    "provider": "Roboflow",
+    "xal_type": "rfdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rfdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rf-detr-small.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rf-detr-small.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yoloe_11s-r20250524",
+    "display_name": "YOLOE-11-S",
+    "kind": "detect",
+    "provider": "THU",
+    "xal_type": "yoloe",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yoloe LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yoloe-11s-seg.pt",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yoloe-11s-seg.pt",
+        "role": null
+      },
+      {
+        "filename": "yoloe-11s-seg-pf.pt",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yoloe-11s-seg-pf.pt",
+        "role": null
+      },
+      {
+        "filename": "mobileclip_blt.pt",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/mobileclip_blt.pt",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yoloe_v8l-r20250524",
+    "display_name": "YOLOE-v8-L",
+    "kind": "detect",
+    "provider": "THU",
+    "xal_type": "yoloe",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yoloe LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yoloe-v8l-seg.pt",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yoloe-v8l-seg.pt",
+        "role": null
+      },
+      {
+        "filename": "yoloe-v8l-seg-pf.pt",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yoloe-v8l-seg-pf.pt",
+        "role": null
+      },
+      {
+        "filename": "mobileclip_blt.pt",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/mobileclip_blt.pt",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov10b-r20240525",
+    "display_name": "YOLOv10b",
+    "kind": "detect",
+    "provider": "THU",
+    "xal_type": "yolov10",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov10",
+    "files": [
+      {
+        "filename": "yolov10b.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.6/yolov10b.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov10l-r20240525",
+    "display_name": "YOLOv10l",
+    "kind": "detect",
+    "provider": "THU",
+    "xal_type": "yolov10",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov10",
+    "files": [
+      {
+        "filename": "yolov10l.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.6/yolov10l.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov10m-r20240525",
+    "display_name": "YOLOv10m",
+    "kind": "detect",
+    "provider": "THU",
+    "xal_type": "yolov10",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov10",
+    "files": [
+      {
+        "filename": "yolov10m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.6/yolov10m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov10n-r20240525",
+    "display_name": "YOLOv10n",
+    "kind": "detect",
+    "provider": "THU",
+    "xal_type": "yolov10",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov10",
+    "files": [
+      {
+        "filename": "yolov10n.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.6/yolov10n.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov10s-r20240525",
+    "display_name": "YOLOv10s",
+    "kind": "detect",
+    "provider": "THU",
+    "xal_type": "yolov10",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov10",
+    "files": [
+      {
+        "filename": "yolov10s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.6/yolov10s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov10x-r20240525",
+    "display_name": "YOLOv10x",
+    "kind": "detect",
+    "provider": "THU",
+    "xal_type": "yolov10",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov10",
+    "files": [
+      {
+        "filename": "yolov10x.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.6/yolov10x.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rtdetr_l-r20250517",
+    "display_name": "RT-DETR-L",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "u_rtdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=u_rtdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetr_l.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetr_l.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rtdetr_x-r20250517",
+    "display_name": "RT-DETR-X",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "u_rtdetr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=u_rtdetr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetr_x.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetr_x.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s-r20240930",
+    "display_name": "YOLO11s",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolo11",
+    "files": [
+      {
+        "filename": "yolo11s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_cls-r20240930",
+    "display_name": "YOLO11s-Cls",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_cls",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_cls LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s-cls.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s-cls.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_det_botsort-r20240930",
+    "display_name": "YOLO11s-Det-BoT-SORT",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_det_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_det_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_obb_botsort-r20240930",
+    "display_name": "YOLO11s-Obb-BoT-SORT",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_obb_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_obb_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s_obb_car_bus.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s_obb_car_bus.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_pose-r20240930",
+    "display_name": "YOLO11s-Pose",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_pose",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_pose LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s-pose.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s-pose.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_pose_botsort-r20240930",
+    "display_name": "YOLO11s-Pose-BoT-SORT",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_pose_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_pose_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s-pose.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s-pose.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_sahi-r20260418",
+    "display_name": "YOLO11s-SAHI",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_sahi",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_sahi LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_seg-r20240930",
+    "display_name": "YOLO11s-Seg",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_seg_botsort-r20240930",
+    "display_name": "YOLO11s-Seg-BoT-SORT",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_seg_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_seg_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo11s_obb-r20240930",
+    "display_name": "YOLO11s_obb (DOTA-v1.0)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo11_obb",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo11_obb LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo11s-obb.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.4/yolo11s-obb.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo12l-r20250514",
+    "display_name": "YOLO12l",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo12",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolo12",
+    "files": [
+      {
+        "filename": "yolo12l.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo12l.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo12m-r20250514",
+    "display_name": "YOLO12m",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo12",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolo12",
+    "files": [
+      {
+        "filename": "yolo12m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo12m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo12n-r20250514",
+    "display_name": "YOLO12n",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo12",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolo12",
+    "files": [
+      {
+        "filename": "yolo12n.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo12n.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo12s-r20250514",
+    "display_name": "YOLO12s",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo12",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolo12",
+    "files": [
+      {
+        "filename": "yolo12s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo12s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo12x-r20250514",
+    "display_name": "YOLO12x",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo12",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolo12",
+    "files": [
+      {
+        "filename": "yolo12x.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo12x.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s-r20260127",
+    "display_name": "YOLO26s",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s_trt-r20260419",
+    "display_name": "YOLO26s (TensorRT)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s.engine",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s.engine",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s_det_tracktrack-r20260620",
+    "display_name": "YOLO26s-Det-TrackTrack",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26_det_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26_det_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s-obb-r20260127",
+    "display_name": "YOLO26s-OBB (DOTA-v1.0)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26_obb",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26_obb LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s-obb.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s-obb.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s_obb_tracktrack-r20260620",
+    "display_name": "YOLO26s-OBB-TrackTrack (DOTA-v1.0)",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26_obb_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26_obb_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s-obb.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s-obb.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s-pose-r20260127",
+    "display_name": "YOLO26s-Pose",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26_pose",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26_pose LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s-pose.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s-pose.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s_pose_tracktrack-r20260620",
+    "display_name": "YOLO26s-Pose-TrackTrack",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26_pose_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26_pose_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s-pose.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s-pose.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s_sahi-r20260418",
+    "display_name": "YOLO26s-SAHI",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26_sahi",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26_sahi LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s-seg-r20260127",
+    "display_name": "YOLO26s-Seg",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolo26s_seg_tracktrack-r20260620",
+    "display_name": "YOLO26s-Seg-TrackTrack",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolo26_seg_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolo26_seg_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolo26s-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/yolo26s-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5l-r20230520",
+    "display_name": "YOLOv5l",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov5",
+    "files": [
+      {
+        "filename": "yolov5l.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5l.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5m-r20230520",
+    "display_name": "YOLOv5m",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov5",
+    "files": [
+      {
+        "filename": "yolov5m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5n-r20230520",
+    "display_name": "YOLOv5n",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov5",
+    "files": [
+      {
+        "filename": "yolov5n.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5n.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5n_obb_drone_vehicle-r20231024",
+    "display_name": "YOLOv5n_obb (DroneVehicle)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5_obb",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_obb LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5n_obb_drone_vehicle.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/yolov5n_obb_drone_vehicle.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5s-r20230520",
+    "display_name": "YOLOv5s",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov5",
+    "files": [
+      {
+        "filename": "yolov5s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5s_cls-r20231220",
+    "display_name": "YOLOv5s-Cls",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5_cls",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_cls LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5s-cls.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.2.0/yolov5s-cls.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5s_det_botsort-r20240816",
+    "display_name": "YOLOv5s-Det-BoT-SORT",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5_det_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_det_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5s_sahi-r20241118",
+    "display_name": "YOLOv5s-SAHI",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5_sahi",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_sahi LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5s_seg-r20231027",
+    "display_name": "YOLOv5s-Seg",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov5_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov5s-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/yolov5s-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov5x-r20230520",
+    "display_name": "YOLOv5x",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov5",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov5",
+    "files": [
+      {
+        "filename": "yolov5x.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov5x.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8l-r20230520",
+    "display_name": "YOLOv8l",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov8",
+    "files": [
+      {
+        "filename": "yolov8l.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8l.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8l_seg-r20230620",
+    "display_name": "YOLOv8l-Seg Ultralytics",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8l-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8l-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8l_worldv2-r20240529",
+    "display_name": "YOLOv8l-worldv2",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolow",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolow LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8l-worldv2.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8l-worldv2.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8m-r20230520",
+    "display_name": "YOLOv8m",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov8",
+    "files": [
+      {
+        "filename": "yolov8m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8m_oiv7-r20240529",
+    "display_name": "YOLOv8m (OpenImageV7)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8m-oiv7.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8m-oiv7.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8m_seg-r20230620",
+    "display_name": "YOLOv8m-Seg",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8m-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8m-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8m_seg_bytetrack-r20240816",
+    "display_name": "YOLOv8m-Seg-Bytetrack",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_seg_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_seg_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8m-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8m-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8m_worldv2-r20240529",
+    "display_name": "YOLOv8m-worldv2",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolow",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolow LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8m-worldv2.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8m-worldv2.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8l_oiv7-r20240529",
+    "display_name": "YOLOv8ml (OpenImageV7)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8l-oiv7.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8l-oiv7.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8n-r20230520",
+    "display_name": "YOLOv8n",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov8",
+    "files": [
+      {
+        "filename": "yolov8n.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8n.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8n_oiv7-r20240529",
+    "display_name": "YOLOv8n (OpenImageV7)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8n-oiv7.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8n-oiv7.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8n_obb_botsort-r20240816",
+    "display_name": "YOLOv8n-Obb-BoT-SORT",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_obb_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_obb_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8n_obb_car_bus.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/yolov8n_obb_car_bus.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8n_pose-r20231103",
+    "display_name": "YOLOv8n-Pose",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_pose",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_pose LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8n-pose.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/yolov8n-pose.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8n_seg-r20230620",
+    "display_name": "YOLOv8n-Seg",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8n-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8n-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s-r20230520",
+    "display_name": "YOLOv8s",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov8",
+    "files": [
+      {
+        "filename": "yolov8s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_oiv7-r20240529",
+    "display_name": "YOLOv8s (OpenImageV7)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s-oiv7.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8s-oiv7.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_cls-r20231220",
+    "display_name": "YOLOv8s-Cls",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_cls",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_cls LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s-cls.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.2.0/yolov8s-cls.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_det_botsort-r20240816",
+    "display_name": "YOLOv8s-Det-BoT-SORT",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_det_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_det_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_sahi-r20231008",
+    "display_name": "YOLOv8s-SAHI",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_sahi",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_sahi LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8s.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_seg-r20230620",
+    "display_name": "YOLOv8s-Seg",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8s-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_worldv2-r20240529",
+    "display_name": "YOLOv8s-worldv2",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolow",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolow LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s-worldv2.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8s-worldv2.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8l_worldv2_cc3m-r20240529",
+    "display_name": "YOLOv8s-worldv2-cc3m",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolow",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolow LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8l-worldv2-cc3m.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8l-worldv2-cc3m.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8s_obb-r20240111",
+    "display_name": "YOLOv8s_obb (DOTA-v1.0)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_obb",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_obb LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8s-obb.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.0/yolov8s-obb.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8x-r20230520",
+    "display_name": "YOLOv8x",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": true,
+    "description": "X-AnyLabeling type=yolov8",
+    "files": [
+      {
+        "filename": "yolov8x.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8x.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8x_oiv7-r20240529",
+    "display_name": "YOLOv8x (OpenImageV7)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8x-oiv7.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8x-oiv7.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8x_pose_p6-r20231103",
+    "display_name": "YOLOv8x-Pose-P6",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_pose",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_pose LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8x-pose-p6.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/yolov8x-pose-p6.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8x_pose_p6_botsort-r20240816",
+    "display_name": "YOLOv8x-Pose-P6-BoT-SORT",
+    "kind": "other",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_pose_track",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_pose_track LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8x-pose-p6.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/yolov8x-pose-p6.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8x_seg-r20230620",
+    "display_name": "YOLOv8x-Seg",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8_seg",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8x-seg.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov8x-seg.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8x_worldv2-r20240529",
+    "display_name": "YOLOv8x-worldv2",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolow",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolow LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8x-worldv2.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8x-worldv2.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "yolov8x6_oiv7-r20240529",
+    "display_name": "YOLOv8x6 (OpenImageV7)",
+    "kind": "detect",
+    "provider": "Ultralytics",
+    "xal_type": "yolov8",
+    "runnable": false,
+    "description": "X-AnyLabeling type=yolov8 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "yolov8x6-oiv7.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.3.7/yolov8x6-oiv7.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_l_obj2coco-r20250514",
+    "display_name": "D-FINE-L",
+    "kind": "detect",
+    "provider": "USTC",
+    "xal_type": "dfine",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_l_obj2coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/dfine_l_obj2coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_m_obj2coco-r20250514",
+    "display_name": "D-FINE-M",
+    "kind": "detect",
+    "provider": "USTC",
+    "xal_type": "dfine",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_m_obj2coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/dfine_m_obj2coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_s_obj2coco-r20250514",
+    "display_name": "D-FINE-S",
+    "kind": "detect",
+    "provider": "USTC",
+    "xal_type": "dfine",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_s_obj2coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/dfine_s_obj2coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "dfine_x_obj2coco-r20250514",
+    "display_name": "D-FINE-X",
+    "kind": "detect",
+    "provider": "USTC",
+    "xal_type": "dfine",
+    "runnable": false,
+    "description": "X-AnyLabeling type=dfine LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "dfine_x_obj2coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/dfine_x_obj2coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_l_diorr-r20260808",
+    "display_name": "RT-DETRv2-OBB-L (DIOR-R)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_l_diorr.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_l_diorr.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_l_dota_1_ss-r20260808",
+    "display_name": "RT-DETRv2-OBB-L (DOTA-v1.0)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_l_dota_1_ss.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_l_dota_1_ss.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_m_diorr-r20260808",
+    "display_name": "RT-DETRv2-OBB-M (DIOR-R)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_m_diorr.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_m_diorr.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_m_dota_1_ss-r20260808",
+    "display_name": "RT-DETRv2-OBB-M (DOTA-v1.0)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_m_dota_1_ss.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_m_dota_1_ss.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_n_diorr-r20260808",
+    "display_name": "RT-DETRv2-OBB-N (DIOR-R)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_n_diorr.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_n_diorr.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_n_dota_1_ss-r20260808",
+    "display_name": "RT-DETRv2-OBB-N (DOTA-v1.0)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_n_dota_1_ss.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_n_dota_1_ss.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_s_diorr-r20260808",
+    "display_name": "RT-DETRv2-OBB-S (DIOR-R)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_s_diorr.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_s_diorr.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_s_dota_1_ss-r20260808",
+    "display_name": "RT-DETRv2-OBB-S (DOTA-v1.0)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_s_dota_1_ss.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_s_dota_1_ss.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_x_diorr-r20260808",
+    "display_name": "RT-DETRv2-OBB-X (DIOR-R)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_x_diorr.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_x_diorr.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "rio_detr_x_dota_1_ss-r20260808",
+    "display_name": "RT-DETRv2-OBB-X (DOTA-v1.0)",
+    "kind": "other",
+    "provider": "USTC",
+    "xal_type": "rio_detr",
+    "runnable": false,
+    "description": "X-AnyLabeling type=rio_detr LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "rtdetrv2_obb_hgnetv2_x_dota_1_ss.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_x_dota_1_ss.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "deimv2_dinov3_m_coco-r20251001",
+    "display_name": "DEIMv2-DINOv3-M-COCO",
+    "kind": "other",
+    "provider": "XMU",
+    "xal_type": "deimv2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=deimv2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "deimv2_dinov3_m_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/deimv2_dinov3_m_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "deimv2_dinov3_s_coco-r20251001",
+    "display_name": "DEIMv2-DINOv3-S-COCO",
+    "kind": "other",
+    "provider": "XMU",
+    "xal_type": "deimv2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=deimv2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "deimv2_dinov3_s_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/deimv2_dinov3_s_coco.onnx",
+        "role": null
+      }
+    ]
+  },
+  {
+    "slug": "deimv2_hgnetv2_n_coco-r20251001",
+    "display_name": "DEIMv2-HGNetv2-N-COCO",
+    "kind": "other",
+    "provider": "XMU",
+    "xal_type": "deimv2",
+    "runnable": false,
+    "description": "X-AnyLabeling type=deimv2 LabelTrace 推理暂未接入，可先下载权重。",
+    "files": [
+      {
+        "filename": "deimv2_hgnetv2_n_coco.onnx",
+        "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/deimv2_hgnetv2_n_coco.onnx",
+        "role": null
+      }
+    ]
+  }
+]

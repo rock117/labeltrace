@@ -16,6 +16,8 @@
 - [x] 3.1 `assist_models` 扩展 description/source/storage_* /ml_model_id + 迁移与注释；解析 upload/ml_model 权重；pytest 覆盖描述读写与缺权重错误
 - [x] 3.2 Admin：上传建项（detect 单文件 + segment 双 ONNX）、从 ml_model 引入、CRUD 含描述；标注台列表可带描述摘要；pytest 非法后缀与引入失败
 - [x] 3.3 后台「模型管理」页：列表/添加双页签；添加=上传（检测/分割）或从模型库勾选；列表列名称/类型/路径/时间/描述/启用；导航用户/素材/模型；指南同步
+- [x] 3.4 官方预设：`presets.json` + `GET/POST .../presets` 安装；`source=preset` 进 CATALOG_SOURCES；后台「官方目录」一键下载启用；pytest 覆盖安装与冲突；指南同步
+- [x] 3.5 官方目录对齐 X-AnyLabeling 动物园：`sync_xal_presets.py`、provider 分组 UI、runnable/仅下载权重；未接入推理不可 install
 
 ## 4. 集成验收
 

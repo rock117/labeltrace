@@ -40,20 +40,22 @@ See proposal.md — Why。已有：独立 `frontend/src/admin` 壳；用户审�
 `assist_models` 扩展：
 
 - `description` Text 可空
-- `source`：`path` | `upload` | `ml_model`
+- `source`：`path` | `upload` | `ml_model` | `preset`
 - `storage_backend` + `storage_key` 可空（upload / 从 ml 复制或引用时）
 - `ml_model_id` 可空（逻辑引用，无强 FK 或 ON DELETE SET NULL）
-- 解析权重：upload/ml_model 优先 `storage_key` via BlobStore.`local_file`；否则既有 `weight_path`
+- 解析权重：upload/ml_model 优先 `storage_key` via BlobStore.`local_file`；preset/path 用 `weight_path`（相对 ASSIST_WEIGHTS_DIR）+ 可选 `weight_url`
+- 标注台/后台目录可见源：`CATALOG_SOURCES = {upload, ml_model, preset}`（path 与 ENV 仅兜底）
 
 上传：`POST /v1/admin/assist-models/upload` multipart → BlobStore。  
 - detect：字段 `file` → key `assist_models/{uuid}/{filename}`  
 - segment：字段 `encoder` + `decoder` → `{uuid}/{stem}.encoder.onnx` 与同目录 `.decoder.onnx`；`storage_key` 存 encoder，解析时按约定找 decoder  
-从项目引入：`POST .../from-ml-model` body `{ mlModelId, displayName?, description?, kind, isDefault? }`，校验文件存在后写定位（P0 仍以 detect 为主）。
+从项目引入：`POST .../from-ml-model` body `{ mlModelId, displayName?, description?, kind, isDefault? }`，校验文件存在后写定位（P0 仍以 detect 为主）。  
+官方预设：`backend/app/assist/presets.json`（可由 `scripts/sync_xal_presets.py` 自 X-AnyLabeling 同步；含 `provider` / `xal_type` / `runnable`）；`GET /v1/admin/assist-models/presets`；`POST .../presets/{slug}/download`（仅缓存权重）；`POST .../presets/{slug}/install`（仅 runnable：先 close DB 再下载，再短事务登记 `source=preset`、`enabled=true`）。UI 按 provider 分组。
 
 ### D4. 前端导航
 
 `AdminShell` 导航：用户管理 `/admin/users`、素材管理 `/admin/assets`、模型管理 `/admin/assist-models`、任务 `/admin/jobs`；「数据行」移到 `/admin/rows` 可选保留链接「高级 / 表工具」。  
-模型管理 UI：列表/添加双页签；添加走上传或 `GET /v1/admin/ml-models-pickable` 勾选（slug 可服务端自动生成）；不以路径字符串/UUID 粘贴为主路径。
+模型管理 UI：列表/添加双页签；添加优先「官方目录」一键安装，其次上传或 `GET /v1/admin/ml-models-pickable` 勾选（slug 可服务端自动生成）；不以路径字符串/UUID 粘贴为主路径。
 
 ## Risks / Trade-offs
 

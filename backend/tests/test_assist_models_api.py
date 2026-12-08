@@ -286,6 +286,105 @@ def test_upload_auto_slug_and_ml_pickable(tmp_path: Path, monkeypatch) -> None:
     get_settings.cache_clear()
 
 
+def test_preset_list_and_install(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
+    from app.core.config import get_settings
+    from app.services import assist_presets as presets_mod
+
+    get_settings.cache_clear()
+    presets_mod.load_presets.cache_clear()
+
+    def fake_resolve(filename: str, url: str | None = None) -> Path:
+        dest = tmp_path / filename
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.is_file():
+            dest.write_bytes(b"preset-weight")
+        return dest
+
+    monkeypatch.setattr(presets_mod, "resolve_weight", fake_resolve)
+    monkeypatch.setattr(
+        "app.services.assist_presets.resolve_weight", fake_resolve
+    )
+
+    admin = f"am-preset-{uuid4().hex[:8]}"
+    with TestClient(app) as client:
+        assert (
+            client.post(
+                "/api/v1/projects", json={"name": "p"}, headers=_h(admin)
+            ).status_code
+            == 201
+        )
+        _promote(admin)
+
+        listed = client.get(
+            "/api/v1/admin/assist-models/presets",
+            headers=_h(admin),
+        )
+        assert listed.status_code == 200, listed.text
+        items = listed.json()["items"]
+        assert len(items) >= 10
+        assert any(i.get("provider") for i in items)
+        runnable = next(i for i in items if i.get("runnable"))
+        pending = next(i for i in items if not i.get("runnable") and i.get("files"))
+        slug = runnable["slug"]
+        assert runnable["installed"] is False
+
+        # 未接入推理：仅允许下载权重
+        blocked = client.post(
+            f"/api/v1/admin/assist-models/presets/{pending['slug']}/install",
+            headers=_h(admin),
+        )
+        assert blocked.status_code == 422, blocked.text
+
+        dl = client.post(
+            f"/api/v1/admin/assist-models/presets/{pending['slug']}/download",
+            headers=_h(admin),
+        )
+        assert dl.status_code == 200, dl.text
+        assert dl.json()["files_ready"] is True
+
+        installed = client.post(
+            f"/api/v1/admin/assist-models/presets/{slug}/install",
+            headers=_h(admin),
+        )
+        assert installed.status_code == 200, installed.text
+        body = installed.json()
+        assert body["source"] == "preset"
+        assert body["enabled"] is True
+        assert body["slug"] == slug
+        mid = body["id"]
+
+        pub = client.get(
+            f"/api/v1/assist-models?kind={body['kind']}&limit=40&offset=0",
+            headers=_h(admin),
+        )
+        assert pub.status_code == 200, pub.text
+        assert any(i["id"] == mid for i in pub.json()["items"])
+
+        again = client.post(
+            f"/api/v1/admin/assist-models/presets/{slug}/install",
+            headers=_h(admin),
+        )
+        assert again.status_code == 409, again.text
+
+        status = client.get(
+            "/api/v1/admin/assist-models/presets",
+            headers=_h(admin),
+        )
+        assert status.status_code == 200
+        hit = next(i for i in status.json()["items"] if i["slug"] == slug)
+        assert hit["installed"] is True
+        assert hit["assist_model_id"] == mid
+
+        client.delete(
+            f"/api/v1/admin/assist-models/{mid}",
+            headers=_h(admin),
+        )
+
+    get_settings.cache_clear()
+    presets_mod.load_presets.cache_clear()
+
+
 def test_suggest_rejects_bad_model_id(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
     monkeypatch.setenv("ASSIST_DETECT_MODEL_URL", "")

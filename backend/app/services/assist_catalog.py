@@ -25,8 +25,8 @@ logger = get_logger("labeltrace.assist.catalog")
 
 AssistKind = Literal["detect", "segment"]
 KINDS = frozenset({"detect", "segment"})
-# 标注台 / 后台目录仅展示手动登记项；path 与 ASSIST_* 仅作解析兜底，不进可选列表
-CATALOG_SOURCES = frozenset({"upload", "ml_model"})
+# 标注台 / 后台目录：上传、项目引入、官方预设；path 与 ASSIST_* 仅作解析兜底，不进可选列表
+CATALOG_SOURCES = frozenset({"upload", "ml_model", "preset"})
 
 
 @dataclass(frozen=True)

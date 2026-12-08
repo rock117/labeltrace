@@ -23,7 +23,14 @@ from app.models.assist_model import AssistModel
 from app.models.ml_model import MlModel
 from app.models.ml_model_file import MlModelFile
 from app.models.project import Project
+from app.db.session import SessionLocal
 from app.services.assist_catalog import CATALOG_SOURCES, KINDS, clear_other_defaults
+from app.services.assist_presets import (
+    download_preset_weights,
+    get_preset,
+    list_presets_with_status,
+    register_preset,
+)
 from app.storage.factory import get_blob_store
 from pathlib import Path
 import re
@@ -119,6 +126,37 @@ class AssistModelPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class PresetFileOut(BaseModel):
+    filename: str
+    url: str
+    role: str | None = None
+
+
+class AssistPresetOut(BaseModel):
+    slug: str
+    display_name: str
+    kind: str
+    provider: str
+    xal_type: str | None = None
+    runnable: bool
+    description: str
+    files: list[PresetFileOut]
+    installed: bool
+    enabled: bool
+    assist_model_id: str | None
+    files_ready: bool
+
+
+class AssistPresetListOut(BaseModel):
+    items: list[AssistPresetOut]
+
+
+class PresetDownloadOut(BaseModel):
+    slug: str
+    files_ready: bool
+    filenames: list[str]
 
 
 DETECT_UPLOAD_SUFFIXES = frozenset({".pt", ".pth", ".onnx"})
@@ -321,6 +359,93 @@ def delete_assist_model(
     db.commit()
     logger.info("assist_model_deleted id=%s actor=%s", model_id, actor.id)
     return {"ok": True}
+
+
+@router.get("/assist-models/presets", response_model=AssistPresetListOut)
+def list_assist_presets(
+    _: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AssistPresetListOut:
+    """X-AnyLabeling 同源官方目录（固定有界，按 provider 分组由前端展示）。"""
+    raw = list_presets_with_status(db)
+    return AssistPresetListOut(
+        items=[
+            AssistPresetOut(
+                slug=i["slug"],
+                display_name=i["display_name"],
+                kind=i["kind"],
+                provider=i["provider"],
+                xal_type=i["xal_type"],
+                runnable=i["runnable"],
+                description=i["description"],
+                files=[PresetFileOut(**f) for f in i["files"]],
+                installed=i["installed"],
+                enabled=i["enabled"],
+                assist_model_id=i["assist_model_id"],
+                files_ready=i["files_ready"],
+            )
+            for i in raw
+        ]
+    )
+
+
+@router.post(
+    "/assist-models/presets/{slug}/download",
+    response_model=PresetDownloadOut,
+)
+def download_assist_preset_weights(
+    slug: str,
+    _: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> PresetDownloadOut:
+    """仅下载权重到 ASSIST_WEIGHTS_DIR（不登记目录）；未接入推理的模型可用此接口。"""
+    preset = get_preset(slug)
+    if preset is None:
+        raise NotFoundError("预设模型不存在")
+    db.close()
+    download_preset_weights(preset)
+    return PresetDownloadOut(
+        slug=preset.slug,
+        files_ready=True,
+        filenames=[f.filename for f in preset.files],
+    )
+
+
+@router.post(
+    "/assist-models/presets/{slug}/install",
+    response_model=AssistModelOut,
+)
+def install_assist_preset(
+    slug: str,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AssistModelOut:
+    """下载官方权重并登记为启用目录项；仅 runnable 预设。
+
+    长 IO（下载）前归还 Depends 会话，避免占满连接池。
+    """
+    preset = get_preset(slug)
+    if preset is None:
+        raise NotFoundError("预设模型不存在")
+    if not preset.runnable:
+        raise ValidationAppError(
+            "该模型推理尚未接入，请用「下载权重」或复制地址；接入后可一键启用"
+        )
+    existing = db.scalar(
+        select(AssistModel).where(AssistModel.slug == preset.slug)
+    )
+    if existing is not None:
+        raise ConflictError("该预设已安装，可在列表中启用或设为默认")
+    db.close()
+
+    download_preset_weights(preset)
+
+    db2 = SessionLocal()
+    try:
+        row = register_preset(db2, preset=preset, actor_id=actor.id)
+        return _out(row)
+    finally:
+        db2.close()
 
 
 @router.get("/ml-models-pickable", response_model=MlPickPage)
