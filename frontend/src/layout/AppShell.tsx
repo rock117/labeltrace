@@ -79,13 +79,21 @@ function pathInGroup(pathname: string, children: NavLeaf[]): boolean {
 
 export type BrowseRootState = { browseRoot: number }
 
+function userInitial(name: string): string {
+  const t = name.trim()
+  if (!t) return '?'
+  return t.slice(0, 1).toUpperCase()
+}
+
 function UserMenu({
   username,
   userId,
+  isAdmin,
   onLogout,
 }: {
   username: string
   userId: string
+  isAdmin: boolean
   onLogout: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -104,15 +112,28 @@ function UserMenu({
     <div className="lt-user-menu" ref={rootRef}>
       <button
         type="button"
-        className="lt-user-chip lt-user-menu-btn"
+        className="lt-user-pill"
         title={userId}
         aria-expanded={open}
+        aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}
       >
-        {username}
+        <span className="lt-user-avatar" aria-hidden>
+          {userInitial(username)}
+        </span>
+        <span className="lt-user-pill-name">{username}</span>
+        <span className="lt-user-pill-caret" aria-hidden>
+          ▾
+        </span>
       </button>
       {open ? (
         <div className="lt-user-menu-panel" role="menu">
+          <div className="lt-user-menu-meta">
+            <div className="lt-user-menu-meta-name">{username}</div>
+            <div className="lt-user-menu-meta-id" title={userId}>
+              {userId.slice(0, 8)}…
+            </div>
+          </div>
           <Link
             to="/account"
             role="menuitem"
@@ -121,16 +142,26 @@ function UserMenu({
           >
             个人资料
           </Link>
+          {isAdmin ? (
+            <Link
+              to="/admin"
+              role="menuitem"
+              className="lt-user-menu-item"
+              onClick={() => setOpen(false)}
+            >
+              平台后台
+            </Link>
+          ) : null}
           <button
             type="button"
             role="menuitem"
-            className="lt-user-menu-item"
+            className="lt-user-menu-item lt-user-menu-item-danger"
             onClick={() => {
               setOpen(false)
               onLogout()
             }}
           >
-            退出
+            退出登录
           </button>
         </div>
       ) : null}
@@ -332,20 +363,43 @@ export function AppShell() {
             )}
           </div>
           <div className="lt-topbar-actions">
-            <NotificationBell />
-            {user.is_platform_admin ? (
-              <Link to="/admin" className="lt-btn lt-btn-ghost">
-                后台
-              </Link>
-            ) : null}
+            <div className="lt-topbar-toolstrip" role="group" aria-label="快捷操作">
+              <NotificationBell />
+              <button
+                type="button"
+                className="lt-topbar-icon-btn"
+                onClick={flipTheme}
+                title={theme === 'light' ? '切换深色' : '切换浅色'}
+                aria-label={theme === 'light' ? '切换深色' : '切换浅色'}
+              >
+                {theme === 'light' ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <path
+                      d="M21 14.3A8.5 8.5 0 0 1 9.7 3 7 7 0 1 0 21 14.3Z"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <circle cx="12" cy="12" r="4.2" stroke="currentColor" strokeWidth="1.8" />
+                    <path
+                      d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                )}
+              </button>
+            </div>
             <UserMenu
               username={user.username}
               userId={user.id}
+              isAdmin={!!user.is_platform_admin}
               onLogout={logout}
             />
-            <button type="button" className="lt-btn lt-btn-ghost" onClick={flipTheme}>
-              {theme === 'light' ? '深色' : '浅色'}
-            </button>
           </div>
         </header>
         <main className={onAnnotate ? 'lt-content lt-content-annotate' : 'lt-content'}>

@@ -121,9 +121,10 @@ export function NotificationBell() {
     <div className="lt-notify" ref={rootRef}>
       <button
         type="button"
-        className="lt-btn lt-btn-ghost lt-notify-btn"
+        className="lt-topbar-icon-btn lt-notify-btn"
         aria-label={badge ? `消息，${unread} 条未读` : '消息'}
         aria-expanded={open}
+        title="消息"
         onClick={() => setOpen((v) => !v)}
       >
         <span className="lt-notify-icon" aria-hidden>
