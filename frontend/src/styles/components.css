@@ -1279,39 +1279,48 @@
   color: var(--lt-fg);
 }
 
-.lt-filmstrip-filters {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 0.45rem 0.5rem;
+.lt-filmstrip-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0.4rem 0.5rem;
   border-bottom: 1px solid var(--lt-border);
   flex-shrink: 0;
 }
 
-.lt-filmstrip-filter {
+.lt-filmstrip-filter-label {
+  display: block;
+  min-width: 0;
+}
+
+.lt-filmstrip-filter-select {
+  width: 100%;
+  min-width: 0;
+  font-size: 11px;
+  padding: 0.28rem 0.4rem;
+}
+
+.lt-filmstrip-pager {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  border: 1px solid transparent;
-  border-radius: var(--lt-radius);
-  background: transparent;
-  color: var(--lt-fg-muted);
-  font: inherit;
+}
+
+.lt-filmstrip-pager-btn {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 0.15rem 0.35rem;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.lt-filmstrip-pager-meta {
+  flex: 1;
+  text-align: center;
   font-size: 11px;
-  padding: 0.28rem 0.4rem;
-  cursor: pointer;
-}
-
-.lt-filmstrip-filter .mono {
-  opacity: 0.75;
-}
-
-.lt-filmstrip-filter.active {
-  background: var(--lt-accent-soft);
-  color: var(--lt-fg);
-  border-color: color-mix(in srgb, var(--lt-accent) 35%, var(--lt-border));
-  font-weight: 600;
+  color: var(--lt-fg-muted);
+  min-width: 0;
 }
 
 .lt-filmstrip-empty {

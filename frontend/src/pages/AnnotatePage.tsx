@@ -14,7 +14,6 @@ import type {
   VersionManifest,
   VersionManifestEntry,
 } from '../lib/types'
-import { ListPager } from '../components/ListPager'
 import {
   cloneShape,
   cloneShapes,
@@ -569,7 +568,7 @@ function AnnotateInner() {
     [],
   )
 
-  /** 状态筛选只过滤胶片/翻页队列，不重拉整页、不踢出标注台。 */
+  /** 服务端已按 ann_status 拉页；本地再筛一层，避免刚改状态后胶片短暂错乱。 */
   const filteredMemberIndices = useMemo(() => {
     return members.map((_, i) => i).filter((i) => {
       const s = memberStatusAt(i)
@@ -1096,14 +1095,15 @@ function AnnotateInner() {
   const fetchMembersPage = useCallback(
     async (
       pageIndex: number,
-      opts?: { focusAssetId?: string | null },
+      opts?: { focusAssetId?: string | null; annStatus?: MemberFilter },
     ): Promise<{
       mem: DatasetAsset[]
       entries: VersionManifestEntry[]
     } | null> => {
+      const ann = opts?.annStatus ?? memberFilter
       if (readOnly && versionParam) {
         const qs = new URLSearchParams()
-        qs.set('ann_status', 'all')
+        qs.set('ann_status', ann)
         qs.set('limit', String(MEMBER_PAGE_SIZE))
         qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
         if (opts?.focusAssetId) qs.set('focus_asset_id', opts.focusAssetId)
@@ -1116,7 +1116,7 @@ function AnnotateInner() {
       const scopeMine = !isOwner || memberScope === 'mine'
       const qs = new URLSearchParams()
       if (scopeMine) qs.set('mine', '1')
-      qs.set('ann_status', 'all')
+      qs.set('ann_status', ann)
       qs.set('limit', String(MEMBER_PAGE_SIZE))
       qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
       if (opts?.focusAssetId) qs.set('focus_asset_id', opts.focusAssetId)
@@ -1134,10 +1134,41 @@ function AnnotateInner() {
       readOnly,
       isOwner,
       memberScope,
+      memberFilter,
       versionParam,
       applyManifestPage,
     ],
   )
+
+  const applyFilmStatusFilter = async (next: MemberFilter) => {
+    if (!dataset && !versionParam) return
+    setMemberFilter(next)
+    setLoading(true)
+    try {
+      const ok = await flushOnNavigate()
+      if (!ok) return
+      const page = await fetchMembersPage(0, { annStatus: next })
+      if (!page) return
+      if (page.mem.length === 0) {
+        setMembers([])
+        setMembersTotal(0)
+        setMembersPage(0)
+        return
+      }
+      const keepIdx = page.mem.findIndex((m) => m.asset_id === asset?.id)
+      await showMember({
+        dsId: dataset?.id ?? version?.dataset_id ?? null,
+        verId: versionParam,
+        mem: page.mem,
+        entries: readOnly ? page.entries : [],
+        idx: keepIdx >= 0 ? keepIdx : 0,
+      })
+    } catch (e) {
+      appToast.error(formatError(e))
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const goTo = async (next: number) => {
     if (members.length === 0) return
@@ -1290,7 +1321,10 @@ function AnnotateInner() {
         return
       }
       setMemberFilter('none')
-      const page = await fetchMembersPage(0, { focusAssetId: targetId })
+      const page = await fetchMembersPage(0, {
+        focusAssetId: targetId,
+        annStatus: 'none',
+      })
       if (!page || page.mem.length === 0) {
         appToast.info('没有未标注的图片了')
         return
@@ -2035,10 +2069,11 @@ function AnnotateInner() {
               ? '工作区 · 只读'
               : '可编辑'}
         </span>
-        <span className="lt-annotate-topbar-meta">
+        <span
+          className="lt-annotate-topbar-meta"
+          title="当前第几张 / 本集总数"
+        >
           {`${membersPage * MEMBER_PAGE_SIZE + index + 1}/${Math.max(membersTotal, 1)}`}
-          {` · ${progress.ready}/${progress.total} 已就绪`}
-          {reviewModeOn ? ` · ${progress.in_review} 待审` : ''}
           {dirty && !editLocked ? ' · 编辑中' : ''}
         </span>
         <div className="lt-annotate-topbar-actions">
@@ -2187,7 +2222,7 @@ function AnnotateInner() {
           }
         >
           <div className="lt-filmstrip-head">
-            <span>队列</span>
+            <span>图片</span>
             <span
               className="mono"
               style={{ color: 'var(--lt-fg-muted)' }}
@@ -2197,51 +2232,67 @@ function AnnotateInner() {
                 ` · 进行中 ${progress.draft} · 未处理 ${progress.unlabeled}`
               }
             >
-              {progress.ready}/{progress.total}
+              {progress.ready}/{progress.total} 就绪
+              {reviewModeOn && progress.in_review > 0
+                ? ` · ${progress.in_review} 待审`
+                : ''}
             </span>
           </div>
-          <div
-            className="lt-filmstrip-filters"
-            role="tablist"
-            aria-label="按状态筛选"
-          >
-            {(
-              [
-                ['all', '全部', progress.total],
-                ['none', '未处理', progress.unlabeled],
-                ['draft', '进行中', progress.draft],
-                ...(reviewModeOn
-                  ? ([['in_review', '待审', progress.in_review]] as const)
-                  : []),
-                ['ready', '已就绪', progress.ready],
-              ] as Array<[MemberFilter, string, number]>
-            ).map(([key, label, count]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={memberFilter === key}
-                className={`lt-filmstrip-filter${memberFilter === key ? ' active' : ''}`}
-                onClick={() => setMemberFilter(key)}
+          <div className="lt-filmstrip-toolbar">
+            <label className="lt-filmstrip-filter-label">
+              <select
+                className="lt-select lt-filmstrip-filter-select"
+                value={memberFilter}
+                disabled={loading}
+                aria-label="按状态筛选"
+                onChange={(e) =>
+                  void applyFilmStatusFilter(e.target.value as MemberFilter)
+                }
               >
-                {label}
-                <span className="mono">{count}</span>
-              </button>
-            ))}
+                <option value="all">全部 · {progress.total}</option>
+                <option value="none">未处理 · {progress.unlabeled}</option>
+                <option value="draft">进行中 · {progress.draft}</option>
+                {reviewModeOn ? (
+                  <option value="in_review">
+                    待审 · {progress.in_review}
+                  </option>
+                ) : null}
+                <option value="ready">已就绪 · {progress.ready}</option>
+              </select>
+            </label>
+            {membersTotal > MEMBER_PAGE_SIZE ? (
+              <div className="lt-filmstrip-pager">
+                <button
+                  type="button"
+                  className="lt-btn lt-filmstrip-pager-btn"
+                  disabled={loading || membersPage <= 0}
+                  title="上一页"
+                  aria-label="上一页"
+                  onClick={() => void goMembersFilmPage(membersPage - 1)}
+                >
+                  ‹
+                </button>
+                <span
+                  className="mono lt-filmstrip-pager-meta"
+                  title={`共 ${membersTotal} 张 · 第 ${membersPage + 1}/${membersPageCount} 页`}
+                >
+                  {membersPage + 1}/{membersPageCount}
+                </span>
+                <button
+                  type="button"
+                  className="lt-btn lt-filmstrip-pager-btn"
+                  disabled={
+                    loading || membersPage + 1 >= membersPageCount
+                  }
+                  title="下一页"
+                  aria-label="下一页"
+                  onClick={() => void goMembersFilmPage(membersPage + 1)}
+                >
+                  ›
+                </button>
+              </div>
+            ) : null}
           </div>
-          {membersTotal > MEMBER_PAGE_SIZE ? (
-            <div style={{ padding: '0 0.5rem' }}>
-              <ListPager
-                page={membersPage}
-                pageCount={membersPageCount}
-                total={membersTotal}
-                pending={loading}
-                unit="张"
-                onPrev={() => void goMembersFilmPage(membersPage - 1)}
-                onNext={() => void goMembersFilmPage(membersPage + 1)}
-              />
-            </div>
-          ) : null}
           <div className="lt-filmstrip" ref={stripRef}>
             {filteredMemberIndices.length === 0 ? (
               <div className="lt-filmstrip-empty">
@@ -2261,7 +2312,7 @@ function AnnotateInner() {
                     type="button"
                     className="lt-btn"
                     style={{ marginTop: 8 }}
-                    onClick={() => setMemberFilter('all')}
+                    onClick={() => void applyFilmStatusFilter('all')}
                   >
                     显示全部
                   </button>
