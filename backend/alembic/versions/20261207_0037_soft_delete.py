@@ -85,7 +85,14 @@ def _drop_name(table: str, name: str) -> None:
 
 
 def upgrade() -> None:
+    # 本 revision 遍历「当前」ORM metadata；之后才建的表（如 system_settings）
+    # 在空库升级时还不存在，必须跳过，否则全新库 / pytest 库无法 migrate。
+    conn = op.get_bind()
+    existing = set(sa.inspect(conn).get_table_names())
+
     for table in Base.metadata.tables.values():
+        if table.name not in existing:
+            continue
         op.add_column(
             table.name,
             sa.Column(
@@ -116,6 +123,8 @@ def upgrade() -> None:
     )
 
     for table, name, cols, where in _PARTIAL:
+        if table not in existing:
+            continue
         _drop_name(table, name)
         op.create_index(
             name,
@@ -125,7 +134,6 @@ def upgrade() -> None:
             postgresql_where=sa.text(where),
         )
 
-    conn = op.get_bind()
     fks = conn.execute(
         sa.text(
             """
@@ -143,15 +151,19 @@ def upgrade() -> None:
         op.execute(sa.text(f'ALTER TABLE {tbl} DROP CONSTRAINT "{name}"'))
         op.execute(sa.text(f'ALTER TABLE {tbl} ADD CONSTRAINT "{name}" {new_def}'))
 
+    # 注释只写「当时已存在」的列；勿用当前 ORM 全量列（后续 revision 才加的字段会报错）
     for table in Base.metadata.tables.values():
+        if table.name not in existing:
+            continue
         if table.comment:
             op.execute(
                 sa.text(f'COMMENT ON TABLE "{table.name}" IS :c').bindparams(
                     c=table.comment
                 )
             )
+        live_cols = {c["name"] for c in sa.inspect(conn).get_columns(table.name)}
         for col in table.columns:
-            if not col.comment:
+            if col.name not in live_cols or not col.comment:
                 continue
             op.execute(
                 sa.text(
