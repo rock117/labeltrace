@@ -7,16 +7,20 @@
 ## ADDED Requirements
 
 ### Requirement: 导入 YOLO 数据集包
-系统 SHALL 以 **zip** 形式接受 YOLO 数据包（multipart 上传；含图像、labels 与 `data.yaml`），并创建或填充目标数据集的成员划分与工作标注。导入前 MUST 选择任务剖面之一：`detect`（`rect`）、`segment`（`polygon`）、`obb`、`pose`（`keypoint`）。若请求未显式指定剖面且 `data.yaml` 含 `task:`，系统 MAY 采用该值；否则默认 `detect`。类别按 `data.yaml` 的 `names` 顺序处理：项目词表中已有同名类别则复用其 id，否则在项目词表中新建；再按该顺序启用到目标数据集（替换该数据集原先的启用列表，不删除词表中未被本次启用的其它类别）。标注行中的数字下标映射为对应类别的 `classId`。导入成功后目标数据集的 `enabled_annotation_types` MUST 至少包含该剖面对应类型。P0 支持导入到**新建数据集**或**已有空数据集**；非空数据集 MUST 拒绝。导入为异步任务，完成后可查询状态与 stats（含所用剖面）。产品 UI SHALL 提供剖面选择（默认 `detect`）。笔刷 `mask` 与 `classify` 包结构本阶段不进入导入剖面。
+系统 SHALL 以 **zip** 形式接受 YOLO 数据包（multipart 上传；含图像、labels 与 `data.yaml`；`classify` 为 ImageFolder 目录布局），并创建或填充目标数据集的成员划分与工作标注。导入前 MUST 选择任务剖面之一：`detect`（`rect`）、`segment`（`polygon`）、`obb`、`pose`（`keypoint`）、`classify`（`classification`）。若请求未显式指定剖面且 `data.yaml` 含 `task:`，系统 MAY 采用该值；否则默认 `detect`。类别按 `data.yaml` 的 `names` 顺序处理：项目词表中已有同名类别则复用其 id，否则在项目词表中新建；再按该顺序启用到目标数据集（替换该数据集原先的启用列表，不删除词表中未被本次启用的其它类别）。检测类剖面的标注行数字下标映射为对应类别的 `classId`；`classify` 按类目录名映射（可与导出时的安全化目录名对齐）。导入成功后目标数据集的 `enabled_annotation_types` MUST 至少包含该剖面对应类型。P0 支持导入到**新建数据集**或**已有空数据集**；非空数据集 MUST 拒绝。导入为异步任务，完成后可查询状态与 stats（含所用剖面）。产品 UI SHALL 提供剖面选择（默认 `detect`）。笔刷 `mask` 本阶段不进入导入剖面。
 
-约定结构（与对应导出剖面一致）：根目录 `data.yaml`；`train|val|test/images` 与对应 `labels`（同 stem 的 `.txt`；可空负样本）：
+约定结构（与对应导出剖面一致）：根目录 `data.yaml`；
 
-| 剖面 | label 行 |
+- **detect / segment / obb / pose**：`train|val|test/images` 与对应 `labels`（同 stem 的 `.txt`；可空负样本）
+- **classify**：ImageFolder 式 `train|val|test/{className}/…`（可选中间层 `images/`）；无标签图在 `_unlabeled`；同图多类目录 → 多条 `classification`
+
+| 剖面 | label / 目录 |
 |------|----------|
 | `detect` | `cls cx cy w h`（归一化） |
 | `segment` | `cls x1 y1 x2 y2 …`（归一化多边形顶点） |
 | `obb` | `cls x1 y1 x2 y2 x3 y3 x4 y4`（归一化四角） |
 | `pose` | `cls cx cy w h` + `kx ky v`×N（`data.yaml` 的 `kpt_shape: [N, 3]`；缺省则按行宽推断） |
+| `classify` | 类目录名 → `type=classification` + `classId`（`_unlabeled` 无标签） |
 
 #### Scenario: 导入新建数据集
 - **WHEN** 用户上传合法 YOLO zip 并指定新建数据集名称（剖面默认或显式 `detect`）
@@ -29,6 +33,10 @@
 #### Scenario: 按 obb / pose 剖面导入
 - **WHEN** 用户分别以 `obb` 或 `pose` 剖面上传对应格式的合法 YOLO zip
 - **THEN** 标注分别为 `type=obb` 或 `type=keypoint`，并启用对应类型
+
+#### Scenario: 按 classify 剖面导入整图分类
+- **WHEN** 用户以 `classify` 剖面上传 ImageFolder 式合法 YOLO zip（含类目录与可选 `_unlabeled`）
+- **THEN** 工作区标注 items 为 `type=classification`（无标签图可为空 items），数据集启用类型含 `classification`
 
 #### Scenario: 非法包结构被拒绝
 - **WHEN** 用户上传缺少必要类别配置或无法解析的 zip

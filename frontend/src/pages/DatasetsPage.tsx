@@ -111,13 +111,14 @@ function DatasetsInner() {
   )
   const [importName, setImportName] = useState('')
   const [importProfile, setImportProfile] = useState<
-    'detect' | 'segment' | 'obb' | 'pose'
+    'detect' | 'segment' | 'obb' | 'pose' | 'classify'
   >('detect')
   const importProfileLabel: Record<typeof importProfile, string> = {
     detect: '检测框',
     segment: '多边形分割',
     obb: '旋转框',
     pose: '关键点',
+    classify: '整图分类',
   }
   const [projectClasses, setProjectClasses] = useState<ProjectClass[]>([])
   const [enabledIds, setEnabledIds] = useState<string[]>([])
@@ -1062,7 +1063,7 @@ function DatasetsInner() {
               >
                 <strong>导入 YOLO zip</strong>
                 <span>
-                  上传含 data.yaml + images/labels 的 zip；导入图不进素材库；仅负责人
+                  上传 YOLO zip（检测类：images/labels；分类：类目录）；导入图不进素材库；仅负责人
                 </span>
               </button>
             ) : null}
@@ -1105,7 +1106,12 @@ function DatasetsInner() {
                 aria-label="导入剖面"
                 onChange={(e) =>
                   setImportProfile(
-                    e.target.value as 'detect' | 'segment' | 'obb' | 'pose',
+                    e.target.value as
+                      | 'detect'
+                      | 'segment'
+                      | 'obb'
+                      | 'pose'
+                      | 'classify',
                   )
                 }
                 style={{ maxWidth: 160 }}
@@ -1114,6 +1120,7 @@ function DatasetsInner() {
                 <option value="segment">多边形分割</option>
                 <option value="obb">旋转框</option>
                 <option value="pose">关键点</option>
+                <option value="classify">整图分类</option>
               </select>
             </label>
             <input

@@ -389,3 +389,84 @@ def test_import_obb_and_pose_profiles() -> None:
         ).json()
         assert ann2["shapes"]["items"][0]["type"] == "keypoint"
         assert len(ann2["shapes"]["items"][0]["points"]) == 2
+
+
+def _classify_zip() -> bytes:
+    """ImageFolder：train/ok、train/defect、train/_unlabeled；含多标签同图。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "data.yaml",
+            "path: .\ntrain: train\n"
+            "names:\n  0: ok\n  1: defect\n"
+            "task: classify\n",
+        )
+        zf.writestr("train/ok/a.png", _png(40, 40, b"\xaa"))
+        zf.writestr("train/defect/b.png", _png(40, 40, b"\xbb"))
+        # 同内容进两类 → 多标签
+        multi = _png(40, 40, b"\xcc")
+        zf.writestr("train/ok/c.png", multi)
+        zf.writestr("train/defect/c.png", multi)
+        zf.writestr("train/_unlabeled/d.png", _png(40, 40, b"\xdd"))
+        # 可选 images/ 中间层
+        zf.writestr("val/ok/images/e.png", _png(40, 40, b"\xee"))
+    return buf.getvalue()
+
+
+def test_import_classify_profile() -> None:
+    z = _classify_zip()
+    pkg = parse_yolo_zip(z, force_layout="classify")
+    assert pkg.layout == "classify"
+    assert pkg.classes[:2] == ["ok", "defect"]
+    # a,b,c(merged),d,e → 5
+    assert len(pkg.images) == 5
+
+    with TestClient(app) as client:
+        pid = client.post(
+            "/api/v1/projects", json={"name": "cls导入"}, headers=_h("imp-cls")
+        ).json()["id"]
+        r = client.post(
+            f"/api/v1/projects/{pid}/dataset-imports",
+            headers=_h("imp-cls"),
+            files={"file": ("cls.zip", z, "application/zip")},
+            data={"datasetName": "分类集", "profile": "classify"},
+        )
+        assert r.status_code == 202, r.text
+        row = _wait_import(client, r.json()["id"], "imp-cls")
+        assert row["status"] == "succeeded", row
+        assert row["stats"]["profile"] == "classify"
+        assert row["stats"]["images"] == 5
+        ds_id = r.json()["dataset_id"]
+        ds = client.get(f"/api/v1/datasets/{ds_id}", headers=_h("imp-cls")).json()
+        assert "classification" in ds["enabled_annotation_types"]
+        name_to_id = {c["name"]: c["id"] for c in ds["classes"]}
+
+        mem = page_items(
+            client.get(
+                f"/api/v1/datasets/{ds_id}/assets", headers=_h("imp-cls")
+            ).json()
+        )
+        assert len(mem) == 5
+
+        by_file: dict[str, dict] = {}
+        for m in mem:
+            ann = client.get(
+                f"/api/v1/datasets/{ds_id}/assets/{m['asset_id']}/annotation",
+                headers=_h("imp-cls"),
+            ).json()
+            by_file[m["filename"]] = ann
+
+        assert by_file["a.png"]["shapes"]["items"] == [
+            {"type": "classification", "classId": name_to_id["ok"]}
+        ]
+        assert by_file["b.png"]["shapes"]["items"] == [
+            {"type": "classification", "classId": name_to_id["defect"]}
+        ]
+        multi_ids = {
+            it["classId"] for it in by_file["c.png"]["shapes"]["items"]
+        }
+        assert multi_ids == {name_to_id["ok"], name_to_id["defect"]}
+        assert by_file["d.png"]["shapes"]["items"] == []
+        assert by_file["e.png"]["shapes"]["items"] == [
+            {"type": "classification", "classId": name_to_id["ok"]}
+        ]
