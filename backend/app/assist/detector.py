@@ -88,6 +88,7 @@ def get_assist_detector(
         mid = model_id or path.stem
     suffix = path.suffix.lower()
     xt = (xal_type or "").strip()
+    # 路由只认目录字段 xal_type；勿按文件名猜测
     kind = _backend_kind(xt, suffix)
     logger.debug(
         "assist_detector_resolve path=%s suffix=%s model_id=%s xal_type=%s kind=%s",

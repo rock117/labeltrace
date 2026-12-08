@@ -30,3 +30,4 @@ data/
 *.zip
 !docs/**/*.zip
 .env.server
+.tmp.txt

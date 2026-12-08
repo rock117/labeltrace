@@ -464,7 +464,24 @@ def accept_suggestions(
         elif typ == "classification":
             pass
         else:
-            shape["bbox"] = it.get("bbox")
+            bbox = it.get("bbox")
+            if (
+                not isinstance(bbox, (list, tuple))
+                or len(bbox) != 4
+            ):
+                raise ValidationAppError(
+                    f"建议 #{i} 缺少有效 bbox（若使用分类权重，请确认已识别为 cls 模型）"
+                )
+            try:
+                x1, y1, x2, y2 = (float(v) for v in bbox)
+            except (TypeError, ValueError) as exc:
+                raise ValidationAppError(f"建议 #{i} bbox 非法") from exc
+            if x2 <= x1 or y2 <= y1:
+                raise ValidationAppError(
+                    f"建议 #{i} bbox 无效（x2>x1 且 y2>y1）；"
+                    "分类模型被误当成检测时会出现此错误，请检查模型类型/文件名含 -cls"
+                )
+            shape["bbox"] = [x1, y1, x2, y2]
         new_shapes.append(shape)
 
     ann = db.scalar(

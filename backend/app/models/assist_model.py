@@ -17,7 +17,7 @@ _TABLE = (
     "索引：slug 唯一；kind；enabled；source；ml_model_id；"
     "部分唯一索引 uq_assist_models_kind_default(kind) WHERE is_default AND is_deleted = 0；"
     "关系：ml_model_id 逻辑对应 ml_models.id，无数据库外键；"
-    "xal_type 为逻辑类型提示（无索引/外键）。"
+    "xal_type 为任务类型（推理路由权威字段，上传必填；无索引/外键）。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
@@ -84,8 +84,9 @@ class AssistModel(SoftDeleteMixin, Base):
         String(64),
         nullable=True,
         comment=(
-            "X-AnyLabeling 模型类型提示（如 yolov8、yolov10、segment_anything_2）；"
-            "预设安装写入；upload/ml_model 可空，推理可按张量形状推断；非主键/索引/外键"
+            "任务类型（推理路由权威字段）：如 yolo11 / yolo11_cls / yolo11_obb / "
+            "yolo11_seg / rtdetr / segment_anything_2；上传与登记必须显式写入；"
+            "禁止按文件名猜测；非主键/索引/外键"
         ),
     )
     source: Mapped[str] = mapped_column(

@@ -55,6 +55,7 @@ class AssistModelIn(BaseModel):
     weight_path: str = Field(..., alias="weightPath", min_length=1)
     weight_url: str | None = Field(None, alias="weightUrl")
     description: str | None = None
+    xal_type: str | None = Field(None, alias="xalType", max_length=64)
     enabled: bool = True
     is_default: bool = Field(False, alias="isDefault")
     sort_order: int = Field(0, alias="sortOrder")
@@ -69,6 +70,7 @@ class AssistModelPatch(BaseModel):
     weight_path: str | None = Field(None, alias="weightPath", min_length=1)
     weight_url: str | None = Field(None, alias="weightUrl")
     description: str | None = None
+    xal_type: str | None = Field(None, alias="xalType", max_length=64)
     enabled: bool | None = None
     is_default: bool | None = Field(None, alias="isDefault")
     sort_order: int | None = Field(None, alias="sortOrder")
@@ -82,6 +84,7 @@ class FromMlModelIn(BaseModel):
     display_name: str | None = Field(None, alias="displayName")
     description: str | None = None
     kind: Kind = "detect"
+    xal_type: str | None = Field(None, alias="xalType", max_length=64)
     enabled: bool = True
     is_default: bool = Field(False, alias="isDefault")
     sort_order: int = Field(0, alias="sortOrder")
@@ -243,9 +246,8 @@ def list_admin_assist_models(
     total = db.scalar(count_q) or 0
     rows = db.scalars(
         q.order_by(
-            AssistModel.kind.asc(),
-            AssistModel.sort_order.asc(),
-            AssistModel.created_at.asc(),
+            AssistModel.created_at.desc(),
+            AssistModel.id.desc(),
         )
         .limit(limit)
         .offset(offset)
@@ -266,7 +268,17 @@ def create_assist_model(
 ) -> AssistModelOut:
     if body.kind not in KINDS:
         raise ValidationAppError("kind 须为 detect 或 segment")
+    from app.assist.xal_types import (
+        normalize_detect_xal_type,
+        normalize_segment_xal_type,
+    )
+
     disp = body.display_name.strip()
+    xt = (
+        normalize_segment_xal_type(body.xal_type)
+        if body.kind == "segment"
+        else normalize_detect_xal_type(body.xal_type)
+    )
     row = AssistModel(
         id=uuid4(),
         slug=_validate_slug(body.slug)
@@ -278,6 +290,7 @@ def create_assist_model(
         weight_url=(body.weight_url or "").strip() or None,
         description=(body.description or "").strip() or None,
         source="path",
+        xal_type=xt,
         enabled=body.enabled,
         is_default=body.is_default,
         sort_order=body.sort_order,
@@ -329,6 +342,19 @@ def patch_assist_model(
     if "description" in data:
         desc = data["description"]
         row.description = (str(desc).strip() if desc else None) or None
+    if "xal_type" in data:
+        from app.assist.xal_types import (
+            normalize_detect_xal_type,
+            normalize_segment_xal_type,
+        )
+
+        raw_xt = data["xal_type"]
+        if raw_xt is None or str(raw_xt).strip() == "":
+            row.xal_type = None
+        elif row.kind == "segment" or data.get("kind") == "segment":
+            row.xal_type = normalize_segment_xal_type(str(raw_xt))
+        else:
+            row.xal_type = normalize_detect_xal_type(str(raw_xt))
     if "enabled" in data and data["enabled"] is not None:
         row.enabled = bool(data["enabled"])
         if not row.enabled and row.is_default:
@@ -666,6 +692,7 @@ def upload_assist_model(
     enabled: bool = Form(True),
     is_default: bool = Form(False, alias="isDefault"),
     sort_order: int = Form(0, alias="sortOrder"),
+    xal_type: str | None = Form(None, alias="xalType"),
     # detect：单文件；segment：encoder + decoder 双 ONNX
     file: UploadFile | None = File(None),
     encoder: UploadFile | None = File(None),
@@ -676,7 +703,13 @@ def upload_assist_model(
     backend = get_settings().blob_backend
     store = get_blob_store(backend)
 
+    from app.assist.xal_types import (
+        normalize_detect_xal_type,
+        normalize_segment_xal_type,
+    )
+
     if kind == "detect":
+        upload_xal_type = normalize_detect_xal_type(xal_type)
         if file is None:
             raise ValidationAppError("检测模型请上传权重文件（file）")
         name, raw = _read_upload(file, label="权重文件")
@@ -691,6 +724,7 @@ def upload_assist_model(
         storage_key = key
         nbytes = len(raw)
     elif kind == "segment":
+        upload_xal_type = normalize_segment_xal_type(xal_type)
         if encoder is None or decoder is None:
             raise ValidationAppError("分割模型须同时上传 encoder 与 decoder（.onnx）")
         enc_name, enc_raw = _read_upload(encoder, label="encoder")
@@ -728,6 +762,7 @@ def upload_assist_model(
         source="upload",
         storage_backend=backend,
         storage_key=storage_key,
+        xal_type=upload_xal_type,
         enabled=enabled,
         is_default=is_default,
         sort_order=sort_order,
@@ -768,6 +803,8 @@ def create_from_ml_model(
     pick = _weight_file_for(db, ml.id)
     if pick is None:
         raise ValidationAppError("项目模型没有可用的 .pt/.onnx 权重文件")
+    from app.assist.xal_types import normalize_detect_xal_type
+
     mid = uuid4()
     fname = Path(pick.filename or pick.storage_key).name
     disp = (body.display_name or ml.name).strip()
@@ -784,6 +821,7 @@ def create_from_ml_model(
         storage_backend=pick.storage_backend,
         storage_key=pick.storage_key,
         ml_model_id=ml.id,
+        xal_type=normalize_detect_xal_type(body.xal_type),
         enabled=body.enabled,
         is_default=body.is_default,
         sort_order=body.sort_order,

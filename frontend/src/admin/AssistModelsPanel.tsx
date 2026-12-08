@@ -79,6 +79,28 @@ const KIND_LABEL: Record<string, string> = {
   segment: '分割',
   other: '其它',
 }
+
+/** 与后端 assist.xal_types 对齐；写入 assist_models.xal_type */
+const DETECT_XAL_OPTIONS: { value: string; label: string }[] = [
+  { value: 'yolo11', label: '检测框（YOLO）' },
+  { value: 'yolov8', label: '检测框（YOLOv8）' },
+  { value: 'yolo11_cls', label: '整图分类（YOLO-cls）' },
+  { value: 'yolov8_cls', label: '整图分类（YOLOv8-cls）' },
+  { value: 'yolo11_obb', label: '旋转框（YOLO-obb）' },
+  { value: 'yolov8_obb', label: '旋转框（YOLOv8-obb）' },
+  { value: 'yolo11_seg', label: '实例分割（YOLO-seg）' },
+  { value: 'yolov8_seg', label: '实例分割（YOLOv8-seg）' },
+  { value: 'rtdetr', label: 'RT-DETR' },
+  { value: 'rtdetrv2', label: 'RT-DETRv2' },
+]
+const SEGMENT_XAL_OPTIONS: { value: string; label: string }[] = [
+  { value: 'segment_anything_2', label: 'SAM2 点选' },
+  { value: 'segment_anything', label: 'SAM1 点选' },
+  { value: 'edge_sam', label: 'EdgeSAM 点选' },
+]
+const XAL_LABEL: Record<string, string> = Object.fromEntries(
+  [...DETECT_XAL_OPTIONS, ...SEGMENT_XAL_OPTIONS].map((o) => [o.value, o.label]),
+)
 const SOURCE_LABEL: Record<string, string> = {
   path: '服务器路径',
   upload: '上传',
@@ -452,11 +474,14 @@ export function AssistModelsPanel() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [editDesc, setEditDesc] = useState('')
+  const [editXalType, setEditXalType] = useState('')
+  const [editKind, setEditKind] = useState<'detect' | 'segment'>('detect')
   const [editEnabled, setEditEnabled] = useState(true)
   const [editDefault, setEditDefault] = useState(false)
 
   const [addSource, setAddSource] = useState<AddSource>('preset')
   const [uploadKind, setUploadKind] = useState<'detect' | 'segment'>('detect')
+  const [uploadXalType, setUploadXalType] = useState('yolo11')
   const [displayName, setDisplayName] = useState('')
   const [description, setDescription] = useState('')
   const [enabled, setEnabled] = useState(true)
@@ -565,6 +590,7 @@ export function AssistModelsPanel() {
     setEncoderFile(null)
     setDecoderFile(null)
     setUploadKind('detect')
+    setUploadXalType('yolo11')
     setPickedMlId(null)
     setMlQ('')
   }
@@ -573,6 +599,11 @@ export function AssistModelsPanel() {
     setEditingId(row.id)
     setEditName(row.display_name)
     setEditDesc(row.description || '')
+    setEditKind(row.kind === 'segment' ? 'segment' : 'detect')
+    setEditXalType(
+      row.xal_type ||
+        (row.kind === 'segment' ? 'segment_anything_2' : 'yolo11'),
+    )
     setEditEnabled(row.enabled)
     setEditDefault(row.is_default)
   }
@@ -586,6 +617,7 @@ export function AssistModelsPanel() {
           body: JSON.stringify({
             displayName: editName.trim(),
             description: editDesc.trim() || null,
+            xalType: editXalType || null,
             enabled: editEnabled,
             isDefault: editDefault,
           }),
@@ -762,6 +794,7 @@ export function AssistModelsPanel() {
             fd.append('displayName', name)
             fd.append('kind', 'segment')
           }
+          fd.append('xalType', uploadXalType)
           fd.append('enabled', String(enabled))
           fd.append('isDefault', String(isDefault))
           if (description.trim()) fd.append('description', description.trim())
@@ -791,6 +824,7 @@ export function AssistModelsPanel() {
               displayName: displayName.trim() || picked?.name,
               description: description.trim() || null,
               kind: 'detect',
+              xalType: uploadXalType,
               enabled,
               isDefault,
             }),
@@ -902,6 +936,25 @@ export function AssistModelsPanel() {
                   }}
                 />
               </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>任务类型</span>
+                <select
+                  className="lt-input"
+                  value={editXalType}
+                  onChange={(e) => setEditXalType(e.target.value)}
+                  aria-label="编辑任务类型"
+                  style={{ maxWidth: 280 }}
+                >
+                  {(editKind === 'segment'
+                    ? SEGMENT_XAL_OPTIONS
+                    : DETECT_XAL_OPTIONS
+                  ).map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
                 <label>
                   <input
@@ -952,6 +1005,7 @@ export function AssistModelsPanel() {
                 <tr>
                   <th>名称</th>
                   <th>类型</th>
+                  <th>任务类型</th>
                   <th>路径</th>
                   <th>创建时间</th>
                   <th>描述</th>
@@ -972,6 +1026,14 @@ export function AssistModelsPanel() {
                       </div>
                     </td>
                     <td>{KIND_LABEL[row.kind] || row.kind}</td>
+                    <td
+                      style={{ whiteSpace: 'nowrap' }}
+                      title={row.xal_type || ''}
+                    >
+                      {row.xal_type
+                        ? XAL_LABEL[row.xal_type] || row.xal_type
+                        : '—'}
+                    </td>
                     <td
                       style={{
                         maxWidth: 180,
@@ -1114,6 +1176,9 @@ export function AssistModelsPanel() {
                     }
                     onClick={() => {
                       setUploadKind(id)
+                      setUploadXalType(
+                        id === 'segment' ? 'segment_anything_2' : 'yolo11',
+                      )
                       setFile(null)
                       setEncoderFile(null)
                       setDecoderFile(null)
@@ -1133,6 +1198,24 @@ export function AssistModelsPanel() {
                     uploadKind === 'detect' ? '默认用文件名' : '默认用 encoder 名'
                   }
                 />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>任务类型（写入目录字段 xal_type，推理按此路由）</span>
+                <select
+                  className="lt-input"
+                  value={uploadXalType}
+                  onChange={(e) => setUploadXalType(e.target.value)}
+                  aria-label="任务类型"
+                >
+                  {(uploadKind === 'segment'
+                    ? SEGMENT_XAL_OPTIONS
+                    : DETECT_XAL_OPTIONS
+                  ).map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
                 <span>描述</span>
@@ -1218,6 +1301,21 @@ export function AssistModelsPanel() {
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6, maxWidth: 360 }}>
+                <span>任务类型（写入目录字段 xal_type）</span>
+                <select
+                  className="lt-input"
+                  value={uploadXalType}
+                  onChange={(e) => setUploadXalType(e.target.value)}
+                  aria-label="从模型库引入的任务类型"
+                >
+                  {DETECT_XAL_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div
                 style={{
                   display: 'flex',

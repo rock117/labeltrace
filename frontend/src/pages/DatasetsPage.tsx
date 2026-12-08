@@ -1202,9 +1202,21 @@ function DatasetsInner() {
                         </span>
                       </td>
                       <td>
-                        {d.classes.map((c) => c.name).join('、') || (
+                        {d.classes.length === 0 ? (
                           <span style={{ color: 'var(--lt-fg-subtle)' }}>
                             未启用
+                          </span>
+                        ) : d.classes.length <= 4 ? (
+                          d.classes.map((c) => c.name).join('、')
+                        ) : (
+                          <span
+                            title={d.classes.map((c) => c.name).join('、')}
+                          >
+                            {d.classes
+                              .slice(0, 2)
+                              .map((c) => c.name)
+                              .join('、')}{' '}
+                            等 {d.classes.length} 个
                           </span>
                         )}
                       </td>

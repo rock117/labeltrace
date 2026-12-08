@@ -14,6 +14,35 @@ from app.core.logging import get_logger
 
 logger = get_logger("labeltrace.assist.yolo_cls")
 
+def _names_from_onnx_meta(session) -> list[str]:
+    """Ultralytics 导出常把 names 写进 custom_metadata_map。"""
+    try:
+        meta = session.get_modelmeta().custom_metadata_map or {}
+    except Exception:
+        logger.warning("yolo_cls_meta_read_failed", exc_info=True)
+        return []
+    raw = meta.get("names") or meta.get("CLASSES") or ""
+    if not raw:
+        return []
+    try:
+        import ast
+        import json
+
+        parsed = None
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            parsed = ast.literal_eval(raw)
+        if isinstance(parsed, dict):
+            return [str(parsed[k]) for k in sorted(parsed, key=lambda x: int(x))]
+        if isinstance(parsed, (list, tuple)):
+            return [str(x) for x in parsed]
+    except Exception:
+        logger.warning("yolo_cls_meta_parse_failed raw=%r", raw[:200], exc_info=True)
+    return []
+
+
+
 
 @dataclass
 class ClsPred:
@@ -40,6 +69,8 @@ class YoloClsOnnxDetector:
         shape = inp.shape
         self.input_h = int(shape[2]) if len(shape) > 2 and isinstance(shape[2], int) else 224
         self.input_w = int(shape[3]) if len(shape) > 3 and isinstance(shape[3], int) else 224
+        if not self.class_names:
+            self.class_names = _names_from_onnx_meta(self._session)
         logger.info(
             "yolo_cls_onnx_loaded model_id=%s input=%sx%s xal_type=%s",
             self.model_id,
