@@ -8,6 +8,7 @@ import type {
   Dataset,
   DatasetAsset,
   DatasetAssetsPage,
+  DatasetMemberStatusCounts,
   Library,
   MemberSource,
   ProjectClass,
@@ -15,6 +16,18 @@ import type {
   ProjectExtractJobsPage,
   ProjectMember,
 } from '../lib/types'
+
+const EMPTY_STATUS_COUNTS: DatasetMemberStatusCounts = {
+  all: 0,
+  none: 0,
+  draft: 0,
+  in_review: 0,
+  ready: 0,
+  submitted: 0,
+  ready_empty: 0,
+  has_assist_suggestion: 0,
+  assist_accepted: 0,
+}
 import { ListPager } from '../components/ListPager'
 
 const LIBRARY_IMAGE_PAGE_SIZE = 60
@@ -85,6 +98,8 @@ function DatasetsInner() {
   const [members, setMembers] = useState<DatasetAsset[]>([])
   const [membersTotal, setMembersTotal] = useState(0)
   const [membersPage, setMembersPage] = useState(0)
+  const [statusCounts, setStatusCounts] =
+    useState<DatasetMemberStatusCounts>(EMPTY_STATUS_COUNTS)
   const [sources, setSources] = useState<MemberSource[]>([])
   const [ingestRoots, setIngestRoots] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -110,9 +125,11 @@ function DatasetsInner() {
   const [assignTo, setAssignTo] = useState('')
   /** 数据集详情内二级导航；默认图片（日常高频） */
   const [detailTab, setDetailTab] = useState<DatasetDetailTab>('members')
-  /** 图片页筛选：来源 / 分配人（空=全部） */
+  /** 图片页筛选：来源 / 分配人 / 状态 / AI（空=全部） */
   const [filterSource, setFilterSource] = useState('')
   const [filterAssignee, setFilterAssignee] = useState('')
+  const [filterAnnStatus, setFilterAnnStatus] = useState('all')
+  const [filterAssist, setFilterAssist] = useState('all')
 
   const isOwner = projectMembers.some(
     (m) => m.user_id === me?.id && m.roles.includes('owner'),
@@ -165,11 +182,15 @@ function DatasetsInner() {
       pageIndex: number,
       source = filterSource,
       assignee = filterAssignee,
+      annStatus = filterAnnStatus,
+      assist = filterAssist,
     ) => {
       const qs = new URLSearchParams()
       qs.set('limit', String(MEMBER_PAGE_SIZE))
       qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
       if (assignee) qs.set('assignee', assignee)
+      if (annStatus && annStatus !== 'all') qs.set('ann_status', annStatus)
+      if (assist && assist !== 'all') qs.set('assist', assist)
       if (source.startsWith('extract:')) {
         qs.set('source_kind', 'extract')
         qs.set('extract_job_id', source.slice('extract:'.length))
@@ -187,19 +208,26 @@ function DatasetsInner() {
       }
       return qs
     },
-    [filterAssignee, filterSource],
+    [filterAnnStatus, filterAssist, filterAssignee, filterSource],
   )
 
   const loadMembersPage = useCallback(
     async (
       datasetId: string,
       pageIndex: number,
-      overrides?: { source?: string; assignee?: string },
+      overrides?: {
+        source?: string
+        assignee?: string
+        annStatus?: string
+        assist?: string
+      },
     ) => {
       const qs = buildMembersQuery(
         pageIndex,
         overrides?.source ?? filterSource,
         overrides?.assignee ?? filterAssignee,
+        overrides?.annStatus ?? filterAnnStatus,
+        overrides?.assist ?? filterAssist,
       )
       const page = await api<DatasetAssetsPage>(
         `/v1/datasets/${datasetId}/assets?${qs}`,
@@ -207,9 +235,16 @@ function DatasetsInner() {
       setMembers(page.items)
       setMembersTotal(page.total)
       setMembersPage(pageIndex)
+      setStatusCounts(page.status_counts ?? EMPTY_STATUS_COUNTS)
       return page
     },
-    [buildMembersQuery, filterAssignee, filterSource],
+    [
+      buildMembersQuery,
+      filterAnnStatus,
+      filterAssist,
+      filterAssignee,
+      filterSource,
+    ],
   )
 
   const selectDataset = useCallback(
@@ -233,6 +268,7 @@ function DatasetsInner() {
         setMembers([])
         setMembersTotal(0)
         setMembersPage(0)
+        setStatusCounts(EMPTY_STATUS_COUNTS)
         setSources([])
         setIngestRoots([])
         appToast.error('该数据集不属于当前项目，已清空选择')
@@ -244,6 +280,8 @@ function DatasetsInner() {
       setDetailTab('members')
       setFilterSource('')
       setFilterAssignee('')
+      setFilterAnnStatus('all')
+      setFilterAssist('all')
       setEnabledIds(ds.classes.map((c) => c.id))
       setEnabledTypes(ds.enabled_annotation_types?.length
         ? [...ds.enabled_annotation_types]
@@ -254,6 +292,8 @@ function DatasetsInner() {
       const memPage = await loadMembersPage(id, 0, {
         source: '',
         assignee: '',
+        annStatus: 'all',
+        assist: 'all',
       })
       await loadExtractJobs(id)
       return memPage.items
@@ -272,23 +312,56 @@ function DatasetsInner() {
     })
   }
 
-  const applyMemberFilters = (
-    next: { source?: string; assignee?: string },
-  ) => {
+  const applyMemberFilters = (next: {
+    source?: string
+    assignee?: string
+    annStatus?: string
+    assist?: string
+  }) => {
     const source = next.source ?? filterSource
     const assignee = next.assignee ?? filterAssignee
+    const annStatus = next.annStatus ?? filterAnnStatus
+    const assist = next.assist ?? filterAssist
     if (next.source !== undefined) setFilterSource(next.source)
     if (next.assignee !== undefined) setFilterAssignee(next.assignee)
+    if (next.annStatus !== undefined) setFilterAnnStatus(next.annStatus)
+    if (next.assist !== undefined) setFilterAssist(next.assist)
     if (!active) return
     setPickedMembers(new Set())
     void run('members', async () => {
       try {
-        await loadMembersPage(active.id, 0, { source, assignee })
+        await loadMembersPage(active.id, 0, {
+          source,
+          assignee,
+          annStatus,
+          assist,
+        })
       } catch (e) {
         appToast.error(formatError(e))
       }
     })
   }
+
+  const jumpToMembersFilter = (next: {
+    annStatus?: string
+    assist?: string
+  }) => {
+    setDetailTab('members')
+    applyMemberFilters({
+      source: '',
+      assignee: '',
+      annStatus: next.annStatus ?? 'all',
+      assist: next.assist ?? 'all',
+    })
+  }
+
+  const hasMemberFilters =
+    Boolean(filterSource) ||
+    Boolean(filterAssignee) ||
+    filterAnnStatus !== 'all' ||
+    filterAssist !== 'all'
+
+  const reviewOn = (active?.review_mode ?? 'off') === 'on'
 
   const membersPageCount = Math.max(
     1,
@@ -1161,7 +1234,26 @@ function DatasetsInner() {
                 role="tab"
                 aria-selected={detailTab === t.id}
                 className={`lt-seg-item${detailTab === t.id ? ' active' : ''}`}
-                onClick={() => setDetailTab(t.id)}
+                onClick={() => {
+                  setDetailTab(t.id)
+                  // 概览漏斗用权限可见全集计数，不受图片页筛选项影响
+                  if (t.id === 'overview' && active) {
+                    const dsId = active.id
+                    void run('overview-counts', async () => {
+                      try {
+                        const qs = new URLSearchParams()
+                        qs.set('limit', '1')
+                        qs.set('offset', '0')
+                        const page = await api<DatasetAssetsPage>(
+                          `/v1/datasets/${dsId}/assets?${qs}`,
+                        )
+                        setStatusCounts(page.status_counts ?? EMPTY_STATUS_COUNTS)
+                      } catch (e) {
+                        appToast.error(formatError(e))
+                      }
+                    })
+                  }
+                }}
               >
                 {t.label}
                 {t.id === 'members' && membersTotal > 0
@@ -1177,6 +1269,81 @@ function DatasetsInner() {
             paths={ingestRoots}
             label="服务器源目录（本集 YOLO / 服务器加载任务）"
           />
+          <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>标注进度</h3>
+            <p
+              style={{
+                margin: '0 0 0.75rem',
+                fontSize: 13,
+                color: 'var(--lt-fg-muted)',
+              }}
+            >
+              点数字进入图片页并套用对应筛选。AI 两档：当前有建议 / 曾接受过建议。
+            </p>
+            <div className="lt-ds-funnel">
+              {(
+                [
+                  { key: 'all', label: '全部', value: statusCounts.all, ann: 'all', assist: 'all' },
+                  { key: 'none', label: '未标注', value: statusCounts.none, ann: 'none', assist: 'all' },
+                  { key: 'draft', label: '草稿', value: statusCounts.draft, ann: 'draft', assist: 'all' },
+                  ...(reviewOn
+                    ? [
+                        {
+                          key: 'in_review',
+                          label: '待审',
+                          value: statusCounts.in_review ?? 0,
+                          ann: 'in_review',
+                          assist: 'all',
+                        },
+                      ]
+                    : []),
+                  {
+                    key: 'ready',
+                    label: '就绪',
+                    value: statusCounts.ready ?? statusCounts.submitted ?? 0,
+                    ann: 'ready',
+                    assist: 'all',
+                  },
+                  {
+                    key: 'ready_empty',
+                    label: '无目标',
+                    value: statusCounts.ready_empty ?? 0,
+                    ann: 'ready_empty',
+                    assist: 'all',
+                  },
+                  {
+                    key: 'suggestion',
+                    label: '有建议',
+                    value: statusCounts.has_assist_suggestion ?? 0,
+                    ann: 'all',
+                    assist: 'suggestion',
+                  },
+                  {
+                    key: 'accepted',
+                    label: '曾接受',
+                    value: statusCounts.assist_accepted ?? 0,
+                    ann: 'all',
+                    assist: 'accepted',
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className="lt-ds-funnel-item"
+                  onClick={() =>
+                    jumpToMembersFilter({
+                      annStatus: item.ann,
+                      assist: item.assist,
+                    })
+                  }
+                >
+                  <span className="lt-ds-funnel-value">{item.value}</span>
+                  <span className="lt-ds-funnel-label">{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
             <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>标注类型</h3>
                 <p
@@ -1715,7 +1882,7 @@ function DatasetsInner() {
                         : ''}
                     </h3>
                     <p>
-                      按来源 / 分配人筛选；多选后可分配或移出（只删引用）。
+                      按状态 / AI / 来源 / 分配人筛选；多选后可分配或移出（只删引用）。
                     </p>
                   </div>
                   <Link
@@ -1732,6 +1899,41 @@ function DatasetsInner() {
 
                 <div className="lt-ds-pics-toolbar">
                   <div className="lt-ds-pics-filters">
+                    <label>
+                      状态
+                      <select
+                        className="lt-select"
+                        value={filterAnnStatus}
+                        disabled={is('members')}
+                        onChange={(e) =>
+                          applyMemberFilters({ annStatus: e.target.value })
+                        }
+                      >
+                        <option value="all">全部状态</option>
+                        <option value="none">未标注</option>
+                        <option value="draft">草稿</option>
+                        {reviewOn ? (
+                          <option value="in_review">待审</option>
+                        ) : null}
+                        <option value="ready">就绪</option>
+                        <option value="ready_empty">无目标（就绪空框）</option>
+                      </select>
+                    </label>
+                    <label>
+                      AI
+                      <select
+                        className="lt-select"
+                        value={filterAssist}
+                        disabled={is('members')}
+                        onChange={(e) =>
+                          applyMemberFilters({ assist: e.target.value })
+                        }
+                      >
+                        <option value="all">全部</option>
+                        <option value="suggestion">有建议</option>
+                        <option value="accepted">曾接受</option>
+                      </select>
+                    </label>
                     <label>
                       来源
                       <select
@@ -1809,13 +2011,18 @@ function DatasetsInner() {
                         ))}
                       </select>
                     </label>
-                    {filterSource || filterAssignee ? (
+                    {hasMemberFilters ? (
                       <button
                         type="button"
                         className="lt-btn"
                         disabled={is('members')}
                         onClick={() =>
-                          applyMemberFilters({ source: '', assignee: '' })
+                          applyMemberFilters({
+                            source: '',
+                            assignee: '',
+                            annStatus: 'all',
+                            assist: 'all',
+                          })
                         }
                       >
                         清除筛选
@@ -1894,23 +2101,24 @@ function DatasetsInner() {
                 </div>
                 {membersTotal === 0 ? (
                   <StateBlock
-                    title={
-                      filterSource || filterAssignee
-                        ? '没有符合筛选的图片'
-                        : '空数据集'
-                    }
+                    title={hasMemberFilters ? '没有符合筛选的图片' : '空数据集'}
                     description={
-                      filterSource || filterAssignee
-                        ? '试试换来源或分配人，或清除筛选。'
+                      hasMemberFilters
+                        ? '试试换状态、AI、来源或分配人，或清除筛选。'
                         : '到「加入图片」从抽帧任务或素材库加入图片。'
                     }
                     action={
-                      filterSource || filterAssignee ? (
+                      hasMemberFilters ? (
                         <button
                           type="button"
                           className="lt-btn"
                           onClick={() =>
-                            applyMemberFilters({ source: '', assignee: '' })
+                            applyMemberFilters({
+                              source: '',
+                              assignee: '',
+                              annStatus: 'all',
+                              assist: 'all',
+                            })
                           }
                         >
                           清除筛选
@@ -1946,12 +2154,31 @@ function DatasetsInner() {
                       {members.map((m) => {
                         const on = pickedMembers.has(m.asset_id)
                         const who = m.assignee_username || '未分配'
+                        const st = m.annotation_status
+                        const stLabel =
+                          st === 'ready'
+                            ? '就绪'
+                            : st === 'in_review'
+                              ? '待审'
+                              : st === 'draft'
+                                ? '草稿'
+                                : '未标'
+                        const stClass =
+                          st === 'ready'
+                            ? 'ready'
+                            : st === 'in_review'
+                              ? 'review'
+                              : st === 'draft'
+                                ? 'draft'
+                                : 'none'
                         return (
                           <button
                             key={m.asset_id}
                             type="button"
                             className={`lt-ds-pic${on ? ' selected' : ''}`}
-                            title={`${m.filename} · ${who}`}
+                            title={`${m.filename} · ${who} · ${stLabel}${
+                              m.has_assist_suggestion ? ' · 有建议' : ''
+                            }${m.assist_accepted ? ' · 曾接受' : ''}`}
                             onClick={() => toggleMember(m.asset_id)}
                           >
                             <span className="lt-ds-pic-media">
@@ -1959,6 +2186,25 @@ function DatasetsInner() {
                                 assetId={m.asset_id}
                                 alt={m.filename}
                               />
+                              <span className="lt-ds-pic-badges">
+                                <span
+                                  className={`lt-ds-pic-status lt-ds-pic-status-${stClass}`}
+                                >
+                                  {stLabel}
+                                </span>
+                                {m.has_assist_suggestion ? (
+                                  <span
+                                    className="lt-ds-pic-ai lt-ds-pic-ai-sug"
+                                    title="有 AI 建议"
+                                  />
+                                ) : null}
+                                {m.assist_accepted ? (
+                                  <span
+                                    className="lt-ds-pic-ai lt-ds-pic-ai-acc"
+                                    title="曾接受 AI"
+                                  />
+                                ) : null}
+                              </span>
                             </span>
                             <span className="lt-ds-pic-caption">
                               <span

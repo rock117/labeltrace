@@ -512,6 +512,12 @@ def accept_suggestions(
             mark_deleted(sug, user_id)
         else:
             sug.items = remain
+
+    # 成员级「曾接受 AI」显式标记（拒绝不清除）
+    member = db.get(DatasetAsset, (dataset_id, asset_id))
+    if member is not None:
+        member.assist_accepted_at = datetime.now(timezone.utc)
+
     db.commit()
     db.refresh(ann)
     logger.info(

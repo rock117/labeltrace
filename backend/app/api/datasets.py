@@ -32,6 +32,7 @@ from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.annotation import Annotation
 from app.models.asset import Asset
+from app.models.assist_suggestion import AssistSuggestion
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
 from app.models.frame_extract_job import FrameExtractJob
@@ -137,6 +138,8 @@ class DatasetAssetOut(BaseModel):
     annotation_status: Literal["draft", "in_review", "ready"] | None = None
     assignee_user_id: str | None = None
     assignee_username: str | None = None
+    has_assist_suggestion: bool = False
+    assist_accepted: bool = False
 
 
 class DatasetMemberStatusCounts(BaseModel):
@@ -146,6 +149,9 @@ class DatasetMemberStatusCounts(BaseModel):
     in_review: int = 0
     ready: int = 0
     submitted: int = 0  # 兼容：等于 ready
+    ready_empty: int = 0
+    has_assist_suggestion: int = 0
+    assist_accepted: int = 0
 
 
 class DatasetAssetsPage(BaseModel):
@@ -190,6 +196,8 @@ def _asset_out(
     annotation_status: Literal["draft", "in_review", "ready"] | None = None,
     assignee_user_id: str | None = None,
     assignee_username: str | None = None,
+    has_assist_suggestion: bool = False,
+    assist_accepted: bool = False,
 ) -> DatasetAssetOut:
     return DatasetAssetOut(
         asset_id=asset_id,
@@ -199,6 +207,8 @@ def _asset_out(
         annotation_status=annotation_status,
         assignee_user_id=assignee_user_id,
         assignee_username=assignee_username,
+        has_assist_suggestion=has_assist_suggestion,
+        assist_accepted=assist_accepted,
     )
 
 
@@ -887,7 +897,19 @@ def list_members(
     db: Annotated[Session, Depends(get_db)],
     mine: Annotated[bool, Query()] = False,
     ann_status: Annotated[
-        Literal["all", "none", "draft", "in_review", "ready", "submitted"],
+        Literal[
+            "all",
+            "none",
+            "draft",
+            "in_review",
+            "ready",
+            "submitted",
+            "ready_empty",
+        ],
+        Query(),
+    ] = "all",
+    assist: Annotated[
+        Literal["all", "suggestion", "accepted"] | None,
         Query(),
     ] = "all",
     assignee: Annotated[str | None, Query()] = None,
@@ -904,6 +926,8 @@ def list_members(
 
     assignee: 省略=全部；`unassigned`=未分配；否则为 users.id。
     source_kind / extract_job_id / import_id：按素材来源筛选（显式字段，不猜测）。
+    assist: suggestion=当前有未处理建议；accepted=曾接受过 AI。
+    ann_status=ready_empty：就绪且 shapes.items 为空（无目标）。
     若传 focus_asset_id，则忽略传入的 offset，改为返回包含该素材的那一页。
     """
     ds = db.get(Dataset, dataset_id)
@@ -946,6 +970,7 @@ def list_members(
     rows = list(db.scalars(q).all())
     asset_ids = [r.asset_id for r in rows]
     status_map: dict[UUID, tuple[str, bool]] = {}
+    suggest_ids: set[UUID] = set()
     if asset_ids:
         for ann in db.scalars(
             select(Annotation).where(
@@ -955,16 +980,34 @@ def list_members(
         ).all():
             items = (ann.shapes or {}).get("items") or []
             status_map[ann.asset_id] = (ann.status or "", bool(items))
+        for sug in db.scalars(
+            select(AssistSuggestion).where(
+                AssistSuggestion.dataset_id == dataset_id,
+                AssistSuggestion.asset_id.in_(asset_ids),
+            )
+        ).all():
+            if sug.items:
+                suggest_ids.add(sug.asset_id)
 
     # 旧客户端 submitted ≡ ready
     want = "ready" if ann_status == "submitted" else ann_status
+    assist_want = assist or "all"
     built: list[
-        tuple[DatasetAsset, Literal["draft", "in_review", "ready"] | None]
+        tuple[
+            DatasetAsset,
+            Literal["draft", "in_review", "ready"] | None,
+            bool,
+            bool,
+        ]
     ] = []
     counts = DatasetMemberStatusCounts()
     for r in rows:
-        st = _ann_status_of(status_map.get(r.asset_id))
+        raw = status_map.get(r.asset_id)
+        has_shapes = bool(raw[1]) if raw is not None else False
+        st = _ann_status_of(raw)
         key = _member_status_key(st)
+        has_sug = r.asset_id in suggest_ids
+        accepted = r.assist_accepted_at is not None
         counts.all += 1
         if key == "none":
             counts.none += 1
@@ -975,9 +1018,23 @@ def list_members(
         else:
             counts.ready += 1
             counts.submitted += 1
-        if want != "all" and key != want:
+            if not has_shapes:
+                counts.ready_empty += 1
+        if has_sug:
+            counts.has_assist_suggestion += 1
+        if accepted:
+            counts.assist_accepted += 1
+
+        if want == "ready_empty":
+            if key != "ready" or has_shapes:
+                continue
+        elif want != "all" and key != want:
             continue
-        built.append((r, st))
+        if assist_want == "suggestion" and not has_sug:
+            continue
+        if assist_want == "accepted" and not accepted:
+            continue
+        built.append((r, st, has_sug, accepted))
 
     total = len(built)
     page_offset = offset
@@ -985,7 +1042,7 @@ def list_members(
         focus_idx = next(
             (
                 i
-                for i, (row, _) in enumerate(built)
+                for i, (row, _, _, _) in enumerate(built)
                 if row.asset_id == focus_asset_id
             ),
             None,
@@ -994,10 +1051,10 @@ def list_members(
             page_offset = (focus_idx // limit) * limit
     page_rows = built[page_offset : page_offset + limit]
     name_map = usernames_for_ids(
-        db, [r.assignee_user_id for r, _ in page_rows if r.assignee_user_id]
+        db, [r.assignee_user_id for r, _, _, _ in page_rows if r.assignee_user_id]
     )
     out: list[DatasetAssetOut] = []
-    for r, st in page_rows:
+    for r, st, has_sug, accepted in page_rows:
         asset = db.get(Asset, r.asset_id)
         if asset is None:
             continue
@@ -1012,6 +1069,8 @@ def list_members(
                 assignee_username=name_map.get(r.assignee_user_id)
                 if r.assignee_user_id
                 else None,
+                has_assist_suggestion=has_sug,
+                assist_accepted=accepted,
             )
         )
     return DatasetAssetsPage(

@@ -191,6 +191,10 @@ export type DatasetAsset = {
   annotation_status?: 'draft' | 'in_review' | 'ready' | 'submitted' | null
   assignee_user_id?: string | null
   assignee_username?: string | null
+  /** 当前有未处理 AI 建议 */
+  has_assist_suggestion?: boolean
+  /** 曾接受过至少一条 AI 建议 */
+  assist_accepted?: boolean
 }
 
 export type DatasetMemberStatusCounts = {
@@ -201,6 +205,10 @@ export type DatasetMemberStatusCounts = {
   ready?: number
   /** 兼容旧字段，等于 ready */
   submitted: number
+  /** 就绪且无 shapes */
+  ready_empty?: number
+  has_assist_suggestion?: number
+  assist_accepted?: number
 }
 
 export type DatasetAssetsPage = {
