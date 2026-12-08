@@ -23,7 +23,7 @@ from app.models.assist_model import AssistModel
 from app.models.ml_model import MlModel
 from app.models.ml_model_file import MlModelFile
 from app.models.project import Project
-from app.services.assist_catalog import KINDS, clear_other_defaults
+from app.services.assist_catalog import CATALOG_SOURCES, KINDS, clear_other_defaults
 from app.storage.factory import get_blob_store
 from pathlib import Path
 import re
@@ -36,7 +36,7 @@ Kind = Literal["detect", "segment"]
 
 
 class AssistModelIn(BaseModel):
-    slug: str = Field(..., min_length=1, max_length=64)
+    slug: str | None = Field(None, min_length=1, max_length=64)
     display_name: str = Field(..., alias="displayName", min_length=1, max_length=128)
     kind: Kind
     weight_path: str = Field(..., alias="weightPath", min_length=1)
@@ -65,7 +65,7 @@ class AssistModelPatch(BaseModel):
 
 class FromMlModelIn(BaseModel):
     ml_model_id: UUID = Field(..., alias="mlModelId")
-    slug: str | None = Field(None, min_length=1, max_length=64)
+    slug: str | None = Field(default=None, max_length=64)
     display_name: str | None = Field(None, alias="displayName")
     description: str | None = None
     kind: Kind = "detect"
@@ -123,8 +123,6 @@ class AssistModelPage(BaseModel):
 
 DETECT_UPLOAD_SUFFIXES = frozenset({".pt", ".pth", ".onnx"})
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
-# 后台「模型列表」只展示手动添加项；path/ENV 兜底不进运维列表
-MANUAL_SOURCES = frozenset({"upload", "ml_model"})
 
 
 def _out(row: AssistModel) -> AssistModelOut:
@@ -181,11 +179,11 @@ def list_admin_assist_models(
     limit: int = Query(40, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> AssistModelPage:
-    q = select(AssistModel).where(AssistModel.source.in_(MANUAL_SOURCES))
+    q = select(AssistModel).where(AssistModel.source.in_(CATALOG_SOURCES))
     count_q = (
         select(func.count())
         .select_from(AssistModel)
-        .where(AssistModel.source.in_(MANUAL_SOURCES))
+        .where(AssistModel.source.in_(CATALOG_SOURCES))
     )
     if kind is not None:
         if kind not in KINDS:
@@ -218,10 +216,13 @@ def create_assist_model(
 ) -> AssistModelOut:
     if body.kind not in KINDS:
         raise ValidationAppError("kind 须为 detect 或 segment")
+    disp = body.display_name.strip()
     row = AssistModel(
         id=uuid4(),
-        slug=_validate_slug(body.slug),
-        display_name=body.display_name.strip(),
+        slug=_validate_slug(body.slug)
+        if body.slug and body.slug.strip()
+        else _auto_slug(disp),
+        display_name=disp,
         kind=body.kind,
         weight_path=body.weight_path.strip(),
         weight_url=(body.weight_url or "").strip() or None,
@@ -374,14 +375,14 @@ def list_ml_models_pickable(
 def upload_assist_model(
     actor: Annotated[CurrentUser, Depends(require_platform_admin)],
     db: Annotated[Session, Depends(get_db)],
-    file: Annotated[UploadFile, File()],
-    display_name: Annotated[str, Form(alias="displayName")],
-    slug: Annotated[str | None, Form()] = None,
-    description: Annotated[str | None, Form()] = None,
-    kind: Annotated[Kind, Form()] = "detect",
-    enabled: Annotated[bool, Form()] = True,
-    is_default: Annotated[bool, Form(alias="isDefault")] = False,
-    sort_order: Annotated[int, Form(alias="sortOrder")] = 0,
+    file: UploadFile = File(),
+    display_name: str = Form(alias="displayName"),
+    slug: str | None = Form(None),
+    description: str | None = Form(None),
+    kind: Kind = Form("detect"),
+    enabled: bool = Form(True),
+    is_default: bool = Form(False, alias="isDefault"),
+    sort_order: int = Form(0, alias="sortOrder"),
 ) -> AssistModelOut:
     if kind != "detect":
         raise ValidationAppError("P0 仅支持上传 detect 单文件权重")

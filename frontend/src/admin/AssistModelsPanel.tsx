@@ -160,6 +160,7 @@ export function AssistModelsPanel() {
     setIsDefault(false)
     setFile(null)
     setPickedMlId(null)
+    setMlQ('')
   }
 
   function startEdit(row: AssistModelRow) {
@@ -298,7 +299,7 @@ export function AssistModelsPanel() {
         <div>
           <h1>模型管理</h1>
           <p>
-            仅展示在此手动添加的项（上传或从项目模型库引入）。环境兜底权重不出现在本列表。
+            智能标注目录：列表只含已添加项；添加时可上传文件，或从应用内训练/导入的模型库勾选引入。
           </p>
         </div>
       </div>
@@ -519,7 +520,7 @@ export function AssistModelsPanel() {
         </section>
       ) : (
         <section className="lt-panel" style={{ padding: '0.85rem' }}>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
             {(
               [
                 ['upload', '上传文件'],
@@ -536,6 +537,7 @@ export function AssistModelsPanel() {
                   setAddSource(id)
                   setPickedMlId(null)
                   setFile(null)
+                  setDisplayName('')
                 }}
               >
                 {label}
@@ -543,147 +545,247 @@ export function AssistModelsPanel() {
             ))}
           </div>
 
-          <div style={{ display: 'grid', gap: 10, marginBottom: 14 }}>
-            <label style={{ fontSize: 13 }}>
-              名称
-              <input
-                className="lt-input"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder={
-                  addSource === 'upload'
-                    ? '默认用文件名'
-                    : '默认用所选模型名'
-                }
-                style={{ marginLeft: 6, width: 220 }}
-              />
-            </label>
-            <label style={{ fontSize: 13, display: 'block' }}>
-              描述
-              <textarea
-                className="lt-input"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={2}
-                style={{
-                  marginLeft: 6,
-                  width: 'min(480px, 100%)',
-                  verticalAlign: 'top',
-                }}
-              />
-            </label>
-            <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
-              <label>
+          {addSource === 'upload' ? (
+            <div style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>名称</span>
                 <input
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={(e) => setEnabled(e.target.checked)}
-                />{' '}
-                启用
+                  className="lt-input"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="默认用文件名"
+                />
               </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={isDefault}
-                  onChange={(e) => setIsDefault(e.target.checked)}
-                />{' '}
-                设为检测默认
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>描述</span>
+                <textarea
+                  className="lt-input"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={2}
+                />
               </label>
-            </div>
-
-            {addSource === 'upload' ? (
-              <label style={{ fontSize: 13, display: 'block' }}>
-                权重文件（.pt / .onnx）
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>权重文件（.pt / .onnx）</span>
                 <input
                   type="file"
                   accept=".pt,.pth,.onnx"
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                  style={{ marginLeft: 6 }}
                 />
               </label>
-            ) : (
-              <>
+              <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    onChange={(e) => setEnabled(e.target.checked)}
+                  />{' '}
+                  启用
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isDefault}
+                    onChange={(e) => setIsDefault(e.target.checked)}
+                  />{' '}
+                  设为检测默认
+                </label>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-primary"
+                  disabled={is('create') || !canAdd}
+                  onClick={() => void submitAdd()}
+                >
+                  {is('create') ? '提交中…' : '添加'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 8,
+                  justifyContent: 'space-between',
+                }}
+              >
+                <p
+                  style={{
+                    fontSize: 13,
+                    color: 'var(--lt-fg-muted)',
+                    margin: 0,
+                    flex: '1 1 220px',
+                  }}
+                >
+                  应用内训练/导入且已就绪的权重；点选一行后添加到智能标注目录。
+                </p>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <input
                     className="lt-input"
                     value={mlQ}
                     onChange={(e) => setMlQ(e.target.value)}
-                    placeholder="按名称搜索"
+                    placeholder="按名称筛选"
                     style={{ width: 200 }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void reloadMl(0)
+                    }}
                   />
                   <button
                     type="button"
                     className="lt-btn"
-                    disabled={mlLoading}
+                    disabled={mlLoading || is('create')}
                     onClick={() => void reloadMl(0)}
                   >
-                    搜索
+                    {mlLoading ? '加载中…' : '刷新'}
                   </button>
                 </div>
-                {mlLoading ? (
-                  <LoadingBlock />
-                ) : mlItems.length === 0 ? (
-                  <p style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                    暂无可用的 ready 权重模型。
-                  </p>
-                ) : (
+              </div>
+
+              {mlLoading ? (
+                <LoadingBlock />
+              ) : mlItems.length === 0 ? (
+                <p style={{ fontSize: 13, color: 'var(--lt-fg-muted)', margin: 0 }}>
+                  暂无可用模型（需 status=ready 且含 .pt/.onnx）。
+                </p>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
                   <table
                     className="lt-table"
                     style={{ width: '100%', fontSize: 13 }}
                   >
                     <thead>
                       <tr>
-                        <th />
+                        <th style={{ width: 36 }} />
                         <th>名称</th>
                         <th>项目</th>
                         <th>权重</th>
-                        <th>时间</th>
+                        <th style={{ width: 160 }}>时间</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {mlItems.map((m) => (
-                        <tr key={m.id}>
-                          <td>
-                            <input
-                              type="radio"
-                              name="ml-pick"
-                              checked={pickedMlId === m.id}
-                              onChange={() => {
-                                setPickedMlId(m.id)
-                                if (!displayName.trim()) setDisplayName(m.name)
-                              }}
-                            />
-                          </td>
-                          <td>{m.name}</td>
-                          <td>{m.project_name}</td>
-                          <td>{m.weight_filename}</td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            {formatTime(m.created_at)}
-                          </td>
-                        </tr>
-                      ))}
+                      {mlItems.map((m) => {
+                        const selected = pickedMlId === m.id
+                        return (
+                          <tr
+                            key={m.id}
+                            onClick={() => {
+                              setPickedMlId(m.id)
+                              setDisplayName(m.name)
+                            }}
+                            style={{
+                              cursor: 'pointer',
+                              background: selected
+                                ? 'var(--lt-bg-muted)'
+                                : undefined,
+                            }}
+                          >
+                            <td>
+                              <input
+                                type="radio"
+                                name="ml-pick"
+                                checked={selected}
+                                onChange={() => {
+                                  setPickedMlId(m.id)
+                                  setDisplayName(m.name)
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            </td>
+                            <td>{m.name}</td>
+                            <td>{m.project_name}</td>
+                            <td>{m.weight_filename}</td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              {formatTime(m.created_at)}
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
-                )}
-                <ListPager
-                  page={mlPage}
-                  pageCount={mlPageCount}
-                  total={mlTotal}
-                  onPrev={() => void reloadMl(mlPage - 1)}
-                  onNext={() => void reloadMl(mlPage + 1)}
-                />
-              </>
-            )}
-          </div>
+                </div>
+              )}
 
-          <button
-            type="button"
-            className="lt-btn lt-btn-primary"
-            disabled={is('create') || !canAdd}
-            onClick={() => void submitAdd()}
-          >
-            {is('create') ? '提交中…' : '添加'}
-          </button>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 12,
+                  justifyContent: 'space-between',
+                  paddingTop: 4,
+                  borderTop: '1px solid var(--lt-border)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 10,
+                    flex: '1 1 280px',
+                  }}
+                >
+                  <span style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                    {pickedMlId
+                      ? `已选：${mlItems.find((m) => m.id === pickedMlId)?.name ?? ''}`
+                      : '未选择'}
+                  </span>
+                  <input
+                    className="lt-input"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="目录展示名（可选）"
+                    disabled={!pickedMlId}
+                    style={{ width: 220 }}
+                  />
+                  <label style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={(e) => setEnabled(e.target.checked)}
+                    />{' '}
+                    启用
+                  </label>
+                  <label style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
+                    <input
+                      type="checkbox"
+                      checked={isDefault}
+                      onChange={(e) => setIsDefault(e.target.checked)}
+                    />{' '}
+                    默认
+                  </label>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    marginLeft: 'auto',
+                  }}
+                >
+                  <ListPager
+                    page={mlPage}
+                    pageCount={mlPageCount}
+                    total={mlTotal}
+                    onPrev={() => void reloadMl(mlPage - 1)}
+                    onNext={() => void reloadMl(mlPage + 1)}
+                  />
+                  <button
+                    type="button"
+                    className="lt-btn lt-btn-primary"
+                    disabled={is('create') || !canAdd}
+                    onClick={() => void submitAdd()}
+                  >
+                    {is('create') ? '提交中…' : '添加到目录'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
       )}
     </div>

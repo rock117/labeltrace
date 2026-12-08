@@ -25,6 +25,8 @@ logger = get_logger("labeltrace.assist.catalog")
 
 AssistKind = Literal["detect", "segment"]
 KINDS = frozenset({"detect", "segment"})
+# 标注台 / 后台目录仅展示手动登记项；path 与 ASSIST_* 仅作解析兜底，不进可选列表
+CATALOG_SOURCES = frozenset({"upload", "ml_model"})
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,12 @@ def clear_other_defaults(db: Session, kind: str, keep_id: UUID | None) -> None:
 
 
 def get_enabled_by_id(db: Session, model_id: UUID) -> AssistModel | None:
-    return db.get(AssistModel, model_id)
+    row = db.get(AssistModel, model_id)
+    if row is None or not bool(row.enabled):
+        return None
+    if (row.source or "path") not in CATALOG_SOURCES:
+        return None
+    return row
 
 
 def get_kind_default(db: Session, kind: AssistKind) -> AssistModel | None:
@@ -72,6 +79,7 @@ def get_kind_default(db: Session, kind: AssistKind) -> AssistModel | None:
             AssistModel.kind == kind,
             AssistModel.enabled.is_(True),
             AssistModel.is_default.is_(True),
+            AssistModel.source.in_(CATALOG_SOURCES),
         )
         .order_by(AssistModel.sort_order.asc(), AssistModel.created_at.asc())
         .limit(1)
@@ -83,7 +91,10 @@ def list_enabled(
     *,
     kind: AssistKind | None = None,
 ) -> list[AssistModel]:
-    q = select(AssistModel).where(AssistModel.enabled.is_(True))
+    q = select(AssistModel).where(
+        AssistModel.enabled.is_(True),
+        AssistModel.source.in_(CATALOG_SOURCES),
+    )
     if kind is not None:
         q = q.where(AssistModel.kind == kind)
     q = q.order_by(
@@ -249,11 +260,10 @@ def resolve_assist_weight(
             raise ValidationAppError(f"无效的辅助模型 id：{raw}") from e
         row = get_enabled_by_id(db, uid)
         if row is None:
-            logger.warning("assist_model_not_found id=%s", uid)
-            raise ValidationAppError("辅助模型不存在或已删除")
-        if not row.enabled:
-            logger.warning("assist_model_disabled id=%s", uid)
-            raise ValidationAppError("辅助模型未启用")
+            logger.warning("assist_model_not_in_catalog id=%s", uid)
+            raise ValidationAppError(
+                "辅助模型不存在、未启用，或不在后台模型目录中"
+            )
         if row.kind != kind:
             raise ValidationAppError(
                 f"辅助模型 kind 不匹配：需要 {kind}，实际为 {row.kind}"

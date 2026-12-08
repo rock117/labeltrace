@@ -224,6 +224,13 @@ def test_upload_auto_slug_and_ml_pickable(tmp_path: Path, monkeypatch) -> None:
         assert linked.json()["id"] in ids
         assert path_id not in ids
 
+        # 开发库共用：测完软删本用例创建的目录项，避免污染后台列表
+        for mid_del in (body["id"], linked.json()["id"], path_id):
+            client.delete(
+                f"/api/v1/admin/assist-models/{mid_del}",
+                headers=_h(admin),
+            )
+
     get_settings.cache_clear()
 
 

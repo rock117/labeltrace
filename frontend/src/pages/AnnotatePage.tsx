@@ -259,7 +259,11 @@ function AnnotateInner() {
         setSegmentModelId(pick(seg.items, stored?.segmentModelId))
       } catch (err) {
         logError('assist_models_list_failed', err, { projectId })
-        // 列表失败不阻塞标注；仍可走 ENV 兜底（不下发 modelId）
+        // 列表失败不阻塞标注主流程；智能标注需后台目录有启用项
+        setDetectModels([])
+        setSegmentModels([])
+        setDetectModelId('')
+        setSegmentModelId('')
       }
     })()
     return () => {
@@ -2685,7 +2689,7 @@ function AnnotateInner() {
                           >
                             {detectModels.length === 0 ? (
                               <option value="">
-                                使用服务端 ENV 兜底（后台可配置目录）
+                                请先在后台「模型管理」添加并启用
                               </option>
                             ) : (
                               detectModels.map((m) => (
@@ -2717,7 +2721,7 @@ function AnnotateInner() {
                           >
                             {segmentModels.length === 0 ? (
                               <option value="">
-                                使用服务端 ENV 兜底（后台可配置目录）
+                                请先在后台「模型管理」添加并启用
                               </option>
                             ) : (
                               segmentModels.map((m) => (
@@ -2733,7 +2737,9 @@ function AnnotateInner() {
                           <button
                             type="button"
                             className="lt-btn lt-btn-primary"
-                            disabled={is('assist-image')}
+                            disabled={
+                              is('assist-image') || !detectModelId
+                            }
                             onClick={runSuggestImage}
                           >
                             {is('assist-image') ? '建议中…' : '本图建议'}
@@ -2741,6 +2747,7 @@ function AnnotateInner() {
                           <button
                             type="button"
                             className="lt-btn"
+                            disabled={!detectModelId}
                             onClick={() => setBatchOpen(true)}
                           >
                             批量预标…
@@ -2780,7 +2787,7 @@ function AnnotateInner() {
           style={{ marginLeft: 8, maxWidth: 240 }}
         >
           {detectModels.length === 0 ? (
-            <option value="">ENV 兜底</option>
+            <option value="">请先在后台添加并启用检测模型</option>
           ) : (
             detectModels.map((m) => (
               <option key={m.id} value={m.id}>
@@ -2840,7 +2847,7 @@ function AnnotateInner() {
         <button
           type="button"
           className="lt-btn lt-btn-primary"
-          disabled={is('assist-batch')}
+          disabled={is('assist-batch') || !detectModelId}
           onClick={submitBatch}
         >
           {is('assist-batch') ? '入队中…' : '开始'}

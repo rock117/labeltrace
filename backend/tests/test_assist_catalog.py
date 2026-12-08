@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ValidationAppError
 from app.db.session import SessionLocal
+from app.db.soft_delete import mark_deleted
 from app.models.assist_model import AssistModel
 from app.services.assist_catalog import resolve_assist_weight
 
@@ -24,6 +25,15 @@ def _touch(path: Path) -> Path:
     return path
 
 
+def _soft_delete(db: Session, row: AssistModel | None) -> None:
+    if row is None:
+        return
+    mark_deleted(row, "pytest")
+    row.is_default = False
+    row.enabled = False
+    db.commit()
+
+
 def test_resolve_explicit_model_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
     from app.core.config import get_settings
@@ -31,6 +41,7 @@ def test_resolve_explicit_model_id(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     get_settings.cache_clear()
     wt = _touch(tmp_path / "a.pt")
     db = _db()
+    row: AssistModel | None = None
     try:
         row = AssistModel(
             id=uuid4(),
@@ -38,6 +49,7 @@ def test_resolve_explicit_model_id(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             display_name="Det A",
             kind="detect",
             weight_path=str(wt),
+            source="upload",
             enabled=True,
             is_default=False,
         )
@@ -48,6 +60,10 @@ def test_resolve_explicit_model_id(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         assert resolved.model_id == str(row.id)
         assert resolved.detect_path == wt.resolve()
     finally:
+        try:
+            _soft_delete(db, row)
+        except Exception:
+            db.rollback()
         db.close()
         get_settings.cache_clear()
 
@@ -55,17 +71,25 @@ def test_resolve_explicit_model_id(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 def test_resolve_kind_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
     from app.core.config import get_settings
+    from sqlalchemy import update
 
     get_settings.cache_clear()
     wt = _touch(tmp_path / "default.onnx")
     db = _db()
+    row: AssistModel | None = None
     try:
+        db.execute(
+            update(AssistModel)
+            .where(AssistModel.kind == "detect")
+            .values(is_default=False)
+        )
         row = AssistModel(
             id=uuid4(),
             slug=f"def-{uuid4().hex[:8]}",
             display_name="Default Det",
             kind="detect",
             weight_path=str(wt),
+            source="upload",
             enabled=True,
             is_default=True,
         )
@@ -75,6 +99,10 @@ def test_resolve_kind_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         assert resolved.catalog_id == str(row.id)
         assert resolved.detect_path == wt.resolve()
     finally:
+        try:
+            _soft_delete(db, row)
+        except Exception:
+            db.rollback()
         db.close()
         get_settings.cache_clear()
 
@@ -91,11 +119,11 @@ def test_resolve_env_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     wt = _touch(tmp_path / "envyolo.pt")
     db = _db()
     try:
-        # 清掉其它测试留下的 detect 默认，保证走 ENV
+        # 仅清默认标记，避免误伤开发库里用户已启用的目录项
         db.execute(
             update(AssistModel)
             .where(AssistModel.kind == "detect")
-            .values(is_default=False, enabled=False)
+            .values(is_default=False)
         )
         db.commit()
         resolved = resolve_assist_weight(db, kind="detect", model_id=None)
@@ -130,6 +158,7 @@ def test_resolve_disabled_id_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     get_settings.cache_clear()
     wt = _touch(tmp_path / "off.pt")
     db = _db()
+    row: AssistModel | None = None
     try:
         row = AssistModel(
             id=uuid4(),
@@ -137,6 +166,7 @@ def test_resolve_disabled_id_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             display_name="Off",
             kind="detect",
             weight_path=str(wt),
+            source="upload",
             enabled=False,
             is_default=False,
         )
@@ -145,5 +175,9 @@ def test_resolve_disabled_id_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         with pytest.raises(ValidationAppError):
             resolve_assist_weight(db, kind="detect", model_id=str(row.id))
     finally:
+        try:
+            _soft_delete(db, row)
+        except Exception:
+            db.rollback()
         db.close()
         get_settings.cache_clear()
