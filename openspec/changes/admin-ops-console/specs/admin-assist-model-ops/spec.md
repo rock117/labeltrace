@@ -55,19 +55,19 @@
 - **THEN** 系统登记 `source=ml_model` 的目录项且标注台可选（slug 可自动生成）；列表 MUST 来自项目 `ml_models`，MUST NOT 与环境兜底权重混列为同一来源
 
 ### Requirement: 官方预设一键安装
-平台超管 MUST 能从服务端维护的官方预设列表浏览 X-AnyLabeling 同源模型动物园（固定有界 JSON，按 `provider` 分组；含 `runnable` 标记）。对 **runnable** 项 MUST 能一键下载权重并登记为启用的辅助模型目录项（`source=preset`）；安装成功后标注台 MUST 可立即选用（enabled=true）。对尚未接入推理的项 MUST 仍展示下载 URL，并 MUST 支持仅下载权重（不登记）或复制地址；MUST NOT 将其登记为可跑目录项。重复安装同 slug MUST 拒绝。下载为长 IO，MUST 在持有 DB 会话外执行。
+平台超管 MUST 能从服务端维护的官方预设列表浏览 X-AnyLabeling 同源模型动物园（固定有界 JSON，按 `provider` 分组；含 `runnable` 标记）。对 **runnable** 项 MUST 能入队后台任务（`job_type=assist_preset_install`，`mode=install`）下载权重并登记为启用的辅助模型目录项（`source=preset`）；任务成功后标注台 MUST 可选用（enabled=true）。对尚未接入推理的项 MUST 仍展示下载 URL，并 MUST 支持入队仅下载（`mode=download`）或复制地址；MUST NOT 将其登记为可跑目录项。重复安装同 slug MUST 在入队前拒绝。下载为长 IO，MUST 由 Job worker 执行且不跨长 IO 持有 HTTP Depends 会话；进度 MUST 可在后台「任务」查看，并可取消（文件间隙协作取消）。
 
 #### Scenario: 下载并启用后可选用
 - **WHEN** 超管对未安装且 runnable 的官方预设点击安装（下载并启用）
-- **THEN** 权重落入 ASSIST_WEIGHTS_DIR；创建 `source=preset` 且 enabled 的目录项；标注台对应 kind 列表可见该项
+- **THEN** API 立即返回 `job_id`（pending）；worker 完成后权重落入 ASSIST_WEIGHTS_DIR，创建 `source=preset` 且 enabled 的目录项；标注台对应 kind 列表可见该项
 
 #### Scenario: 未接入推理不可启用
 - **WHEN** 超管对 runnable=false 的预设请求安装登记
-- **THEN** 请求失败；仍可下载权重或复制 URL
+- **THEN** 请求失败；仍可入队下载权重（有直链时）或复制 URL
 
 #### Scenario: 已安装拒绝重复
 - **WHEN** 超管对已安装的同 slug 预设再次请求安装
-- **THEN** 请求失败（冲突），目录不变
+- **THEN** 请求失败（冲突），不入队，目录不变
 
 #### Scenario: 可复制下载地址与分组浏览
 - **WHEN** 超管打开官方预设列表

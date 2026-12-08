@@ -288,8 +288,19 @@ def test_upload_auto_slug_and_ml_pickable(tmp_path: Path, monkeypatch) -> None:
 
 def test_preset_list_and_install(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
+    from uuid import UUID as _UUID
+
+    from sqlalchemy import select, update
+
     from app.core.config import get_settings
+    from app.db.session import SessionLocal
+    from app.db.soft_delete import INCLUDE_DELETED
+    from app.jobs.base import JobBackend
+    from app.jobs.service import JobService, get_job_service, reset_job_backend
+    from app.models.assist_model import AssistModel
+    from app.models.job import Job
     from app.services import assist_presets as presets_mod
+    from app.services.assist_presets import run_assist_preset_job
 
     get_settings.cache_clear()
     presets_mod.load_presets.cache_clear()
@@ -302,12 +313,39 @@ def test_preset_list_and_install(tmp_path: Path, monkeypatch) -> None:
         return dest
 
     monkeypatch.setattr(presets_mod, "resolve_weight", fake_resolve)
-    monkeypatch.setattr(
-        "app.services.assist_presets.resolve_weight", fake_resolve
-    )
+
+    class _NoopBackend(JobBackend):
+        def enqueue(self, job_id, job_type, payload):  # noqa: ANN001
+            return None
+
+        def cancel(self, job_id) -> None:  # noqa: ANN001
+            return None
+
+    # 先挂 Noop，避免 TestClient 启动的 Pg worker 抢走残留任务并真下载
+    reset_job_backend()
+    noop = JobService(backend=_NoopBackend())
+    app.dependency_overrides[get_job_service] = lambda: noop
 
     admin = f"am-preset-{uuid4().hex[:8]}"
-    with TestClient(app) as client:
+    try:
+      with TestClient(app) as client:
+        # 停掉 lifespan 拉起的 Pg worker，并取消残留官方模型任务
+        reset_job_backend()
+        app.dependency_overrides[get_job_service] = lambda: noop
+        db_clean = SessionLocal()
+        try:
+            db_clean.execute(
+                update(Job)
+                .where(
+                    Job.job_type == "assist_preset_install",
+                    Job.status.in_(("pending", "running")),
+                )
+                .values(status="cancelled", cancel_requested=True)
+            )
+            db_clean.commit()
+        finally:
+            db_clean.close()
+
         assert (
             client.post(
                 "/api/v1/projects", json={"name": "p"}, headers=_h(admin)
@@ -325,11 +363,32 @@ def test_preset_list_and_install(tmp_path: Path, monkeypatch) -> None:
         assert len(items) >= 10
         assert any(i.get("provider") for i in items)
         runnable = next(i for i in items if i.get("runnable"))
-        pending = next(i for i in items if not i.get("runnable") and i.get("files"))
+        pending = next(
+            i
+            for i in items
+            if not i.get("runnable")
+            and i.get("files")
+            and any(
+                f.get("role") != "huggingface"
+                and "huggingface.co/" not in (f.get("url") or "")
+                for f in i["files"]
+            )
+        )
         slug = runnable["slug"]
-        assert runnable["installed"] is False
 
-        # 未接入推理：仅允许下载权重
+        # 清掉同 slug 残留（含软删），保证本用例可安装
+        db_slug = SessionLocal()
+        try:
+            rows = db_slug.execute(
+                select(AssistModel).where(AssistModel.slug == slug),
+                execution_options=INCLUDE_DELETED,
+            ).scalars().all()
+            for r in rows:
+                db_slug.delete(r)
+            db_slug.commit()
+        finally:
+            db_slug.close()
+
         blocked = client.post(
             f"/api/v1/admin/assist-models/presets/{pending['slug']}/install",
             headers=_h(admin),
@@ -341,7 +400,9 @@ def test_preset_list_and_install(tmp_path: Path, monkeypatch) -> None:
             headers=_h(admin),
         )
         assert dl.status_code == 200, dl.text
-        assert dl.json()["files_ready"] is True
+        assert dl.json()["job_id"]
+        assert dl.json()["mode"] == "download"
+        assert dl.json()["status"] == "pending"
 
         installed = client.post(
             f"/api/v1/admin/assist-models/presets/{slug}/install",
@@ -349,13 +410,19 @@ def test_preset_list_and_install(tmp_path: Path, monkeypatch) -> None:
         )
         assert installed.status_code == 200, installed.text
         body = installed.json()
-        assert body["source"] == "preset"
-        assert body["enabled"] is True
+        assert body["mode"] == "install"
         assert body["slug"] == slug
-        mid = body["id"]
+        job_id = body["job_id"]
+
+        result = run_assist_preset_job(
+            _UUID(job_id),
+            {"mode": "install", "slug": slug, "actor_id": admin},
+        )
+        assert result["assist_model_id"]
+        mid = result["assist_model_id"]
 
         pub = client.get(
-            f"/api/v1/assist-models?kind={body['kind']}&limit=40&offset=0",
+            f"/api/v1/assist-models?kind={runnable['kind']}&limit=40&offset=0",
             headers=_h(admin),
         )
         assert pub.status_code == 200, pub.text
@@ -380,6 +447,11 @@ def test_preset_list_and_install(tmp_path: Path, monkeypatch) -> None:
             f"/api/v1/admin/assist-models/{mid}",
             headers=_h(admin),
         )
+
+    finally:
+        app.dependency_overrides.pop(get_job_service, None)
+        reset_job_backend()
+        get_job_service.cache_clear()
 
     get_settings.cache_clear()
     presets_mod.load_presets.cache_clear()

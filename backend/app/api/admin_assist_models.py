@@ -18,18 +18,17 @@ from app.core.config import get_settings
 from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import get_db
-from app.db.soft_delete import mark_deleted
+from app.db.soft_delete import INCLUDE_DELETED, mark_deleted
 from app.models.assist_model import AssistModel
 from app.models.ml_model import MlModel
 from app.models.ml_model_file import MlModelFile
 from app.models.project import Project
-from app.db.session import SessionLocal
+from app.jobs.service import JobService, get_job_service
 from app.services.assist_catalog import CATALOG_SOURCES, KINDS, clear_other_defaults
 from app.services.assist_presets import (
-    download_preset_weights,
+    direct_download_files,
     get_preset,
     list_presets_with_status,
-    register_preset,
 )
 from app.storage.factory import get_blob_store
 from pathlib import Path
@@ -153,10 +152,12 @@ class AssistPresetListOut(BaseModel):
     items: list[AssistPresetOut]
 
 
-class PresetDownloadOut(BaseModel):
+class PresetJobOut(BaseModel):
+    job_id: str
+    status: str
     slug: str
-    files_ready: bool
-    filenames: list[str]
+    mode: str
+    display_name: str
 
 
 DETECT_UPLOAD_SUFFIXES = frozenset({".pt", ".pth", ".onnx"})
@@ -389,63 +390,93 @@ def list_assist_presets(
     )
 
 
-@router.post(
-    "/assist-models/presets/{slug}/download",
-    response_model=PresetDownloadOut,
-)
-def download_assist_preset_weights(
+def _enqueue_preset_job(
+    *,
+    db: Session,
+    jobs: JobService,
+    actor: CurrentUser,
     slug: str,
-    _: Annotated[CurrentUser, Depends(require_platform_admin)],
-    db: Annotated[Session, Depends(get_db)],
-) -> PresetDownloadOut:
-    """仅下载权重到 ASSIST_WEIGHTS_DIR（不登记目录）；未接入推理的模型可用此接口。"""
+    mode: str,
+) -> PresetJobOut:
     preset = get_preset(slug)
     if preset is None:
         raise NotFoundError("预设模型不存在")
-    db.close()
-    download_preset_weights(preset)
-    return PresetDownloadOut(
+    if mode == "install":
+        if not preset.runnable:
+            raise ValidationAppError(
+                "该模型推理尚未接入，请用「下载权重」或复制地址；接入后可一键启用"
+            )
+        existing = db.scalar(
+            select(AssistModel)
+            .where(AssistModel.slug == preset.slug)
+            .execution_options(**INCLUDE_DELETED)
+        )
+        if existing is not None and int(existing.is_deleted or 0) == 0:
+            raise ConflictError("该预设已安装，可在列表中启用或设为默认")
+        # 软删同 slug：允许入队，handler 内恢复登记
+    direct = direct_download_files(preset)
+    if not direct:
+        raise ValidationAppError(
+            "该模型无权重直链，无法后台下载；请复制地址后手动拉取"
+        )
+    job = jobs.enqueue(
+        db,
+        "assist_preset_install",
+        {
+            "mode": mode,
+            "slug": preset.slug,
+            "actor_id": actor.id,
+            "display_name": preset.display_name,
+        },
+        project_id=None,
+        created_by=actor.id,
+    )
+    logger.info(
+        "assist_preset_job_enqueued mode=%s slug=%s job_id=%s actor=%s",
+        mode,
+        preset.slug,
+        job.id,
+        actor.id,
+    )
+    return PresetJobOut(
+        job_id=str(job.id),
+        status=job.status,
         slug=preset.slug,
-        files_ready=True,
-        filenames=[f.filename for f in preset.files],
+        mode=mode,
+        display_name=preset.display_name,
+    )
+
+
+@router.post(
+    "/assist-models/presets/{slug}/download",
+    response_model=PresetJobOut,
+)
+def download_assist_preset_weights(
+    slug: str,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> PresetJobOut:
+    """入队后台任务：仅下载权重到 ASSIST_WEIGHTS_DIR（不登记目录）。"""
+    return _enqueue_preset_job(
+        db=db, jobs=jobs, actor=actor, slug=slug, mode="download"
     )
 
 
 @router.post(
     "/assist-models/presets/{slug}/install",
-    response_model=AssistModelOut,
+    response_model=PresetJobOut,
 )
 def install_assist_preset(
     slug: str,
     actor: Annotated[CurrentUser, Depends(require_platform_admin)],
     db: Annotated[Session, Depends(get_db)],
-) -> AssistModelOut:
-    """下载官方权重并登记为启用目录项；仅 runnable 预设。
-
-    长 IO（下载）前归还 Depends 会话，避免占满连接池。
-    """
-    preset = get_preset(slug)
-    if preset is None:
-        raise NotFoundError("预设模型不存在")
-    if not preset.runnable:
-        raise ValidationAppError(
-            "该模型推理尚未接入，请用「下载权重」或复制地址；接入后可一键启用"
-        )
-    existing = db.scalar(
-        select(AssistModel).where(AssistModel.slug == preset.slug)
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> PresetJobOut:
+    """入队后台任务：下载官方权重并登记为启用目录项；仅 runnable 预设。"""
+    return _enqueue_preset_job(
+        db=db, jobs=jobs, actor=actor, slug=slug, mode="install"
     )
-    if existing is not None:
-        raise ConflictError("该预设已安装，可在列表中启用或设为默认")
-    db.close()
-
-    download_preset_weights(preset)
-
-    db2 = SessionLocal()
-    try:
-        row = register_preset(db2, preset=preset, actor_id=actor.id)
-        return _out(row)
-    finally:
-        db2.close()
 
 
 @router.get("/ml-models-pickable", response_model=MlPickPage)

@@ -6,8 +6,8 @@ import json
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
-from uuid import uuid4
+from typing import Any, Literal
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -16,9 +16,15 @@ from sqlalchemy.orm import Session
 from app.assist.weights import resolve_weight, weights_dir
 from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
+from app.db.session import SessionLocal
+from app.db.soft_delete import INCLUDE_DELETED
+from app.jobs.service import job_cancel_requested
 from app.models.assist_model import AssistModel
+from app.models.job import Job
 
 logger = get_logger("labeltrace.assist.presets")
+
+PresetJobMode = Literal["install", "download"]
 
 _PRESETS_PATH = Path(__file__).resolve().parents[1] / "assist" / "presets.json"
 
@@ -118,20 +124,23 @@ def list_presets_with_status(db: Session) -> list[dict[str, Any]]:
     return items
 
 
-def download_preset_weights(preset: AssistPreset) -> None:
-    """拉取缺失权重到 ASSIST_WEIGHTS_DIR（长 IO，调用方须已归还 DB 连接）。
-
-    HuggingFace 仓库页 / API 型链接不可整包直链下载，须跳过并提示复制地址。
-    """
-    if not preset.files:
-        raise ValidationAppError("该预设没有可下载的权重 URL")
-    direct: list[PresetFile] = []
+def direct_download_files(preset: AssistPreset) -> list[PresetFile]:
+    """可 urlretrieve 的直链文件（排除 HuggingFace 仓库页）。"""
+    out: list[PresetFile] = []
     for f in preset.files:
         if f.role == "huggingface":
             continue
         if "huggingface.co/" in f.url and "/resolve/" not in f.url:
             continue
-        direct.append(f)
+        out.append(f)
+    return out
+
+
+def download_preset_weights(preset: AssistPreset) -> None:
+    """拉取缺失权重到 ASSIST_WEIGHTS_DIR（长 IO，调用方须已归还 DB 连接）。"""
+    direct = direct_download_files(preset)
+    if not preset.files:
+        raise ValidationAppError("该预设没有可下载的权重 URL")
     if not direct:
         raise ValidationAppError(
             "该模型为 HuggingFace/远程服务 checkpoint，无 ONNX 直链；"
@@ -139,6 +148,104 @@ def download_preset_weights(preset: AssistPreset) -> None:
         )
     for f in direct:
         resolve_weight(f.filename, f.url)
+
+
+def _touch_preset_job(
+    db: Session,
+    job_id: UUID,
+    *,
+    progress: float,
+    result: dict[str, Any],
+) -> None:
+    job = db.get(Job, job_id)
+    if job is None:
+        return
+    job.progress = min(0.99, max(0.0, progress))
+    job.result = result
+    db.commit()
+
+
+def run_assist_preset_job(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
+    """后台任务：下载官方预设权重；mode=install 时再登记目录。
+
+    长 IO 不持有 Depends 会话；进度按文件更新；文件之间检查取消。
+    """
+    mode = str(payload.get("mode") or "download").strip()
+    slug = str(payload.get("slug") or "").strip()
+    actor_id = str(payload.get("actor_id") or "").strip()
+    if mode not in ("install", "download"):
+        raise ValidationAppError("mode 须为 install 或 download")
+    preset = get_preset(slug)
+    if preset is None:
+        raise NotFoundError("预设模型不存在")
+    if mode == "install":
+        if not preset.runnable:
+            raise ValidationAppError("该模型推理尚未接入，无法登记到标注目录")
+        if preset.kind not in ("detect", "segment"):
+            raise ValidationAppError("预设 kind 无效，无法登记到标注目录")
+
+    direct = direct_download_files(preset)
+    if not direct:
+        raise ValidationAppError(
+            "该模型无 ONNX/权重直链，无法后台下载；请复制 HuggingFace 地址手动拉取"
+        )
+
+    total = len(direct)
+    downloaded: list[str] = []
+    for i, f in enumerate(direct):
+        db = SessionLocal()
+        try:
+            if job_cancel_requested(db, job_id):
+                raise ConflictError("任务已取消")
+            _touch_preset_job(
+                db,
+                job_id,
+                progress=(i / total) if total else 0.0,
+                result={
+                    "mode": mode,
+                    "slug": preset.slug,
+                    "phase": "download",
+                    "current": f.filename,
+                    "done": i,
+                    "total": total,
+                },
+            )
+        finally:
+            db.close()
+        resolve_weight(f.filename, f.url)
+        downloaded.append(f.filename)
+
+    assist_model_id: str | None = None
+    if mode == "install":
+        db = SessionLocal()
+        try:
+            if job_cancel_requested(db, job_id):
+                raise ConflictError("任务已取消")
+            _touch_preset_job(
+                db,
+                job_id,
+                progress=0.95,
+                result={
+                    "mode": mode,
+                    "slug": preset.slug,
+                    "phase": "register",
+                    "downloaded": downloaded,
+                    "total": total,
+                },
+            )
+            row = register_preset(db, preset=preset, actor_id=actor_id or "system")
+            assist_model_id = str(row.id)
+        finally:
+            db.close()
+
+    return {
+        "mode": mode,
+        "slug": preset.slug,
+        "downloaded": downloaded,
+        "files_ready": True,
+        "assist_model_id": assist_model_id,
+        "display_name": preset.display_name,
+    }
 
 
 def register_preset(
@@ -153,12 +260,6 @@ def register_preset(
         raise ValidationAppError("预设 kind 无效，无法登记到标注目录")
     if not preset.files:
         raise ValidationAppError("该预设没有权重文件")
-
-    existing = db.scalar(
-        select(AssistModel).where(AssistModel.slug == preset.slug)
-    )
-    if existing is not None:
-        raise ConflictError("该预设已安装，可在列表中启用或设为默认")
 
     if preset.kind == "detect":
         primary = preset.files[0]
@@ -176,20 +277,42 @@ def register_preset(
         weight_path = enc.filename
         weight_url = enc.url
 
-    row = AssistModel(
-        id=uuid4(),
-        slug=preset.slug,
-        display_name=preset.display_name,
-        kind=preset.kind,
-        weight_path=weight_path,
-        weight_url=weight_url,
-        description=preset.description or None,
-        source="preset",
-        enabled=True,
-        is_default=False,
-        sort_order=0,
-    )
-    db.add(row)
+    existing = db.execute(
+        select(AssistModel).where(AssistModel.slug == preset.slug),
+        execution_options=INCLUDE_DELETED,
+    ).scalar_one_or_none()
+    if existing is not None and int(existing.is_deleted or 0) == 0:
+        raise ConflictError("该预设已安装，可在列表中启用或设为默认")
+
+    if existing is not None:
+        # 软删后同 slug：恢复并刷新定位
+        existing.is_deleted = 0
+        existing.deleted_at = None
+        existing.deleted_by = None
+        existing.display_name = preset.display_name
+        existing.kind = preset.kind
+        existing.weight_path = weight_path
+        existing.weight_url = weight_url
+        existing.description = preset.description or None
+        existing.source = "preset"
+        existing.enabled = True
+        existing.is_default = False
+        row = existing
+    else:
+        row = AssistModel(
+            id=uuid4(),
+            slug=preset.slug,
+            display_name=preset.display_name,
+            kind=preset.kind,
+            weight_path=weight_path,
+            weight_url=weight_url,
+            description=preset.description or None,
+            source="preset",
+            enabled=True,
+            is_default=False,
+            sort_order=0,
+        )
+        db.add(row)
     try:
         db.commit()
     except IntegrityError as e:

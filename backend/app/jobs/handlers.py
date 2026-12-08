@@ -108,6 +108,14 @@ def assist_batch_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any
     return run_assist_batch(job_id, payload)
 
 
+def assist_preset_install_handler(
+    job_id: UUID, payload: dict[str, Any]
+) -> dict[str, Any]:
+    from app.services.assist_presets import run_assist_preset_job
+
+    return run_assist_preset_job(job_id, payload)
+
+
 register_handler("echo", echo_handler)
 register_handler("frame_extract", frame_extract_handler)
 register_handler("yolo_export", yolo_export_handler)
@@ -117,3 +125,4 @@ register_handler("video_classify_sample", video_classify_sample_handler)
 register_handler("model_train", model_train_handler)
 register_handler("model_infer", model_infer_handler)
 register_handler("assist_batch", assist_batch_handler)
+register_handler("assist_preset_install", assist_preset_install_handler)

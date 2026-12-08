@@ -165,7 +165,7 @@ function PresetCatalog({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <p style={{ fontSize: 13, color: 'var(--lt-fg-muted)', margin: 0 }}>
-        与 X-AnyLabeling 同源模型动物园，按厂商分组。标记「可启用」的可一键下载并登记到标注台；其余可复制地址或「下载权重」，推理接入后即可启用。
+        与 X-AnyLabeling 同源模型动物园，按厂商分组。下载走后台任务（可在「任务」查看进度/取消）；标记「可启用」的可入队「下载并启用」，其余可复制地址或入队「下载权重」。
       </p>
       <div
         style={{
@@ -337,7 +337,7 @@ function PresetCatalog({
                               onClick={() => onDownload(p.slug)}
                             >
                               {isPending(`dl:${p.slug}`)
-                                ? '下载中…'
+                                ? '入队中…'
                                 : p.files_ready
                                   ? '已缓存'
                                   : '下载权重'}
@@ -361,7 +361,7 @@ function PresetCatalog({
                               onClick={() => onInstall(p.slug)}
                             >
                               {isPending(`install:${p.slug}`)
-                                ? '安装中…'
+                                ? '入队中…'
                                 : '下载并启用'}
                             </button>
                           ) : null}
@@ -637,12 +637,19 @@ export function AssistModelsPanel() {
   async function installPreset(slug: string) {
     await run(`install:${slug}`, async () => {
       try {
-        await api(`/v1/admin/assist-models/presets/${encodeURIComponent(slug)}/install`, {
-          method: 'POST',
-        })
-        appToast.success('已下载并启用，标注台可选用')
+        const data = await api<{
+          job_id: string
+          status: string
+          slug: string
+          display_name: string
+        }>(
+          `/v1/admin/assist-models/presets/${encodeURIComponent(slug)}/install`,
+          { method: 'POST' },
+        )
+        appToast.success(
+          `已入队「下载并启用」任务（${data.display_name || slug}）。请到后台「任务」查看进度；完成后标注台可选用。`,
+        )
         await reloadPresets(true)
-        await reload(0, true)
       } catch (err) {
         logError('admin_assist_preset_install_failed', err)
         appToast.error(formatError(err))
@@ -653,11 +660,18 @@ export function AssistModelsPanel() {
   async function downloadPresetOnly(slug: string) {
     await run(`dl:${slug}`, async () => {
       try {
-        await api(
+        const data = await api<{
+          job_id: string
+          status: string
+          slug: string
+          display_name: string
+        }>(
           `/v1/admin/assist-models/presets/${encodeURIComponent(slug)}/download`,
           { method: 'POST' },
         )
-        appToast.success('权重已下载到服务器缓存目录')
+        appToast.success(
+          `已入队「下载权重」任务（${data.display_name || slug}）。请到后台「任务」查看进度。`,
+        )
         await reloadPresets(true)
       } catch (err) {
         logError('admin_assist_preset_download_failed', err)

@@ -9,6 +9,7 @@ const JOB_TYPE_LABELS: Record<string, string> = {
   model_train: '模型训练',
   model_infer: '模型推测',
   assist_batch: '批量预标',
+  assist_preset_install: '官方模型下载',
   video_classify_sample: '视频分类采样',
   echo: '回声（测试）',
 }
