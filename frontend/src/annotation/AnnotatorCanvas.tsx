@@ -29,6 +29,11 @@ export type AssistOverlayItem = {
   type: string
   bbox?: number[]
   points?: number[][]
+  cx?: number
+  cy?: number
+  w?: number
+  h?: number
+  angle?: number
   labelHint?: string
   classId?: string | null
   score?: number | null
@@ -766,6 +771,9 @@ export function AnnotatorCanvas({
             {assistItems.map((s, i) => {
               const dash = [6 / viewScale, 4 / viewScale]
               const color = '#c2410c'
+              if (s.type === 'classification') {
+                return null
+              }
               if (s.type === 'polygon' && s.points && s.points.length >= 3) {
                 const flat = s.points.flat()
                 return (
@@ -777,6 +785,32 @@ export function AnnotatorCanvas({
                     strokeWidth={strokeScreen(2)}
                     strokeScaleEnabled={false}
                     dash={dash}
+                    listening={false}
+                  />
+                )
+              }
+              if (
+                s.type === 'obb' &&
+                s.cx != null &&
+                s.cy != null &&
+                s.w != null &&
+                s.h != null
+              ) {
+                return (
+                  <Rect
+                    key={`assist-obb-${i}`}
+                    x={s.cx}
+                    y={s.cy}
+                    width={s.w}
+                    height={s.h}
+                    offsetX={s.w / 2}
+                    offsetY={s.h / 2}
+                    rotation={s.angle ?? 0}
+                    stroke={color}
+                    strokeWidth={strokeScreen(2)}
+                    strokeScaleEnabled={false}
+                    dash={dash}
+                    fill={`${color}22`}
                     listening={false}
                   />
                 )

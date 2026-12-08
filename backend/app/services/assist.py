@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.assist.class_map import build_name_to_class_id, map_detection_class
 from app.assist.detector import get_assist_detector
-from app.assist.sam2_onnx import get_sam_segmentor
+from app.assist.segmentor import get_assist_segmentor
 from app.annotation.registry import get_registry
 from app.core.errors import NotFoundError, ValidationAppError
 from app.core.logging import get_logger
@@ -72,6 +72,95 @@ def _boxes_to_items(
                 "type": "rect",
                 "bbox": [b.xyxy[0], b.xyxy[1], b.xyxy[2], b.xyxy[3]],
                 "score": b.score,
+                "labelHint": hint,
+                "classId": str(cid) if cid else None,
+            }
+        )
+    return items
+
+
+def _seg_instances_to_items(
+    instances: list[Any],
+    name_to_id: dict[str, UUID],
+    *,
+    prefer_polygon: bool,
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for inst in instances:
+        b = inst.box
+        cid, hint = map_detection_class(b.class_name, name_to_id)
+        if prefer_polygon and getattr(inst, "polygon", None):
+            items.append(
+                {
+                    "type": "polygon",
+                    "points": inst.polygon,
+                    "score": b.score,
+                    "labelHint": hint,
+                    "classId": str(cid) if cid else None,
+                }
+            )
+        else:
+            items.append(
+                {
+                    "type": "rect",
+                    "bbox": [b.xyxy[0], b.xyxy[1], b.xyxy[2], b.xyxy[3]],
+                    "score": b.score,
+                    "labelHint": hint,
+                    "classId": str(cid) if cid else None,
+                }
+            )
+    return items
+
+
+def _obb_to_items(
+    boxes: list[Any],
+    name_to_id: dict[str, UUID],
+    *,
+    prefer_obb: bool,
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for b in boxes:
+        cid, hint = map_detection_class(b.class_name, name_to_id)
+        if prefer_obb:
+            items.append(
+                {
+                    "type": "obb",
+                    "cx": b.cx,
+                    "cy": b.cy,
+                    "w": b.w,
+                    "h": b.h,
+                    "angle": b.angle_deg,
+                    "score": b.score,
+                    "labelHint": hint,
+                    "classId": str(cid) if cid else None,
+                }
+            )
+        else:
+            # 未启用 obb：回退轴对齐外接框
+            hw, hh = b.w / 2.0, b.h / 2.0
+            items.append(
+                {
+                    "type": "rect",
+                    "bbox": [b.cx - hw, b.cy - hh, b.cx + hw, b.cy + hh],
+                    "score": b.score,
+                    "labelHint": hint,
+                    "classId": str(cid) if cid else None,
+                }
+            )
+    return items
+
+
+def _cls_to_items(
+    preds: list[Any],
+    name_to_id: dict[str, UUID],
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for p in preds:
+        cid, hint = map_detection_class(p.class_name, name_to_id)
+        items.append(
+            {
+                "type": "classification",
+                "score": p.score,
                 "labelHint": hint,
                 "classId": str(cid) if cid else None,
             }
@@ -166,6 +255,7 @@ def run_suggest_image(
         resolved = resolve_assist_weight(db, kind="detect", model_id=model_id)
         classes = _enabled_classes(db, dataset_id)
         name_to_id = build_name_to_class_id(classes)
+        enabled_types = list(ds.enabled_annotation_types or ["rect"])
         backend = asset.storage_backend
         key = asset.storage_key
         db.close()
@@ -176,10 +266,46 @@ def run_suggest_image(
     detector = get_assist_detector(
         weight_path=resolved.detect_path,
         model_id=resolved.model_id,
+        xal_type=resolved.xal_type,
     )
     img = load_asset_bgr(backend, key)
-    boxes = detector.predict(img, conf=conf, iou=iou)
-    items = _boxes_to_items(boxes, name_to_id)
+    from app.assist.yolo_cls_onnx import YoloClsOnnxDetector
+    from app.assist.yolo_obb_onnx import YoloObbOnnxDetector
+    from app.assist.yolo_pt import YoloPtDetector
+    from app.assist.yolo_seg_onnx import YoloSegOnnxDetector
+
+    prefer_polygon = "polygon" in enabled_types
+    prefer_obb = "obb" in enabled_types
+    if isinstance(detector, YoloSegOnnxDetector):
+        instances = detector.predict_instances(
+            img, conf=conf, iou=iou, want_polygon=prefer_polygon
+        )
+        items = _seg_instances_to_items(
+            instances, name_to_id, prefer_polygon=prefer_polygon
+        )
+    elif isinstance(detector, YoloObbOnnxDetector) or (
+        isinstance(detector, YoloPtDetector)
+        and detector.task_hint == "yolo_pt_obb"
+    ):
+        if not prefer_obb and "rect" not in enabled_types:
+            raise ValidationAppError(
+                "YOLO-obb 建议需要数据集启用 obb（或 rect 以回退轴对齐框）"
+            )
+        obb_boxes = detector.predict_obb(img, conf=conf, iou=iou)
+        items = _obb_to_items(obb_boxes, name_to_id, prefer_obb=prefer_obb)
+    elif isinstance(detector, YoloClsOnnxDetector) or (
+        isinstance(detector, YoloPtDetector)
+        and detector.task_hint == "yolo_pt_cls"
+    ):
+        if "classification" not in enabled_types:
+            raise ValidationAppError(
+                "分类模型建议需要数据集启用 classification 标注类型"
+            )
+        preds = detector.predict_cls(img, conf=0.0, top_k=5)
+        items = _cls_to_items(preds, name_to_id)
+    else:
+        boxes = detector.predict(img, conf=conf, iou=iou)
+        items = _boxes_to_items(boxes, name_to_id)
     db2 = SessionLocal()
     try:
         row = upsert_suggestion(
@@ -236,10 +362,11 @@ def run_suggest_click(
         db.close()
         raise
 
-    seg = get_sam_segmentor(
+    seg = get_assist_segmentor(
         encoder_path=resolved.encoder_path,
         decoder_path=resolved.decoder_path,
         model_id=resolved.model_id,
+        xal_type=resolved.xal_type,
     )
 
     out = "polygon" if output == "polygon" and "polygon" in enabled else "rect"
@@ -319,13 +446,23 @@ def accept_suggestions(
             raise ValidationAppError(f"建议 #{i} 类别不属于本数据集")
         typ = it.get("type") or "rect"
         if typ not in enabled:
-            if "rect" in enabled and it.get("bbox"):
+            if typ == "obb" and "rect" in enabled and it.get("bbox"):
+                typ = "rect"
+            elif "rect" in enabled and it.get("bbox"):
                 typ = "rect"
             else:
                 raise ValidationAppError(f"建议 #{i} 类型 {typ} 未启用")
         shape: dict[str, Any] = {"type": typ, "classId": str(cid)}
         if typ == "polygon":
             shape["points"] = it.get("points") or []
+        elif typ == "obb":
+            shape["cx"] = float(it["cx"])
+            shape["cy"] = float(it["cy"])
+            shape["w"] = float(it["w"])
+            shape["h"] = float(it["h"])
+            shape["angle"] = float(it.get("angle") or 0)
+        elif typ == "classification":
+            pass
         else:
             shape["bbox"] = it.get("bbox")
         new_shapes.append(shape)
@@ -341,7 +478,11 @@ def accept_suggestions(
         if ann and isinstance(ann.shapes, dict)
         else {"format": "xyxy_abs", "items": []}
     )
-    merged_items = list(base.get("items") or []) + new_shapes
+    existing = list(base.get("items") or [])
+    # 整图分类：接受后替换已有 classification，避免叠多条
+    if any(s.get("type") == "classification" for s in new_shapes):
+        existing = [s for s in existing if s.get("type") != "classification"]
+    merged_items = existing + new_shapes
     shapes = get_registry().validate_shapes(
         {"format": "xyxy_abs", "items": merged_items},
         enabled_types=enabled,

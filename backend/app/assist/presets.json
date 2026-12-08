@@ -578,7 +578,7 @@
     "kind": "detect",
     "provider": "iMoonLab",
     "xal_type": "yolov8_seg",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -770,7 +770,7 @@
     "kind": "segment",
     "provider": "Meta",
     "xal_type": "segment_anything",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -791,7 +791,7 @@
     "kind": "segment",
     "provider": "Meta",
     "xal_type": "segment_anything",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -812,7 +812,7 @@
     "kind": "segment",
     "provider": "Meta",
     "xal_type": "segment_anything",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -833,7 +833,7 @@
     "kind": "segment",
     "provider": "Meta",
     "xal_type": "segment_anything",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -854,7 +854,7 @@
     "kind": "segment",
     "provider": "Meta",
     "xal_type": "segment_anything",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1332,7 +1332,7 @@
     "kind": "segment",
     "provider": "Others",
     "xal_type": "edge_sam",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=edge_sam LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1353,7 +1353,7 @@
     "kind": "segment",
     "provider": "Others",
     "xal_type": "edge_sam",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=edge_sam LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1420,7 +1420,7 @@
     "kind": "segment",
     "provider": "Others",
     "xal_type": "segment_anything",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=segment_anything LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1488,7 +1488,7 @@
     "kind": "detect",
     "provider": "Others",
     "xal_type": "yolov5_obb",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov5_obb LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1504,7 +1504,7 @@
     "kind": "detect",
     "provider": "Others",
     "xal_type": "yolov5_obb",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov5_obb LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1567,7 +1567,7 @@
     "kind": "detect",
     "provider": "Others",
     "xal_type": "yolov5_obb",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov5_obb LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1924,7 +1924,7 @@
     "kind": "detect",
     "provider": "PaddlePaddle",
     "xal_type": "rtdetr",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=rtdetr LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1940,7 +1940,7 @@
     "kind": "detect",
     "provider": "PaddlePaddle",
     "xal_type": "rtdetrv2",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1956,7 +1956,7 @@
     "kind": "detect",
     "provider": "PaddlePaddle",
     "xal_type": "rtdetrv2",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1972,7 +1972,7 @@
     "kind": "detect",
     "provider": "PaddlePaddle",
     "xal_type": "rtdetrv2",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -1988,7 +1988,7 @@
     "kind": "detect",
     "provider": "PaddlePaddle",
     "xal_type": "rtdetrv2",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2004,7 +2004,7 @@
     "kind": "detect",
     "provider": "PaddlePaddle",
     "xal_type": "rtdetrv2",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=rtdetrv2 LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2434,7 +2434,7 @@
     "kind": "other",
     "provider": "Ultralytics",
     "xal_type": "u_rtdetr",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=u_rtdetr LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2450,7 +2450,7 @@
     "kind": "other",
     "provider": "Ultralytics",
     "xal_type": "u_rtdetr",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=u_rtdetr LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2482,7 +2482,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolo11_cls",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolo11_cls LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2578,7 +2578,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolo11_seg",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolo11_seg LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2610,7 +2610,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolo11_obb",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolo11_obb LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2914,7 +2914,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov5_obb",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov5_obb LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2946,7 +2946,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov5_cls",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov5_cls LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -2994,7 +2994,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov5_seg",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov5_seg LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -3042,7 +3042,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov8_seg",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -3106,7 +3106,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov8_seg",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -3234,7 +3234,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov8_seg",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -3282,7 +3282,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov8_cls",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov8_cls LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -3330,7 +3330,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov8_seg",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -3378,7 +3378,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov8_obb",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov8_obb LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {
@@ -3458,7 +3458,7 @@
     "kind": "detect",
     "provider": "Ultralytics",
     "xal_type": "yolov8_seg",
-    "runnable": false,
+    "runnable": true,
     "description": "X-AnyLabeling type=yolov8_seg LabelTrace 推理暂未接入，可先下载权重。",
     "files": [
       {

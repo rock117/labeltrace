@@ -43,6 +43,8 @@ class ResolvedAssistWeight:
     detect_path: Path | None = None
     encoder_path: Path | None = None
     decoder_path: Path | None = None
+    xal_type: str | None = None
+    """官方预设类型提示；upload/ENV 可空，ONNX 可按张量形状推断。"""
 
 
 def _as_kind(raw: str) -> AssistKind:
@@ -240,6 +242,7 @@ def _from_env(kind: AssistKind) -> ResolvedAssistWeight:
             kind="detect",
             display_name=mid,
             detect_path=path,
+            xal_type=None,
         )
     enc = sam_encoder_path()
     dec = sam_decoder_path()
@@ -253,12 +256,14 @@ def _from_env(kind: AssistKind) -> ResolvedAssistWeight:
         display_name=mid,
         encoder_path=enc,
         decoder_path=dec,
+        xal_type=None,
     )
 
 
 def _from_row(row: AssistModel) -> ResolvedAssistWeight:
     kind = _as_kind(row.kind)
     cid = str(row.id)
+    xt = (row.xal_type or "").strip() or None
     if kind == "detect":
         path = _resolve_detect_path(row)
         return ResolvedAssistWeight(
@@ -267,6 +272,7 @@ def _from_row(row: AssistModel) -> ResolvedAssistWeight:
             kind="detect",
             display_name=row.display_name,
             detect_path=path,
+            xal_type=xt,
         )
     enc, dec = _resolve_segment_paths(row)
     return ResolvedAssistWeight(
@@ -276,6 +282,7 @@ def _from_row(row: AssistModel) -> ResolvedAssistWeight:
         display_name=row.display_name,
         encoder_path=enc,
         decoder_path=dec,
+        xal_type=xt,
     )
 
 

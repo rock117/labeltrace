@@ -4,6 +4,11 @@ export type AssistItem = {
   type: string
   bbox?: number[]
   points?: number[][]
+  cx?: number
+  cy?: number
+  w?: number
+  h?: number
+  angle?: number
   score?: number | null
   labelHint?: string
   classId?: string | null

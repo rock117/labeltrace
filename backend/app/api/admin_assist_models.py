@@ -116,6 +116,7 @@ class AssistModelOut(BaseModel):
     weight_path: str
     weight_url: str | None
     description: str | None
+    xal_type: str | None = None
     source: str
     storage_backend: str | None
     storage_key: str | None
@@ -181,6 +182,7 @@ def _out(row: AssistModel) -> AssistModelOut:
         weight_path=row.weight_path,
         weight_url=row.weight_url,
         description=row.description,
+        xal_type=row.xal_type,
         source=row.source or "path",
         storage_backend=row.storage_backend,
         storage_key=row.storage_key,

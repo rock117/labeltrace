@@ -40,10 +40,11 @@ See proposal.md — Why。已有：独立 `frontend/src/admin` 壳；用户审�
 `assist_models` 扩展：
 
 - `description` Text 可空
+- `xal_type` String(64) 可空（官方预设的 X-AnyLabeling 类型提示；安装时写入；推理可按 ONNX 张量形状推断）
 - `source`：`path` | `upload` | `ml_model` | `preset`
 - `storage_backend` + `storage_key` 可空（upload / 从 ml 复制或引用时）
 - `ml_model_id` 可空（逻辑引用，无强 FK 或 ON DELETE SET NULL）
-- 解析权重：upload/ml_model 优先 `storage_key` via BlobStore.`local_file`；preset/path 用 `weight_path`（相对 ASSIST_WEIGHTS_DIR）+ 可选 `weight_url`
+- 解析权重：upload/ml_model 优先 `storage_key` via BlobStore.`local_file`；preset/path 用 `weight_path`（相对 ASSIST_WEIGHTS_DIR）+ 可选 `weight_url`；`ResolvedAssistWeight.xal_type` 透传检测器
 - 标注台/后台目录可见源：`CATALOG_SOURCES = {upload, ml_model, preset}`（path 与 ENV 仅兜底）
 
 上传：`POST /v1/admin/assist-models/upload` multipart → BlobStore。  

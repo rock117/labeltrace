@@ -2690,7 +2690,12 @@ function AnnotateInner() {
                           }}
                         >
                           <span style={{ flex: 1 }}>
-                            #{i + 1} {it.type}
+                            #{i + 1}{' '}
+                            {it.type === 'classification'
+                              ? '分类'
+                              : it.type === 'obb'
+                                ? '旋转框'
+                                : it.type}
                             {it.labelHint ? ` · ${it.labelHint}` : ''}
                             {it.score != null
                               ? ` · ${Number(it.score).toFixed(2)}`

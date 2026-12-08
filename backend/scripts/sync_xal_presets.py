@@ -340,7 +340,7 @@ def is_runnable(xal_type: str, kind: str, files: list[dict]) -> bool:
     t = (xal_type or "").strip().lower()
     if not files:
         return False
-    # 当前实现：检测 YOLO 系单权重；分割 SAM2 双 ONNX
+    # 当前实现：检测 YOLO 系单权重；分割 SAM2 / SAM1 族双 ONNX
     if kind == "detect" and t in {
         "yolov5",
         "yolov6",
@@ -351,18 +351,27 @@ def is_runnable(xal_type: str, kind: str, files: list[dict]) -> bool:
         "yolo11",
         "yolo12",
         "yolo",
+        "rtdetr",
+        "rtdetrv2",
+        "u_rtdetr",
+        "yolov5_seg",
+        "yolov8_seg",
+        "yolo11_seg",
+        "yolov5_obb",
+        "yolov8_obb",
+        "yolo11_obb",
+        "yolov5_cls",
+        "yolov8_cls",
+        "yolo11_cls",
     }:
-        # 组合/跟踪/姿态等复杂 yaml 往往不止一条主权重或 type 变体
-        if any(
-            x in t
-            for x in ()
-        ):
-            pass
-        # 多文件或非标准 → 暂不可跑
         if len(files) != 1:
             return False
         return True
-    if kind == "segment" and t in {"segment_anything_2"}:
+    if kind == "segment" and t in {
+        "segment_anything_2",
+        "segment_anything",
+        "edge_sam",
+    }:
         roles = {f.get("role") for f in files}
         return "encoder" in roles and "decoder" in roles
     return False

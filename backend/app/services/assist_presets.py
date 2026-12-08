@@ -486,6 +486,7 @@ def register_preset(
         existing.weight_path = weight_path
         existing.weight_url = weight_url
         existing.description = preset.description or None
+        existing.xal_type = preset.xal_type or None
         existing.source = "preset"
         existing.enabled = True
         existing.is_default = False
@@ -499,6 +500,7 @@ def register_preset(
             weight_path=weight_path,
             weight_url=weight_url,
             description=preset.description or None,
+            xal_type=preset.xal_type or None,
             source="preset",
             enabled=True,
             is_default=False,
