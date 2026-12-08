@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { logError } from '../lib/log'
-import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
 import { appToast } from '../store/toastStore'
 import { appConfirm } from '../store/dialogStore'
 import { ListPager } from '../components/ListPager'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
-import { AdminUsersPanel } from './AdminUsersPanel'
-import { AdminAssistModelsPanel } from './AdminAssistModelsPanel'
 
 type AdminTable = { name: string; label: string }
 type AdminRow = { pk: string; is_deleted?: number; [key: string]: unknown }
@@ -21,8 +18,15 @@ type RowsPage = {
 }
 
 const PAGE = 40
-
-const SHOW = ['pk', 'name', 'filename', 'username', 'status', 'is_deleted', 'deleted_at']
+const SHOW = [
+  'pk',
+  'name',
+  'filename',
+  'username',
+  'status',
+  'is_deleted',
+  'deleted_at',
+]
 
 function cell(row: AdminRow, key: string): string {
   const value = row[key]
@@ -31,8 +35,7 @@ function cell(row: AdminRow, key: string): string {
   return JSON.stringify(value)
 }
 
-export function AdminPage() {
-  const user = useAppStore((s) => s.user)
+export function RowsPanel() {
   const { is, run } = useActionPending()
   const [tables, setTables] = useState<AdminTable[]>([])
   const [table, setTable] = useState('')
@@ -68,7 +71,6 @@ export function AdminPage() {
   )
 
   useEffect(() => {
-    if (!user?.is_platform_admin) return
     let cancelled = false
     void api<AdminTable[]>('/v1/admin/tables')
       .then((rows) => {
@@ -83,23 +85,17 @@ export function AdminPage() {
     return () => {
       cancelled = true
     }
-  }, [user?.is_platform_admin])
+  }, [])
 
   useEffect(() => {
-    if (!table || !user?.is_platform_admin) return
+    if (!table) return
     void reload(0)
-  }, [reload, table, user?.is_platform_admin])
+  }, [reload, table])
 
-  if (!user?.is_platform_admin) {
-    return (
-      <StateBlock
-        title="无权访问后台"
-        description="只有平台超管可以审核用户、软删除、恢复和物理删除。"
-      />
-    )
-  }
-
-  async function act(kind: 'soft-delete' | 'restore' | 'hard-delete', pk: string) {
+  async function act(
+    kind: 'soft-delete' | 'restore' | 'hard-delete',
+    pk: string,
+  ) {
     if (kind === 'hard-delete') {
       const ok = await appConfirm({
         title: '物理删除',
@@ -117,7 +113,11 @@ export function AdminPage() {
           body: JSON.stringify({ table, pk }),
         })
         appToast.success(
-          kind === 'restore' ? '已恢复' : kind === 'soft-delete' ? '已软删除' : '已物理删除',
+          kind === 'restore'
+            ? '已恢复'
+            : kind === 'soft-delete'
+              ? '已软删除'
+              : '已物理删除',
         )
         await reload(page, true)
       } catch (err) {
@@ -131,14 +131,19 @@ export function AdminPage() {
     <div>
       <div className="lt-page-head">
         <div>
-          <h1>后台</h1>
-          <p>审核新注册用户，或对每一张表软删除、恢复或物理删除。前台只显示未删除的行。</p>
+          <h1>数据行</h1>
+          <p>按表查看行，执行软删除、恢复或物理删除。前台只显示未删除的行。</p>
         </div>
       </div>
-      <AdminUsersPanel />
-      <AdminAssistModelsPanel />
       <section className="lt-panel" style={{ padding: '0.85rem' }}>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: 12,
+            flexWrap: 'wrap',
+            marginBottom: 12,
+          }}
+        >
           <label>
             表
             <select
@@ -174,7 +179,10 @@ export function AdminPage() {
         {loading && total === 0 ? (
           <LoadingBlock />
         ) : total === 0 ? (
-          <StateBlock title="没有行" description="换一张表，或切换未删除 / 已软删除。" />
+          <StateBlock
+            title="没有行"
+            description="换一张表，或切换未删除 / 已软删除。"
+          />
         ) : (
           <>
             <ListPager

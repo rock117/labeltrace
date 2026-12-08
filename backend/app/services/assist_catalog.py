@@ -94,7 +94,43 @@ def list_enabled(
     return list(db.scalars(q).all())
 
 
+def _blob_local_path(backend: str, key: str, *, catalog_id: UUID, suffix: str) -> Path:
+    from app.storage.factory import get_blob_store
+
+    store = get_blob_store(backend)
+    local = store.try_local_path(key)
+    if local is not None and Path(local).is_file() and Path(local).stat().st_size > 0:
+        return Path(local).resolve()
+    # 拉到辅助缓存目录，供 Ultralytics/ORT 长期打开
+    cache = weights_dir() / "catalog" / str(catalog_id)
+    cache.mkdir(parents=True, exist_ok=True)
+    dest = cache / f"weight{suffix}"
+    if dest.is_file() and dest.stat().st_size > 0:
+        return dest.resolve()
+    try:
+        with store.local_file(key, suffix=suffix) as src:
+            dest.write_bytes(Path(src).read_bytes())
+    except Exception as e:
+        logger.exception(
+            "assist_catalog_blob_materialize_failed catalog_id=%s key=%s",
+            catalog_id,
+            key,
+        )
+        raise ValidationAppError(f"无法读取辅助模型权重：{e}") from e
+    if not dest.is_file() or dest.stat().st_size <= 0:
+        raise ValidationAppError("辅助模型权重无效或为空")
+    return dest.resolve()
+
+
 def _resolve_detect_path(row: AssistModel) -> Path:
+    if row.storage_backend and row.storage_key:
+        suffix = Path(row.weight_path or row.storage_key).suffix.lower() or ".bin"
+        return _blob_local_path(
+            row.storage_backend,
+            row.storage_key,
+            catalog_id=row.id,
+            suffix=suffix,
+        )
     raw = (row.weight_path or "").strip()
     if not raw:
         raise ValidationAppError(f"辅助模型 {row.display_name} 未配置权重路径")

@@ -1,0 +1,70 @@
+# Design
+
+## Context
+
+See proposal.md — Why。已有：独立 `frontend/src/admin` 壳；用户审核 API；通用 `/v1/admin/rows` 软删/恢复/硬删；`assist_models` 路径登记 + 标注台选型（`assist-model-catalog`）。登录已拦 `approval_status != approved`。
+
+## Goals / Non-Goals
+
+**Goals**
+
+- 用户：`is_disabled` + 软删/恢复专用 Admin API 与 UI
+- 素材：超管检索 API + 生命周期（复用 `mark_deleted` / `restore_deleted` / 既有硬删约束）
+- 辅助模型：`description`、`source`（path|upload|ml_model）、上传与从 `ml_models` 引入；后台导航三页
+
+**Non-Goals**
+
+- 用户硬删、批量改密
+- 素材内容在线预览剪辑
+- 把项目「模型库」UI 合并进后台；仅允许显式引入权重
+- 浏览器直传超大分段协议（P0 单请求上传 + 体积上限即可）
+
+## Decisions
+
+### D1. 用户禁用 vs 审核 vs 软删
+
+| 状态 | 登录 | 前台可见 |
+|------|------|----------|
+| pending/rejected | 否 | 视软删过滤 |
+| `is_disabled=true` | 否 | 是（未软删时成员关系仍在，但不能登） |
+| `is_deleted=1` | 否 | 否 |
+
+选定新增 `users.is_disabled`（布尔，默认 false），不与 `approval_status` 混用。登录与签发会话前检查：未删 ∧ approved ∧ !disabled。
+
+### D2. 素材检索
+
+`GET /v1/admin/assets`：`q`（filename ILIKE）、`media_kind`、`is_deleted`、`library_id?`、`project_id?`（经 library.project_id）、`limit`/`offset`。写操作：`POST .../soft-delete|restore|hard-delete`（body: assetId），硬删委托现有 asset 硬删逻辑（引用检查 + Blob 尽力删）。
+
+### D3. 辅助模型来源
+
+`assist_models` 扩展：
+
+- `description` Text 可空
+- `source`：`path` | `upload` | `ml_model`
+- `storage_backend` + `storage_key` 可空（upload / 从 ml 复制或引用时）
+- `ml_model_id` 可空（逻辑引用，无强 FK 或 ON DELETE SET NULL）
+- 解析权重：upload/ml_model 优先 `storage_key` via BlobStore.`local_file`；否则既有 `weight_path`
+
+上传：`POST /v1/admin/assist-models/upload` multipart → BlobStore key 如 `assist_models/{uuid}/{filename}` → 建目录行。  
+从项目引入：`POST .../from-ml-model` body `{ mlModelId, displayName?, description?, kind, isDefault? }`，校验文件存在后写定位。
+
+### D4. 前端导航
+
+`AdminShell` 导航：用户管理 `/admin/users`、素材管理 `/admin/assets`、模型管理 `/admin/assist-models`；「数据行」移到 `/admin/rows` 可选保留链接「高级 / 表工具」。  
+模型管理 UI：列表/添加双页签；添加走上传或 `GET /v1/admin/ml-models-pickable` 勾选（slug 可服务端自动生成）；不以路径字符串/UUID 粘贴为主路径。
+
+## Risks / Trade-offs
+
+- [大权重上传占请求] → 上限（如 512MB）+ 同步路由 `run_in_threadpool`；DB 会话不跨上传
+- [ml_model 删除后目录悬空] → 解析失败显式错误；列表可标 source
+- [禁用用户仍占会员] → 接受；文档说明需另行移出项目
+
+## Migration Plan
+
+1. Alembic：`users.is_disabled`；`assist_models` 新列  
+2. 部署后旧目录项 `source=path`  
+3. 回滚：忽略新列/UI；登录不读 disabled 则仅软删/审核仍生效
+
+## Open Questions
+
+- 上传体积与是否允许 segment（双文件）上传：P0 仅 detect 单文件；segment 仍用 stem/路径。

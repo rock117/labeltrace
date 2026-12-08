@@ -14,9 +14,9 @@ from app.db.base import Base, SoftDeleteMixin
 _TABLE = (
     "平台级 AI 辅助模型目录：标注台可选用的 detect/segment 权重条目，与项目 ml_models 分离。"
     "主键：id。"
-    "索引：slug 唯一；kind；enabled；"
+    "索引：slug 唯一；kind；enabled；source；ml_model_id；"
     "部分唯一索引 uq_assist_models_kind_default(kind) WHERE is_default AND is_deleted = 0；"
-    "无表间外键。"
+    "关系：ml_model_id 逻辑对应 ml_models.id，无数据库外键。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
@@ -33,6 +33,8 @@ class AssistModel(SoftDeleteMixin, Base):
         ),
         Index("ix_assist_models_kind", "kind"),
         Index("ix_assist_models_enabled", "enabled"),
+        Index("ix_assist_models_source", "source"),
+        Index("ix_assist_models_ml_model_id", "ml_model_id"),
         {"comment": _TABLE},
     )
     __doc__ = _TABLE
@@ -70,6 +72,33 @@ class AssistModel(SoftDeleteMixin, Base):
         Text,
         nullable=True,
         comment="可选下载 URL（权重缺失时拉取）；可空",
+    )
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment="模型说明，可空",
+    )
+    source: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="path",
+        server_default=text("'path'"),
+        comment="path | upload | ml_model；权重来源；索引",
+    )
+    storage_backend: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+        comment="upload/ml_model 时 BlobStore backend；可空",
+    )
+    storage_key: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment="upload/ml_model 时 BlobStore key；可空",
+    )
+    ml_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+        comment="逻辑引用 ml_models.id；无数据库外键；可空；索引",
     )
     enabled: Mapped[bool] = mapped_column(
         Boolean,

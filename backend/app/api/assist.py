@@ -46,6 +46,7 @@ class AssistModelPublicOut(BaseModel):
     kind: str
     is_default: bool
     sort_order: int
+    description: str | None = None
     # 脱敏：仅文件名，不暴露绝对盘符
     weight_label: str | None = None
 
@@ -91,6 +92,7 @@ def list_assist_models_public(
                 kind=r.kind,
                 is_default=bool(r.is_default),
                 sort_order=int(r.sort_order),
+                description=r.description,
                 weight_label=_weight_label(r.weight_path),
             )
             for r in page

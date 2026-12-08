@@ -11,7 +11,7 @@ from fastapi import Depends, Header, HTTPException, Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.approval import APPROVED, ensure_account_approved
+from app.auth.approval import APPROVED, ensure_account_usable
 from app.auth.passwords import unusable_password_hash
 from app.auth.tokens import decode_access_token
 from app.core.config import get_settings
@@ -108,7 +108,7 @@ def get_current_user(
         user = db.get(User, uid)
         if user is None:
             raise HTTPException(status_code=401, detail="用户不存在")
-        ensure_account_approved(user)
+        ensure_account_usable(user)
         return CurrentUser(
             id=str(user.id),
             username=user.username or username,
@@ -118,7 +118,7 @@ def get_current_user(
     settings = get_settings()
     if settings.auth_allow_dev_header and x_user_id and x_user_id.strip():
         user = _ensure_dev_user(db, x_user_id.strip())
-        ensure_account_approved(user)
+        ensure_account_usable(user)
         return CurrentUser(
             id=str(user.id),
             username=user.username,

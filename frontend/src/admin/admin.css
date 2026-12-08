@@ -1,0 +1,114 @@
+/* 平台后台独立壳：不共用工作区侧栏 */
+
+.lt-admin-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--lt-bg);
+  color: var(--lt-fg);
+}
+
+.lt-admin-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--lt-border);
+  background: var(--lt-bg-elevated);
+}
+
+.lt-admin-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.lt-admin-brand-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 0.85rem;
+  background: var(--lt-accent);
+  color: var(--lt-accent-fg);
+}
+
+.lt-admin-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.lt-admin-brand-text strong {
+  font-size: 0.95rem;
+}
+
+.lt-admin-brand-text span {
+  font-size: 0.75rem;
+  color: var(--lt-fg-muted);
+}
+
+.lt-admin-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.lt-admin-body {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  flex: 1;
+  min-height: 0;
+}
+
+.lt-admin-nav {
+  padding: 1rem 0.75rem;
+  border-right: 1px solid var(--lt-border);
+  background: var(--lt-bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.lt-admin-nav a {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--lt-fg);
+  font-size: 0.9rem;
+}
+
+.lt-admin-nav a:hover {
+  background: var(--lt-bg-hover, color-mix(in srgb, var(--lt-fg) 6%, transparent));
+}
+
+.lt-admin-nav a.active {
+  background: color-mix(in srgb, var(--lt-accent) 18%, transparent);
+  color: var(--lt-accent);
+  font-weight: 600;
+}
+
+.lt-admin-content {
+  padding: 1.25rem 1.5rem 2rem;
+  overflow: auto;
+}
+
+@media (max-width: 800px) {
+  .lt-admin-body {
+    grid-template-columns: 1fr;
+  }
+
+  .lt-admin-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: none;
+    border-bottom: 1px solid var(--lt-border);
+  }
+}

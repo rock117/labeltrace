@@ -18,7 +18,13 @@ import { ModelsPage } from './pages/ModelsPage'
 import { InferListPage } from './pages/InferListPage'
 import { InferNewPage } from './pages/InferNewPage'
 import { InferDetailPage } from './pages/InferDetailPage'
-import { AdminPage } from './pages/AdminPage'
+import {
+  AdminShell,
+  AssetsPanel,
+  AssistModelsPanel,
+  RowsPanel,
+  UsersPanel,
+} from './admin'
 import { useAppStore } from './store/appStore'
 import './styles/tokens.css'
 import './styles/base.css'
@@ -34,6 +40,14 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<AuthPage />} />
+        <Route path="/admin" element={<AdminShell />}>
+          <Route index element={<Navigate to="users" replace />} />
+          <Route path="users" element={<UsersPanel />} />
+          <Route path="assets" element={<AssetsPanel />} />
+          <Route path="assist-models" element={<AssistModelsPanel />} />
+          <Route path="rows" element={<RowsPanel />} />
+          <Route path="*" element={<Navigate to="users" replace />} />
+        </Route>
         <Route element={<AppShell />}>
           <Route index element={<HomeRedirect />} />
           <Route path="projects" element={<ProjectsPage />} />
@@ -51,7 +65,6 @@ export default function App() {
           <Route path="infer/new" element={<InferNewPage />} />
           <Route path="infer/:runId" element={<InferDetailPage />} />
           <Route path="infer" element={<InferListPage />} />
-          <Route path="admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

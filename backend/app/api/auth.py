@@ -14,9 +14,10 @@ from sqlalchemy.orm import Session
 from app.auth.approval import (
     APPROVED,
     PENDING,
-    ensure_account_approved,
+    ensure_account_usable,
     registration_requires_approval,
 )
+from app.db.soft_delete import INCLUDE_DELETED
 from app.auth.deps import CurrentUser, get_current_user
 from app.auth.passwords import hash_password, verify_password
 from app.auth.tokens import create_access_token
@@ -127,10 +128,15 @@ def login(
     db: Annotated[Session, Depends(get_db)],
 ) -> TokenOut:
     username = _normalize_username(body.username)
-    user = db.scalar(select(User).where(User.username == username))
+    # 含软删，便于返回「账号不可用」而非伪装成密码错误
+    user = db.scalar(
+        select(User)
+        .where(User.username == username)
+        .execution_options(**INCLUDE_DELETED)
+    )
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
-    ensure_account_approved(user)
+    ensure_account_usable(user)
     token = create_access_token(user_id=user.id, username=user.username)
     return TokenOut(
         access_token=token,
@@ -163,7 +169,10 @@ def search_users(
 ) -> list[UserOut]:
     """登录用户可按用户名模糊搜索已通过审核的账号，便于邀请进项目。"""
     key = q.strip()
-    stmt = select(User).where(User.approval_status == APPROVED)
+    stmt = select(User).where(
+        User.approval_status == APPROVED,
+        User.is_disabled.is_(False),
+    )
     if key:
         stmt = stmt.where(User.username.ilike(f"%{key}%"))
     if exclude_project_id is not None:

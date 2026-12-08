@@ -1,0 +1,691 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, getToken } from '../lib/api'
+import { logError } from '../lib/log'
+import { formatError } from '../hooks/useAsync'
+import { useActionPending } from '../hooks/useActionPending'
+import { appToast } from '../store/toastStore'
+import { appConfirm } from '../store/dialogStore'
+import { ListPager } from '../components/ListPager'
+import { LoadingBlock } from '../components/StateBlock'
+
+type AssistModelRow = {
+  id: string
+  slug: string
+  display_name: string
+  kind: 'detect' | 'segment'
+  weight_path: string
+  description: string | null
+  source: string
+  enabled: boolean
+  is_default: boolean
+  created_at: string
+}
+
+type AssistPage = {
+  items: AssistModelRow[]
+  total: number
+  limit: number
+  offset: number
+}
+
+type MlPick = {
+  id: string
+  name: string
+  project_id: string
+  project_name: string
+  source: string
+  status: string
+  format: string
+  weight_filename: string
+  created_at: string
+}
+
+type MlPickPage = {
+  items: MlPick[]
+  total: number
+  limit: number
+  offset: number
+}
+
+type Tab = 'list' | 'add'
+type AddSource = 'upload' | 'ml'
+
+const PAGE = 40
+const KIND_LABEL: Record<string, string> = {
+  detect: '检测',
+  segment: '分割',
+}
+const SOURCE_LABEL: Record<string, string> = {
+  path: '服务器路径',
+  upload: '上传',
+  ml_model: '项目模型',
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString()
+}
+
+export function AssistModelsPanel() {
+  const { is, run } = useActionPending()
+  const [tab, setTab] = useState<Tab>('list')
+  const [page, setPage] = useState(0)
+  const [total, setTotal] = useState(0)
+  const [items, setItems] = useState<AssistModelRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [kindFilter, setKindFilter] = useState<'' | 'detect' | 'segment'>('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editDesc, setEditDesc] = useState('')
+  const [editEnabled, setEditEnabled] = useState(true)
+  const [editDefault, setEditDefault] = useState(false)
+
+  const [addSource, setAddSource] = useState<AddSource>('upload')
+  const [displayName, setDisplayName] = useState('')
+  const [description, setDescription] = useState('')
+  const [enabled, setEnabled] = useState(true)
+  const [isDefault, setIsDefault] = useState(false)
+  const [file, setFile] = useState<File | null>(null)
+
+  const [mlQ, setMlQ] = useState('')
+  const [mlPage, setMlPage] = useState(0)
+  const [mlTotal, setMlTotal] = useState(0)
+  const [mlItems, setMlItems] = useState<MlPick[]>([])
+  const [mlLoading, setMlLoading] = useState(false)
+  const [pickedMlId, setPickedMlId] = useState<string | null>(null)
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE))
+  const mlPageCount = Math.max(1, Math.ceil(mlTotal / PAGE))
+
+  const reload = useCallback(
+    async (pageIndex: number, quiet = false) => {
+      if (!quiet) setLoading(true)
+      try {
+        const qs = new URLSearchParams({
+          limit: String(PAGE),
+          offset: String(pageIndex * PAGE),
+        })
+        if (kindFilter) qs.set('kind', kindFilter)
+        const data = await api<AssistPage>(`/v1/admin/assist-models?${qs}`)
+        setItems(data.items)
+        setTotal(data.total)
+        setPage(pageIndex)
+      } catch (err) {
+        logError('admin_assist_models_list_failed', err)
+        appToast.error(formatError(err))
+        setItems([])
+        setTotal(0)
+      } finally {
+        if (!quiet) setLoading(false)
+      }
+    },
+    [kindFilter],
+  )
+
+  const reloadMl = useCallback(async (pageIndex: number, quiet = false) => {
+    if (!quiet) setMlLoading(true)
+    try {
+      const qs = new URLSearchParams({
+        limit: String(PAGE),
+        offset: String(pageIndex * PAGE),
+      })
+      if (mlQ.trim()) qs.set('q', mlQ.trim())
+      const data = await api<MlPickPage>(`/v1/admin/ml-models-pickable?${qs}`)
+      setMlItems(data.items)
+      setMlTotal(data.total)
+      setMlPage(pageIndex)
+    } catch (err) {
+      logError('admin_ml_pickable_failed', err)
+      appToast.error(formatError(err))
+      setMlItems([])
+      setMlTotal(0)
+    } finally {
+      if (!quiet) setMlLoading(false)
+    }
+  }, [mlQ])
+
+  useEffect(() => {
+    if (tab === 'list') void reload(0)
+  }, [tab, reload])
+
+  useEffect(() => {
+    if (tab === 'add' && addSource === 'ml') void reloadMl(0)
+  }, [tab, addSource, reloadMl])
+
+  function resetAdd() {
+    setDisplayName('')
+    setDescription('')
+    setEnabled(true)
+    setIsDefault(false)
+    setFile(null)
+    setPickedMlId(null)
+  }
+
+  function startEdit(row: AssistModelRow) {
+    setEditingId(row.id)
+    setEditName(row.display_name)
+    setEditDesc(row.description || '')
+    setEditEnabled(row.enabled)
+    setEditDefault(row.is_default)
+  }
+
+  async function saveEdit() {
+    if (!editingId) return
+    await run(`save:${editingId}`, async () => {
+      try {
+        await api(`/v1/admin/assist-models/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            displayName: editName.trim(),
+            description: editDesc.trim() || null,
+            enabled: editEnabled,
+            isDefault: editDefault,
+          }),
+        })
+        appToast.success('已更新')
+        setEditingId(null)
+        await reload(page, true)
+      } catch (err) {
+        logError('admin_assist_model_save_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
+  async function toggleEnabled(row: AssistModelRow) {
+    await run(`en:${row.id}`, async () => {
+      try {
+        await api(`/v1/admin/assist-models/${row.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ enabled: !row.enabled }),
+        })
+        await reload(page, true)
+      } catch (err) {
+        logError('admin_assist_model_toggle_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
+  async function remove(id: string) {
+    const ok = await appConfirm({
+      title: '删除模型',
+      description: '将从目录软删除；标注台不可再选。',
+      confirmLabel: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    await run(`del:${id}`, async () => {
+      try {
+        await api(`/v1/admin/assist-models/${id}`, { method: 'DELETE' })
+        appToast.success('已删除')
+        if (editingId === id) setEditingId(null)
+        await reload(page, true)
+      } catch (err) {
+        logError('admin_assist_model_delete_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
+  async function submitAdd() {
+    await run('create', async () => {
+      try {
+        if (addSource === 'upload') {
+          if (!file) {
+            appToast.error('请选择权重文件')
+            return
+          }
+          const name = displayName.trim() || file.name.replace(/\.[^.]+$/, '')
+          if (!name) {
+            appToast.error('请填写名称')
+            return
+          }
+          const fd = new FormData()
+          fd.append('file', file)
+          fd.append('displayName', name)
+          fd.append('kind', 'detect')
+          fd.append('enabled', String(enabled))
+          fd.append('isDefault', String(isDefault))
+          if (description.trim()) fd.append('description', description.trim())
+          const token = getToken()
+          const res = await fetch('/api/v1/admin/assist-models/upload', {
+            method: 'POST',
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            body: fd,
+          })
+          if (!res.ok) {
+            const text = await res.text()
+            throw new Error(text || res.statusText)
+          }
+          appToast.success('已上传并登记')
+        } else {
+          if (!pickedMlId) {
+            appToast.error('请从模型库选择一项')
+            return
+          }
+          const picked = mlItems.find((m) => m.id === pickedMlId)
+          await api('/v1/admin/assist-models/from-ml-model', {
+            method: 'POST',
+            body: JSON.stringify({
+              mlModelId: pickedMlId,
+              displayName: displayName.trim() || picked?.name,
+              description: description.trim() || null,
+              kind: 'detect',
+              enabled,
+              isDefault,
+            }),
+          })
+          appToast.success('已从模型库引入')
+        }
+        resetAdd()
+        setTab('list')
+        await reload(0, true)
+      } catch (err) {
+        logError('admin_assist_model_create_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
+  const canAdd =
+    addSource === 'upload' ? !!file : !!pickedMlId
+
+  return (
+    <div>
+      <div className="lt-page-head">
+        <div>
+          <h1>模型管理</h1>
+          <p>
+            仅展示在此手动添加的项（上传或从项目模型库引入）。环境兜底权重不出现在本列表。
+          </p>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        {(
+          [
+            ['list', '模型列表'],
+            ['add', '添加模型'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={tab === id ? 'lt-btn lt-btn-primary' : 'lt-btn'}
+            onClick={() => {
+              setTab(id)
+              if (id === 'list') setEditingId(null)
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'list' ? (
+        <section className="lt-panel" style={{ padding: '0.85rem' }}>
+          <div style={{ marginBottom: 10 }}>
+            <label style={{ fontSize: 13 }}>
+              类型
+              <select
+                value={kindFilter}
+                onChange={(e) =>
+                  setKindFilter(e.target.value as '' | 'detect' | 'segment')
+                }
+                style={{ marginLeft: 6 }}
+              >
+                <option value="">全部</option>
+                <option value="detect">检测</option>
+                <option value="segment">分割</option>
+              </select>
+            </label>
+          </div>
+
+          {editingId ? (
+            <div
+              style={{
+                marginBottom: 14,
+                padding: 12,
+                border: '1px solid var(--lt-border)',
+                borderRadius: 8,
+                display: 'grid',
+                gap: 8,
+              }}
+            >
+              <strong style={{ fontSize: 13 }}>编辑</strong>
+              <label style={{ fontSize: 13 }}>
+                名称
+                <input
+                  className="lt-input"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  style={{ marginLeft: 6, width: 200 }}
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'block' }}>
+                描述
+                <textarea
+                  className="lt-input"
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  rows={2}
+                  style={{
+                    marginLeft: 6,
+                    width: 'min(480px, 100%)',
+                    verticalAlign: 'top',
+                  }}
+                />
+              </label>
+              <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={editEnabled}
+                    onChange={(e) => setEditEnabled(e.target.checked)}
+                  />{' '}
+                  启用
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={editDefault}
+                    onChange={(e) => setEditDefault(e.target.checked)}
+                  />{' '}
+                  默认
+                </label>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-primary"
+                  disabled={is(`save:${editingId}`) || !editName.trim()}
+                  onClick={() => void saveEdit()}
+                >
+                  {is(`save:${editingId}`) ? '保存中…' : '保存'}
+                </button>
+                <button
+                  type="button"
+                  className="lt-btn"
+                  onClick={() => setEditingId(null)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {loading ? (
+            <LoadingBlock />
+          ) : items.length === 0 ? (
+            <p style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+              暂无模型。可切换到「添加模型」。
+            </p>
+          ) : (
+            <table className="lt-table" style={{ width: '100%', fontSize: 13 }}>
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>类型</th>
+                  <th>路径</th>
+                  <th>创建时间</th>
+                  <th>描述</th>
+                  <th>启用</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((row) => (
+                  <tr key={row.id}>
+                    <td>
+                      {row.display_name}
+                      <div
+                        style={{ color: 'var(--lt-fg-muted)', fontSize: 11 }}
+                      >
+                        {SOURCE_LABEL[row.source] || row.source}
+                        {row.is_default ? ' · 默认' : ''}
+                      </div>
+                    </td>
+                    <td>{KIND_LABEL[row.kind] || row.kind}</td>
+                    <td
+                      style={{
+                        maxWidth: 180,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={row.weight_path}
+                    >
+                      {row.weight_path}
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {formatTime(row.created_at)}
+                    </td>
+                    <td
+                      style={{
+                        maxWidth: 160,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={row.description || ''}
+                    >
+                      {row.description || '—'}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={is(`en:${row.id}`)}
+                        onClick={() => void toggleEnabled(row)}
+                      >
+                        {is(`en:${row.id}`)
+                          ? '…'
+                          : row.enabled
+                            ? '已启用'
+                            : '已停用'}
+                      </button>
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        onClick={() => startEdit(row)}
+                      >
+                        编辑
+                      </button>{' '}
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        disabled={is(`del:${row.id}`)}
+                        onClick={() => void remove(row.id)}
+                      >
+                        {is(`del:${row.id}`) ? '删除中…' : '删除'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <ListPager
+            page={page}
+            pageCount={pageCount}
+            total={total}
+            onPrev={() => void reload(page - 1)}
+            onNext={() => void reload(page + 1)}
+          />
+        </section>
+      ) : (
+        <section className="lt-panel" style={{ padding: '0.85rem' }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+            {(
+              [
+                ['upload', '上传文件'],
+                ['ml', '从模型库选择'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={
+                  addSource === id ? 'lt-btn lt-btn-primary' : 'lt-btn'
+                }
+                onClick={() => {
+                  setAddSource(id)
+                  setPickedMlId(null)
+                  setFile(null)
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'grid', gap: 10, marginBottom: 14 }}>
+            <label style={{ fontSize: 13 }}>
+              名称
+              <input
+                className="lt-input"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder={
+                  addSource === 'upload'
+                    ? '默认用文件名'
+                    : '默认用所选模型名'
+                }
+                style={{ marginLeft: 6, width: 220 }}
+              />
+            </label>
+            <label style={{ fontSize: 13, display: 'block' }}>
+              描述
+              <textarea
+                className="lt-input"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={2}
+                style={{
+                  marginLeft: 6,
+                  width: 'min(480px, 100%)',
+                  verticalAlign: 'top',
+                }}
+              />
+            </label>
+            <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => setEnabled(e.target.checked)}
+                />{' '}
+                启用
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={isDefault}
+                  onChange={(e) => setIsDefault(e.target.checked)}
+                />{' '}
+                设为检测默认
+              </label>
+            </div>
+
+            {addSource === 'upload' ? (
+              <label style={{ fontSize: 13, display: 'block' }}>
+                权重文件（.pt / .onnx）
+                <input
+                  type="file"
+                  accept=".pt,.pth,.onnx"
+                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                  style={{ marginLeft: 6 }}
+                />
+              </label>
+            ) : (
+              <>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input
+                    className="lt-input"
+                    value={mlQ}
+                    onChange={(e) => setMlQ(e.target.value)}
+                    placeholder="按名称搜索"
+                    style={{ width: 200 }}
+                  />
+                  <button
+                    type="button"
+                    className="lt-btn"
+                    disabled={mlLoading}
+                    onClick={() => void reloadMl(0)}
+                  >
+                    搜索
+                  </button>
+                </div>
+                {mlLoading ? (
+                  <LoadingBlock />
+                ) : mlItems.length === 0 ? (
+                  <p style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+                    暂无可用的 ready 权重模型。
+                  </p>
+                ) : (
+                  <table
+                    className="lt-table"
+                    style={{ width: '100%', fontSize: 13 }}
+                  >
+                    <thead>
+                      <tr>
+                        <th />
+                        <th>名称</th>
+                        <th>项目</th>
+                        <th>权重</th>
+                        <th>时间</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {mlItems.map((m) => (
+                        <tr key={m.id}>
+                          <td>
+                            <input
+                              type="radio"
+                              name="ml-pick"
+                              checked={pickedMlId === m.id}
+                              onChange={() => {
+                                setPickedMlId(m.id)
+                                if (!displayName.trim()) setDisplayName(m.name)
+                              }}
+                            />
+                          </td>
+                          <td>{m.name}</td>
+                          <td>{m.project_name}</td>
+                          <td>{m.weight_filename}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            {formatTime(m.created_at)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <ListPager
+                  page={mlPage}
+                  pageCount={mlPageCount}
+                  total={mlTotal}
+                  onPrev={() => void reloadMl(mlPage - 1)}
+                  onNext={() => void reloadMl(mlPage + 1)}
+                />
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="lt-btn lt-btn-primary"
+            disabled={is('create') || !canAdd}
+            onClick={() => void submitAdd()}
+          >
+            {is('create') ? '提交中…' : '添加'}
+          </button>
+        </section>
+      )}
+    </div>
+  )
+}

@@ -66,19 +66,19 @@ def test_admin_crud_and_public_list(tmp_path: Path, monkeypatch) -> None:
         assert denied.status_code == 403, denied.text
 
         created = client.post(
-            "/api/v1/admin/assist-models",
+            "/api/v1/admin/assist-models/upload",
             headers=_h(admin),
-            json={
-                "slug": f"det-{uuid4().hex[:6]}",
+            data={
                 "displayName": "YOLO A",
                 "kind": "detect",
-                "weightPath": str(wt),
-                "enabled": True,
-                "isDefault": True,
+                "enabled": "true",
+                "isDefault": "true",
             },
+            files={"file": (wt.name, wt.read_bytes(), "application/octet-stream")},
         )
         assert created.status_code == 200, created.text
         mid = created.json()["id"]
+        assert created.json()["source"] == "upload"
 
         listed = client.get(
             "/api/v1/admin/assist-models?limit=40&offset=0",
@@ -120,6 +120,109 @@ def test_admin_crud_and_public_list(tmp_path: Path, monkeypatch) -> None:
             headers=_h(admin),
         )
         assert deleted.status_code == 200, deleted.text
+
+    get_settings.cache_clear()
+
+
+def test_upload_auto_slug_and_ml_pickable(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
+    from app.core.config import get_settings
+    from app.models.ml_model import MlModel
+    from app.models.ml_model_file import MlModelFile
+
+    get_settings.cache_clear()
+    admin = f"am-up-{uuid4().hex[:8]}"
+
+    with TestClient(app) as client:
+        pid = client.post(
+            "/api/v1/projects", json={"name": "pick-proj"}, headers=_h(admin)
+        ).json()["id"]
+        _promote(admin)
+
+        up = client.post(
+            "/api/v1/admin/assist-models/upload",
+            headers=_h(admin),
+            data={
+                "displayName": "Uploaded YOLO",
+                "kind": "detect",
+                "enabled": "true",
+            },
+            files={"file": ("w.pt", b"weight-bytes", "application/octet-stream")},
+        )
+        assert up.status_code == 200, up.text
+        body = up.json()
+        assert body["source"] == "upload"
+        assert body["slug"]
+        assert body["display_name"] == "Uploaded YOLO"
+
+        db = SessionLocal()
+        try:
+            ml = MlModel(
+                id=uuid4(),
+                project_id=pid,
+                name="Train Out",
+                source="training",
+                status="ready",
+                framework="yolo",
+                format="pt",
+                created_by=admin,
+            )
+            db.add(ml)
+            db.flush()
+            db.add(
+                MlModelFile(
+                    id=uuid4(),
+                    model_id=ml.id,
+                    kind="weights",
+                    filename="best.pt",
+                    storage_backend="local",
+                    storage_key=f"ml/{ml.id}/best.pt",
+                    size_bytes=12,
+                )
+            )
+            db.commit()
+            mid = str(ml.id)
+        finally:
+            db.close()
+
+        pick = client.get(
+            "/api/v1/admin/ml-models-pickable?limit=40&offset=0",
+            headers=_h(admin),
+        )
+        assert pick.status_code == 200, pick.text
+        assert any(i["id"] == mid for i in pick.json()["items"])
+
+        linked = client.post(
+            "/api/v1/admin/assist-models/from-ml-model",
+            headers=_h(admin),
+            json={"mlModelId": mid, "kind": "detect", "enabled": True},
+        )
+        assert linked.status_code == 200, linked.text
+        assert linked.json()["source"] == "ml_model"
+        assert linked.json()["slug"]
+
+        # path 登记仍可 API 创建，但不进入后台「模型列表」
+        path_row = client.post(
+            "/api/v1/admin/assist-models",
+            headers=_h(admin),
+            json={
+                "slug": f"path-{uuid4().hex[:6]}",
+                "displayName": "Path Only",
+                "kind": "detect",
+                "weightPath": str(tmp_path / "ghost.pt"),
+            },
+        )
+        assert path_row.status_code == 200, path_row.text
+        path_id = path_row.json()["id"]
+        listed = client.get(
+            "/api/v1/admin/assist-models?limit=200&offset=0",
+            headers=_h(admin),
+        )
+        assert listed.status_code == 200, listed.text
+        ids = {i["id"] for i in listed.json()["items"]}
+        assert body["id"] in ids
+        assert linked.json()["id"] in ids
+        assert path_id not in ids
 
     get_settings.cache_clear()
 
