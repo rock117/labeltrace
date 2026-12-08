@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,9 +15,11 @@ from app.db.base import Base, SoftDeleteMixin
 _TABLE = (
     "后台任务队列与状态；JOB_BACKEND=pg 时消费者按本表抢锁。"
     "主键：id。"
-    "索引：job_type、status、lease_until。"
+    "索引：job_type、status、lease_until、project_id。"
     "关系：frame_extract_jobs.job_id、dataset_imports.job_id、ingest_runs.job_id "
     "指向本表，ON DELETE SET NULL。"
+    "project_id / created_by 为工作区归属（逻辑对应 projects / users，无数据库外键）；"
+    "cancel_requested 供 running 协作取消。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
@@ -66,6 +68,24 @@ class Job(SoftDeleteMixin, Base):
         nullable=True,
         index=True,
         comment="租约到期时间；索引，供 SKIP LOCKED 抢任务",
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+        index=True,
+        comment="所属项目；工作区列表按此筛选；索引；无数据库外键",
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        comment="发起人 users.id 字符串；无数据库外键",
+    )
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+        comment="running 时协作取消请求；pending 取消直接写 status=cancelled",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -12,6 +12,7 @@ from app.api.admin import router as admin_router
 from app.api.admin_users import router as admin_users_router
 from app.api.admin_assist_models import router as admin_assist_models_router
 from app.api.admin_assets import router as admin_assets_router
+from app.api.admin_jobs import router as admin_jobs_router
 from app.api.annotations import router as annotations_router
 from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
@@ -22,6 +23,7 @@ from app.api.libraries import router as libraries_router
 from app.api.imports import router as imports_router
 from app.api.ingest import router as ingest_router
 from app.api.jobs import router as jobs_router
+from app.api.project_jobs import router as project_jobs_router
 from app.api.lineage import router as lineage_router
 from app.api.ml import router as ml_router
 from app.api.assist import router as assist_router
@@ -84,7 +86,9 @@ app.include_router(admin_router, prefix="/api/v1")
 app.include_router(admin_users_router, prefix="/api/v1")
 app.include_router(admin_assist_models_router, prefix="/api/v1")
 app.include_router(admin_assets_router, prefix="/api/v1")
+app.include_router(admin_jobs_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
+app.include_router(project_jobs_router, prefix="/api/v1")
 app.include_router(projects_router, prefix="/api/v1")
 app.include_router(libraries_router, prefix="/api/v1")
 app.include_router(assets_router, prefix="/api/v1")

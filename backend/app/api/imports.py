@@ -78,8 +78,8 @@ def start_dataset_import(
     if not name.lower().endswith(".zip"):
         raise ValidationAppError("请上传 .zip 格式的 YOLO 数据包")
 
-    def enqueue(session: Session, job_type: str, payload: dict) -> Any:
-        return jobs.enqueue(session, job_type, payload)
+    def enqueue(session: Session, job_type: str, payload: dict, **kwargs: Any) -> Any:
+        return jobs.enqueue(session, job_type, payload, **kwargs)
 
     imp = create_dataset_import(
         db,

@@ -65,7 +65,8 @@ class AssistModel(SoftDeleteMixin, Base):
         nullable=False,
         comment=(
             "权重定位：绝对路径，或相对 ASSIST_WEIGHTS_DIR 的文件名/stem；"
-            "detect 为 .pt/.onnx 文件；segment 为 SAM stem（配 .encoder/.decoder.onnx）"
+            "detect 为 .pt/.onnx 文件名；segment 为 SAM stem 或 *.encoder.onnx；"
+            "upload 时 detect=原文件名，segment=*.encoder.onnx（decoder 同 Blob 目录约定）"
         ),
     )
     weight_url: Mapped[str | None] = mapped_column(
@@ -93,7 +94,10 @@ class AssistModel(SoftDeleteMixin, Base):
     storage_key: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
-        comment="upload/ml_model 时 BlobStore key；可空",
+        comment=(
+            "upload/ml_model 时 BlobStore key；可空；"
+            "segment upload 存 encoder key，decoder 为同目录 *.decoder.onnx"
+        ),
     )
     ml_model_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

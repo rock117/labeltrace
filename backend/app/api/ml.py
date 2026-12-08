@@ -558,6 +558,8 @@ def create_training_run(
         db,
         "model_train",
         {"training_run_id": str(run.id)},
+        project_id=dataset.project_id,
+        created_by=user.id,
     )
     run = db.get(TrainingRun, run.id)
     if run is not None:
@@ -709,6 +711,8 @@ def create_inference_run(
         db,
         "model_infer",
         {"inference_run_id": str(run.id)},
+        project_id=project_id,
+        created_by=user.id,
     )
     run = db.get(InferenceRun, run.id)
     if run is not None:

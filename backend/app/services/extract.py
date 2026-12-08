@@ -122,6 +122,8 @@ def create_extract_job(
         db,
         "frame_extract",
         {"extract_job_id": str(extract.id)},
+        project_id=video.project_id,
+        created_by=user_id,
     )
     extract.job_id = job.id
     db.commit()

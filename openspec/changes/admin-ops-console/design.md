@@ -45,12 +45,14 @@ See proposal.md — Why。已有：独立 `frontend/src/admin` 壳；用户审�
 - `ml_model_id` 可空（逻辑引用，无强 FK 或 ON DELETE SET NULL）
 - 解析权重：upload/ml_model 优先 `storage_key` via BlobStore.`local_file`；否则既有 `weight_path`
 
-上传：`POST /v1/admin/assist-models/upload` multipart → BlobStore key 如 `assist_models/{uuid}/{filename}` → 建目录行。  
-从项目引入：`POST .../from-ml-model` body `{ mlModelId, displayName?, description?, kind, isDefault? }`，校验文件存在后写定位。
+上传：`POST /v1/admin/assist-models/upload` multipart → BlobStore。  
+- detect：字段 `file` → key `assist_models/{uuid}/{filename}`  
+- segment：字段 `encoder` + `decoder` → `{uuid}/{stem}.encoder.onnx` 与同目录 `.decoder.onnx`；`storage_key` 存 encoder，解析时按约定找 decoder  
+从项目引入：`POST .../from-ml-model` body `{ mlModelId, displayName?, description?, kind, isDefault? }`，校验文件存在后写定位（P0 仍以 detect 为主）。
 
 ### D4. 前端导航
 
-`AdminShell` 导航：用户管理 `/admin/users`、素材管理 `/admin/assets`、模型管理 `/admin/assist-models`；「数据行」移到 `/admin/rows` 可选保留链接「高级 / 表工具」。  
+`AdminShell` 导航：用户管理 `/admin/users`、素材管理 `/admin/assets`、模型管理 `/admin/assist-models`、任务 `/admin/jobs`；「数据行」移到 `/admin/rows` 可选保留链接「高级 / 表工具」。  
 模型管理 UI：列表/添加双页签；添加走上传或 `GET /v1/admin/ml-models-pickable` 勾选（slug 可服务端自动生成）；不以路径字符串/UUID 粘贴为主路径。
 
 ## Risks / Trade-offs
@@ -67,4 +69,4 @@ See proposal.md — Why。已有：独立 `frontend/src/admin` 壳；用户审�
 
 ## Open Questions
 
-- 上传体积与是否允许 segment（双文件）上传：P0 仅 detect 单文件；segment 仍用 stem/路径。
+- ~~上传体积与是否允许 segment（双文件）上传~~：已支持 segment 双 ONNX 上传；单文件体积上限仍适用。

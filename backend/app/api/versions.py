@@ -447,7 +447,7 @@ def start_yolo_export(
     body: ExportIn | None = None,
 ) -> ExportJobOut:
     """入队 YOLO zip 导出；立即返回 job_id，完成后 GET .../export/download?profile=。"""
-    v, _ds = _version_for_member(db, version_id, user.id)
+    v, ds = _version_for_member(db, version_id, user.id)
     profile = normalize_export_profile((body or ExportIn()).profile)
     job = jobs.enqueue(
         db,
@@ -457,6 +457,8 @@ def start_yolo_export(
             "profile": profile,
             "requested_by": user.id,
         },
+        project_id=ds.project_id,
+        created_by=user.id,
     )
     logger.info(
         "yolo_export_enqueued version_id=%s profile=%s job_id=%s user_id=%s",

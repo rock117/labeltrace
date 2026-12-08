@@ -64,8 +64,8 @@ def start_ingest(
     db: Annotated[Session, Depends(get_db)],
     jobs: Annotated[JobService, Depends(get_job_service)],
 ) -> IngestOut:
-    def enqueue(session: Session, job_type: str, payload: dict) -> Any:
-        return jobs.enqueue(session, job_type, payload)
+    def enqueue(session: Session, job_type: str, payload: dict, **kwargs: Any) -> Any:
+        return jobs.enqueue(session, job_type, payload, **kwargs)
 
     run = create_ingest_run(
         db,

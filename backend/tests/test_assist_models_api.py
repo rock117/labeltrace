@@ -224,12 +224,64 @@ def test_upload_auto_slug_and_ml_pickable(tmp_path: Path, monkeypatch) -> None:
         assert linked.json()["id"] in ids
         assert path_id not in ids
 
-        # 开发库共用：测完软删本用例创建的目录项，避免污染后台列表
+        # 测完软删本用例创建的目录项
         for mid_del in (body["id"], linked.json()["id"], path_id):
             client.delete(
                 f"/api/v1/admin/assist-models/{mid_del}",
                 headers=_h(admin),
             )
+
+        # segment：双 ONNX 上传
+        seg = client.post(
+            "/api/v1/admin/assist-models/upload",
+            headers=_h(admin),
+            data={
+                "displayName": "SAM Tiny",
+                "kind": "segment",
+                "enabled": "true",
+            },
+            files={
+                "encoder": (
+                    "sam.encoder.onnx",
+                    b"enc-bytes",
+                    "application/octet-stream",
+                ),
+                "decoder": (
+                    "sam.decoder.onnx",
+                    b"dec-bytes",
+                    "application/octet-stream",
+                ),
+            },
+        )
+        assert seg.status_code == 200, seg.text
+        assert seg.json()["kind"] == "segment"
+        assert seg.json()["source"] == "upload"
+        assert ".encoder.onnx" in seg.json()["weight_path"]
+        pub_seg = client.get(
+            "/api/v1/assist-models?kind=segment&limit=40&offset=0",
+            headers=_h(admin),
+        )
+        assert pub_seg.status_code == 200, pub_seg.text
+        assert any(i["id"] == seg.json()["id"] for i in pub_seg.json()["items"])
+        client.delete(
+            f"/api/v1/admin/assist-models/{seg.json()['id']}",
+            headers=_h(admin),
+        )
+
+        # segment 缺 decoder 应失败
+        bad_seg = client.post(
+            "/api/v1/admin/assist-models/upload",
+            headers=_h(admin),
+            data={"displayName": "Bad SAM", "kind": "segment"},
+            files={
+                "encoder": (
+                    "a.encoder.onnx",
+                    b"enc",
+                    "application/octet-stream",
+                ),
+            },
+        )
+        assert bad_seg.status_code == 422, bad_seg.text
 
     get_settings.cache_clear()
 

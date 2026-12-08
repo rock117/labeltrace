@@ -82,11 +82,14 @@ export function AssistModelsPanel() {
   const [editDefault, setEditDefault] = useState(false)
 
   const [addSource, setAddSource] = useState<AddSource>('upload')
+  const [uploadKind, setUploadKind] = useState<'detect' | 'segment'>('detect')
   const [displayName, setDisplayName] = useState('')
   const [description, setDescription] = useState('')
   const [enabled, setEnabled] = useState(true)
   const [isDefault, setIsDefault] = useState(false)
   const [file, setFile] = useState<File | null>(null)
+  const [encoderFile, setEncoderFile] = useState<File | null>(null)
+  const [decoderFile, setDecoderFile] = useState<File | null>(null)
 
   const [mlQ, setMlQ] = useState('')
   const [mlPage, setMlPage] = useState(0)
@@ -159,6 +162,9 @@ export function AssistModelsPanel() {
     setEnabled(true)
     setIsDefault(false)
     setFile(null)
+    setEncoderFile(null)
+    setDecoderFile(null)
+    setUploadKind('detect')
     setPickedMlId(null)
     setMlQ('')
   }
@@ -234,19 +240,40 @@ export function AssistModelsPanel() {
     await run('create', async () => {
       try {
         if (addSource === 'upload') {
-          if (!file) {
-            appToast.error('请选择权重文件')
-            return
-          }
-          const name = displayName.trim() || file.name.replace(/\.[^.]+$/, '')
-          if (!name) {
-            appToast.error('请填写名称')
-            return
-          }
           const fd = new FormData()
-          fd.append('file', file)
-          fd.append('displayName', name)
-          fd.append('kind', 'detect')
+          if (uploadKind === 'detect') {
+            if (!file) {
+              appToast.error('请选择权重文件')
+              return
+            }
+            const name =
+              displayName.trim() || file.name.replace(/\.[^.]+$/, '')
+            if (!name) {
+              appToast.error('请填写名称')
+              return
+            }
+            fd.append('file', file)
+            fd.append('displayName', name)
+            fd.append('kind', 'detect')
+          } else {
+            if (!encoderFile || !decoderFile) {
+              appToast.error('请同时选择 encoder 与 decoder（.onnx）')
+              return
+            }
+            const name =
+              displayName.trim() ||
+              encoderFile.name
+                .replace(/\.encoder\.onnx$/i, '')
+                .replace(/\.onnx$/i, '')
+            if (!name) {
+              appToast.error('请填写名称')
+              return
+            }
+            fd.append('encoder', encoderFile)
+            fd.append('decoder', decoderFile)
+            fd.append('displayName', name)
+            fd.append('kind', 'segment')
+          }
           fd.append('enabled', String(enabled))
           fd.append('isDefault', String(isDefault))
           if (description.trim()) fd.append('description', description.trim())
@@ -260,7 +287,9 @@ export function AssistModelsPanel() {
             const text = await res.text()
             throw new Error(text || res.statusText)
           }
-          appToast.success('已上传并登记')
+          appToast.success(
+            uploadKind === 'segment' ? '已上传分割模型' : '已上传并登记',
+          )
         } else {
           if (!pickedMlId) {
             appToast.error('请从模型库选择一项')
@@ -291,7 +320,11 @@ export function AssistModelsPanel() {
   }
 
   const canAdd =
-    addSource === 'upload' ? !!file : !!pickedMlId
+    addSource === 'upload'
+      ? uploadKind === 'detect'
+        ? !!file
+        : !!encoderFile && !!decoderFile
+      : !!pickedMlId
 
   return (
     <div>
@@ -299,7 +332,8 @@ export function AssistModelsPanel() {
         <div>
           <h1>模型管理</h1>
           <p>
-            智能标注目录：列表只含已添加项；添加时可上传文件，或从应用内训练/导入的模型库勾选引入。
+            智能标注目录：检测可上传单文件；分割（智能点选）须上传 SAM encoder+decoder 两个
+            .onnx；也可从应用内模型库引入检测权重。
           </p>
         </div>
       </div>
@@ -547,13 +581,39 @@ export function AssistModelsPanel() {
 
           {addSource === 'upload' ? (
             <div style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(
+                  [
+                    ['detect', '检测（YOLO）'],
+                    ['segment', '分割（SAM 点选）'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={
+                      uploadKind === id ? 'lt-btn lt-btn-primary' : 'lt-btn'
+                    }
+                    onClick={() => {
+                      setUploadKind(id)
+                      setFile(null)
+                      setEncoderFile(null)
+                      setDecoderFile(null)
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
                 <span>名称</span>
                 <input
                   className="lt-input"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="默认用文件名"
+                  placeholder={
+                    uploadKind === 'detect' ? '默认用文件名' : '默认用 encoder 名'
+                  }
                 />
               </label>
               <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
@@ -565,14 +625,50 @@ export function AssistModelsPanel() {
                   rows={2}
                 />
               </label>
-              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
-                <span>权重文件（.pt / .onnx）</span>
-                <input
-                  type="file"
-                  accept=".pt,.pth,.onnx"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
+              {uploadKind === 'detect' ? (
+                <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                  <span>权重文件（.pt / .onnx）</span>
+                  <input
+                    type="file"
+                    accept=".pt,.pth,.onnx"
+                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+              ) : (
+                <>
+                  <p
+                    style={{
+                      fontSize: 13,
+                      color: 'var(--lt-fg-muted)',
+                      margin: 0,
+                    }}
+                  >
+                    智能点选需要一对 ONNX：encoder + decoder（如
+                    sam2.1_hiera_tiny.encoder.onnx /
+                    sam2.1_hiera_tiny.decoder.onnx）。
+                  </p>
+                  <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                    <span>Encoder（.onnx）</span>
+                    <input
+                      type="file"
+                      accept=".onnx"
+                      onChange={(e) =>
+                        setEncoderFile(e.target.files?.[0] ?? null)
+                      }
+                    />
+                  </label>
+                  <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                    <span>Decoder（.onnx）</span>
+                    <input
+                      type="file"
+                      accept=".onnx"
+                      onChange={(e) =>
+                        setDecoderFile(e.target.files?.[0] ?? null)
+                      }
+                    />
+                  </label>
+                </>
+              )}
               <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
                 <label>
                   <input
@@ -588,7 +684,7 @@ export function AssistModelsPanel() {
                     checked={isDefault}
                     onChange={(e) => setIsDefault(e.target.checked)}
                   />{' '}
-                  设为检测默认
+                  设为该类型默认
                 </label>
               </div>
               <div>

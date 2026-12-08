@@ -152,7 +152,46 @@ def _resolve_detect_path(row: AssistModel) -> Path:
     return resolve_weight(raw, row.weight_url)
 
 
+def _decoder_blob_key(encoder_key: str) -> str:
+    """upload 约定：encoder key 旁同目录 decoder（.encoder. → .decoder. 或 sibling decoder.onnx）。"""
+    if ".encoder." in encoder_key:
+        return encoder_key.replace(".encoder.", ".decoder.", 1)
+    if "/" in encoder_key:
+        prefix, name = encoder_key.rsplit("/", 1)
+        stem = Path(name).stem
+        return f"{prefix}/{stem}.decoder.onnx"
+    stem = Path(encoder_key).stem
+    return f"{stem}.decoder.onnx"
+
+
 def _resolve_segment_paths(row: AssistModel) -> tuple[Path, Path]:
+    if row.storage_backend and row.storage_key:
+        enc_key = row.storage_key
+        dec_key = _decoder_blob_key(enc_key)
+        enc = _blob_local_path(
+            row.storage_backend,
+            enc_key,
+            catalog_id=row.id,
+            suffix=".onnx",
+        )
+        try:
+            dec = _blob_local_path(
+                row.storage_backend,
+                dec_key,
+                catalog_id=row.id,
+                suffix=".onnx",
+            )
+        except ValidationAppError as e:
+            logger.error(
+                "assist_segment_decoder_blob_missing catalog_id=%s key=%s",
+                row.id,
+                dec_key,
+            )
+            raise ValidationAppError(
+                f"辅助分割模型缺少 decoder 权重（Blob key={dec_key}）"
+            ) from e
+        return enc, dec
+
     raw = (row.weight_path or "").strip()
     if not raw:
         raise ValidationAppError(f"辅助模型 {row.display_name} 未配置权重路径")

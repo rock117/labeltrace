@@ -1,0 +1,182 @@
+import { Modal } from './Modal'
+import type { ProjectJob } from '../lib/types'
+
+const JOB_TYPE_LABELS: Record<string, string> = {
+  frame_extract: '抽帧',
+  server_ingest: '服务器入库',
+  yolo_import: 'YOLO 导入',
+  yolo_export: 'YOLO 导出',
+  model_train: '模型训练',
+  model_infer: '模型推测',
+  assist_batch: '批量预标',
+  video_classify_sample: '视频分类采样',
+  echo: '回声（测试）',
+}
+
+function typeLabel(t: string): string {
+  return JOB_TYPE_LABELS[t] || t
+}
+
+function statusLabel(s: string): string {
+  if (s === 'pending') return '排队'
+  if (s === 'running') return '进行中'
+  if (s === 'succeeded') return '完成'
+  if (s === 'failed') return '失败'
+  if (s === 'cancelled') return '已取消'
+  return s
+}
+
+function formatWhen(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString()
+}
+
+function prettyJson(v: unknown): string {
+  try {
+    return JSON.stringify(v ?? null, null, 2)
+  } catch {
+    return String(v)
+  }
+}
+
+type Props = {
+  open: boolean
+  job: ProjectJob | null
+  loading?: boolean
+  onClose: () => void
+}
+
+export function JobDetailModal({ open, job, loading, onClose }: Props) {
+  return (
+    <Modal
+      open={open}
+      title={job ? `任务详情 · ${typeLabel(job.job_type)}` : '任务详情'}
+      onClose={onClose}
+      wide
+      footer={
+        <button type="button" className="lt-btn" onClick={onClose}>
+          关闭
+        </button>
+      }
+    >
+      {loading && !job ? (
+        <p className="lt-muted">加载中…</p>
+      ) : !job ? (
+        <p className="lt-muted">暂无数据</p>
+      ) : (
+        <div style={{ display: 'grid', gap: '0.85rem' }}>
+          <dl
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '7rem 1fr',
+              gap: '0.35rem 0.75rem',
+              margin: 0,
+              fontSize: '0.9rem',
+            }}
+          >
+            <dt className="lt-muted">ID</dt>
+            <dd style={{ margin: 0, wordBreak: 'break-all' }}>{job.id}</dd>
+            <dt className="lt-muted">类型</dt>
+            <dd style={{ margin: 0 }}>
+              {typeLabel(job.job_type)}
+              <span className="lt-muted"> ({job.job_type})</span>
+            </dd>
+            <dt className="lt-muted">状态</dt>
+            <dd style={{ margin: 0 }}>
+              {statusLabel(job.status)}
+              {job.cancel_requested ? ' · 取消中' : ''}
+            </dd>
+            <dt className="lt-muted">进度</dt>
+            <dd style={{ margin: 0 }}>
+              {job.progress == null
+                ? '—'
+                : `${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`}
+            </dd>
+            <dt className="lt-muted">尝试</dt>
+            <dd style={{ margin: 0 }}>{job.attempt}</dd>
+            <dt className="lt-muted">项目</dt>
+            <dd style={{ margin: 0, wordBreak: 'break-all' }}>
+              {job.project_id || '—'}
+            </dd>
+            <dt className="lt-muted">发起人</dt>
+            <dd style={{ margin: 0, wordBreak: 'break-all' }}>
+              {job.created_by || '—'}
+            </dd>
+            <dt className="lt-muted">入队</dt>
+            <dd style={{ margin: 0 }}>{formatWhen(job.created_at)}</dd>
+            <dt className="lt-muted">开始</dt>
+            <dd style={{ margin: 0 }}>{formatWhen(job.started_at)}</dd>
+            <dt className="lt-muted">结束</dt>
+            <dd style={{ margin: 0 }}>{formatWhen(job.finished_at)}</dd>
+          </dl>
+
+          {job.error_message ? (
+            <div>
+              <div className="lt-muted" style={{ marginBottom: 4 }}>
+                错误
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: '0.6rem 0.75rem',
+                  background: 'var(--lt-surface-2, rgba(0,0,0,0.04))',
+                  borderRadius: 6,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  fontSize: '0.82rem',
+                }}
+              >
+                {job.error_message}
+              </pre>
+            </div>
+          ) : null}
+
+          <div>
+            <div className="lt-muted" style={{ marginBottom: 4 }}>
+              入队参数
+            </div>
+            <pre
+              style={{
+                margin: 0,
+                padding: '0.6rem 0.75rem',
+                background: 'var(--lt-surface-2, rgba(0,0,0,0.04))',
+                borderRadius: 6,
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+                fontSize: '0.82rem',
+                maxHeight: 280,
+                overflow: 'auto',
+              }}
+            >
+              {prettyJson(job.payload)}
+            </pre>
+          </div>
+
+          <div>
+            <div className="lt-muted" style={{ marginBottom: 4 }}>
+              结果
+            </div>
+            <pre
+              style={{
+                margin: 0,
+                padding: '0.6rem 0.75rem',
+                background: 'var(--lt-surface-2, rgba(0,0,0,0.04))',
+                borderRadius: 6,
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+                fontSize: '0.82rem',
+                maxHeight: 200,
+                overflow: 'auto',
+              }}
+            >
+              {prettyJson(job.result)}
+            </pre>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+export { JOB_TYPE_LABELS, typeLabel, statusLabel, formatWhen }

@@ -110,6 +110,7 @@ class PgJobBackend(JobBackend):
                     WITH candidate AS (
                       SELECT id FROM jobs
                       WHERE is_deleted = 0
+                        AND status <> 'cancelled'
                         AND (
                           status = 'pending'
                           OR (status = 'running' AND lease_until IS NOT NULL
@@ -129,7 +130,8 @@ class PgJobBackend(JobBackend):
                         error_message = NULL
                     FROM candidate
                     WHERE j.id = candidate.id
-                    RETURNING j.id, j.job_type, j.payload, j.attempt
+                    RETURNING j.id, j.job_type, j.payload, j.attempt,
+                              j.cancel_requested
                     """
                 ),
                 {
@@ -146,7 +148,18 @@ class PgJobBackend(JobBackend):
             job_type = row["job_type"]
             payload = dict(row["payload"] or {})
             attempt = row["attempt"]
+            cancel_requested = bool(row["cancel_requested"])
             tokens = bind_context(job_id=job_id)
+            if cancel_requested:
+                logger.info(
+                    "job_claim_cancel_finalize job_type=%s attempt=%s",
+                    job_type,
+                    attempt,
+                )
+                self._mark_cancelled(db, job_id)
+                db.close()
+                db = None  # type: ignore[assignment]
+                return True
             logger.info(
                 "job_claimed job_type=%s attempt=%s worker_id=%s",
                 job_type,
@@ -184,6 +197,10 @@ class PgJobBackend(JobBackend):
             if job is None:
                 logger.error("job_missing_after_run")
                 return
+            if job.cancel_requested or job.status == "cancelled":
+                self._mark_cancelled(db, job_id)
+                logger.info("job_cancelled_after_run job_type=%s", job_type)
+                return
             job.status = "succeeded"
             job.progress = 1.0
             job.result = result or {}
@@ -195,9 +212,27 @@ class PgJobBackend(JobBackend):
         except Exception as exc:
             logger.exception("job_failed job_type=%s", job_type)
             db.rollback()
+            job = db.get(Job, job_id)
+            if job is not None and (
+                job.cancel_requested or job.status == "cancelled"
+            ):
+                self._mark_cancelled(db, job_id)
+                return
             self._mark_failed(db, job_id, str(exc))
         finally:
             db.close()
+
+    def _mark_cancelled(self, db: Any, job_id: UUID) -> None:
+        job = db.get(Job, job_id)
+        if job is None:
+            logger.error("job_mark_cancelled_missing job_id=%s", job_id)
+            return
+        job.status = "cancelled"
+        job.cancel_requested = False
+        job.finished_at = datetime.now(timezone.utc)
+        job.locked_by = None
+        job.lease_until = None
+        db.commit()
 
     def _mark_failed(self, db: Any, job_id: UUID, message: str) -> None:
         job = db.get(Job, job_id)

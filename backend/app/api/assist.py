@@ -304,6 +304,8 @@ def create_batch(
             "iou": body.iou,
             "model_id": body.model_id,
         },
+        project_id=ds.project_id,
+        created_by=user.id,
     )
     logger.info(
         "assist_batch_enqueued dataset_id=%s job_id=%s n=%s",

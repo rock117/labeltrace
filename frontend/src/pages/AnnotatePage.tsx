@@ -58,7 +58,7 @@ import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { Modal } from '../components/Modal'
 import { RequireProject } from '../components/RequireProject'
 import { useAppStore } from '../store/appStore'
-import { appConfirm } from '../store/dialogStore'
+import { appAlert, appConfirm } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import { logError } from '../lib/log'
 import {
@@ -207,6 +207,7 @@ function AnnotateInner() {
   const shapesRef = useRef<AnnotationShape[]>([])
   const dirtyRef = useRef(false)
   const selectedShapeRef = useRef<number | null>(null)
+  const batchPollTokenRef = useRef(0)
   const datasetRef = useRef<Dataset | null>(null)
   const assetRef = useRef<Asset | null>(null)
   const editLockedRef = useRef(editLocked)
@@ -1505,9 +1506,13 @@ function AnnotateInner() {
         setAssistSuggestion(sug)
         setAssistFlags((f) => ({ ...f, [asset.id]: true }))
         setSidePanelTab('assist')
-        appToast.success(
-          sug.items.length ? `本图建议 ${sug.items.length} 条` : '无检测结果',
-        )
+        await appAlert({
+          title: '本图建议完成',
+          description: sug.items.length
+            ? `检测到 ${sug.items.length} 条建议，可在右侧「建议」面板查看与采纳。`
+            : '未检测到目标。',
+          confirmLabel: '知道了',
+        })
       } catch (e) {
         logError('assist_suggest_image_failed', e, {
           datasetId: dataset.id,
@@ -1616,9 +1621,10 @@ function AnnotateInner() {
 
   const submitBatch = () => {
     if (!dataset?.id || editLocked) return
+    const dsId = dataset.id
     void run('assist-batch', async () => {
       try {
-        const r = await startAssistBatch(dataset.id, {
+        const r = await startAssistBatch(dsId, {
           scope: 'unlabeled',
           conf: batchConf,
           iou: batchIou,
@@ -1626,9 +1632,73 @@ function AnnotateInner() {
           modelId: detectModelId || null,
         })
         setBatchOpen(false)
-        appToast.success(`已入队批量预标 ${r.assetCount} 张`)
+        appToast.success(`已入队批量预标 ${r.assetCount} 张，完成后将弹窗提醒`)
+        const token = ++batchPollTokenRef.current
+        void (async () => {
+          type JobPoll = {
+            status: string
+            result: Record<string, unknown> | null
+            error_message: string | null
+          }
+          try {
+            let job: JobPoll | null = null
+            for (let i = 0; i < 240; i++) {
+              if (token !== batchPollTokenRef.current) return
+              job = await api<JobPoll>(`/v1/jobs/${r.jobId}`)
+              if (
+                job.status === 'succeeded' ||
+                job.status === 'failed' ||
+                job.status === 'cancelled'
+              ) {
+                break
+              }
+              await new Promise((res) => setTimeout(res, 1500))
+            }
+            if (token !== batchPollTokenRef.current || !job) return
+            if (job.status === 'succeeded') {
+              const done = Number(job.result?.done ?? 0)
+              const failed = Number(job.result?.failed ?? 0)
+              const total = Number(job.result?.total ?? r.assetCount)
+              await appAlert({
+                title: '批量预标完成',
+                description: `成功 ${done} 张，失败 ${failed} 张，共 ${total} 张。可在缩略图上查看建议标记并打开「建议」面板采纳。`,
+                confirmLabel: '知道了',
+              })
+              if (token !== batchPollTokenRef.current) return
+              const ids = members.map((m) => m.asset_id)
+              if (ids.length) {
+                try {
+                  const flags = await assistSuggestionFlags(dsId, ids)
+                  if (token === batchPollTokenRef.current) setAssistFlags(flags)
+                } catch (err) {
+                  logError('assist_flags_after_batch_failed', err, {
+                    datasetId: dsId,
+                  })
+                }
+              }
+              if (asset?.id) await reloadAssist()
+            } else if (job.status === 'cancelled') {
+              await appAlert({
+                title: '批量预标已取消',
+                description: '任务未跑完即被取消。',
+                confirmLabel: '知道了',
+              })
+            } else {
+              await appAlert({
+                title: '批量预标失败',
+                description: job.error_message || '任务失败或超时，请到「任务」页查看详情。',
+                confirmLabel: '知道了',
+              })
+            }
+          } catch (err) {
+            logError('assist_batch_poll_failed', err, {
+              datasetId: dsId,
+              jobId: r.jobId,
+            })
+          }
+        })()
       } catch (e) {
-        logError('assist_batch_failed', e, { datasetId: dataset.id })
+        logError('assist_batch_failed', e, { datasetId: dsId })
         appToast.error(formatError(e))
       }
     })

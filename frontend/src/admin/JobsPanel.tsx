@@ -1,0 +1,341 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '../lib/api'
+import type { ProjectJob, ProjectJobsPage } from '../lib/types'
+import { logError } from '../lib/log'
+import { formatError } from '../hooks/useAsync'
+import { useActionPending } from '../hooks/useActionPending'
+import { appToast } from '../store/toastStore'
+import { ListPager } from '../components/ListPager'
+import { LoadingBlock, StateBlock } from '../components/StateBlock'
+import {
+  JobDetailModal,
+  JOB_TYPE_LABELS,
+  formatWhen,
+  statusLabel,
+  typeLabel,
+} from '../components/JobDetailModal'
+
+const PAGE = 40
+
+function formatDuration(job: ProjectJob, nowMs: number): string {
+  if (!job.started_at) return '—'
+  const start = new Date(job.started_at).getTime()
+  if (Number.isNaN(start)) return '—'
+  const end = job.finished_at
+    ? new Date(job.finished_at).getTime()
+    : job.status === 'running' || job.cancel_requested
+      ? nowMs
+      : start
+  if (Number.isNaN(end) || end < start) return '—'
+  const sec = Math.floor((end - start) / 1000)
+  if (sec < 60) return `${sec}s`
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  if (m < 60) return `${m}m ${s}s`
+  const h = Math.floor(m / 60)
+  return `${h}h ${m % 60}m`
+}
+
+function progressText(job: ProjectJob): string {
+  if (job.cancel_requested && job.status === 'running') return '取消中…'
+  if (job.progress == null) {
+    if (job.status === 'succeeded') return '100%'
+    if (job.status === 'running') return '…'
+    return '—'
+  }
+  return `${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`
+}
+
+export function JobsPanel() {
+  const { is, run } = useActionPending()
+  const [page, setPage] = useState(0)
+  const [total, setTotal] = useState(0)
+  const [items, setItems] = useState<ProjectJob[]>([])
+  const [loading, setLoading] = useState(true)
+  const [statusFilter, setStatusFilter] = useState('')
+  const [typeFilter, setTypeFilter] = useState('')
+  const [projectFilter, setProjectFilter] = useState('')
+  const [orphanOnly, setOrphanOnly] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [detail, setDetail] = useState<ProjectJob | null>(null)
+  const [detailOpen, setDetailOpen] = useState(false)
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE))
+
+  const reload = useCallback(
+    async (pageIndex = 0, quiet = false) => {
+      if (!quiet) setLoading(true)
+      try {
+        const qs = new URLSearchParams({
+          limit: String(PAGE),
+          offset: String(pageIndex * PAGE),
+        })
+        if (statusFilter) qs.set('status', statusFilter)
+        if (typeFilter) qs.set('job_type', typeFilter)
+        if (orphanOnly) qs.set('orphan_only', 'true')
+        else if (projectFilter.trim()) qs.set('project_id', projectFilter.trim())
+        const data = await api<ProjectJobsPage>(`/v1/admin/jobs?${qs}`)
+        setItems(data.items)
+        setTotal(data.total)
+        setPage(pageIndex)
+      } catch (e) {
+        logError('admin_jobs_failed', e)
+        appToast.error(formatError(e))
+        setItems([])
+        setTotal(0)
+      } finally {
+        if (!quiet) setLoading(false)
+      }
+    },
+    [statusFilter, typeFilter, projectFilter, orphanOnly],
+  )
+
+  useEffect(() => {
+    void reload(0)
+  }, [reload])
+
+  useEffect(() => {
+    const active = items.some(
+      (j) => j.status === 'pending' || j.status === 'running',
+    )
+    if (!active) return
+    const t = window.setInterval(() => {
+      setNowMs(Date.now())
+      void reload(page, true)
+    }, 2000)
+    return () => window.clearInterval(t)
+  }, [items, page, reload])
+
+  const openDetail = (job: ProjectJob) => {
+    void run(`detail:${job.id}`, async () => {
+      try {
+        setDetailOpen(true)
+        setDetail(job)
+        const full = await api<ProjectJob>(`/v1/admin/jobs/${job.id}`)
+        setDetail(full)
+      } catch (e) {
+        logError('admin_job_detail_failed', e)
+        appToast.error(formatError(e))
+        setDetailOpen(false)
+        setDetail(null)
+      }
+    })
+  }
+
+  const onCancel = (job: ProjectJob) => {
+    void run(`cancel:${job.id}`, async () => {
+      try {
+        await api(`/v1/admin/jobs/${job.id}/cancel`, { method: 'POST' })
+        appToast.success('已请求取消')
+        await reload(page, true)
+      } catch (e) {
+        logError('admin_job_cancel_failed', e)
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const onRetry = (job: ProjectJob) => {
+    void run(`retry:${job.id}`, async () => {
+      try {
+        await api(`/v1/admin/jobs/${job.id}/retry`, { method: 'POST' })
+        appToast.success('已重新入队')
+        await reload(0, true)
+      } catch (e) {
+        logError('admin_job_retry_failed', e)
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  return (
+    <div>
+      <div className="lt-page-head">
+        <div>
+          <h1>任务</h1>
+          <p>全站后台任务（含无项目归属的历史行）。可查看参数、取消或重试。</p>
+        </div>
+      </div>
+
+      <section className="lt-panel" style={{ padding: '0.85rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.65rem',
+            alignItems: 'center',
+            marginBottom: '0.75rem',
+          }}
+        >
+          <label>
+            状态{' '}
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="">全部</option>
+              <option value="pending">排队</option>
+              <option value="running">进行中</option>
+              <option value="succeeded">完成</option>
+              <option value="failed">失败</option>
+              <option value="cancelled">已取消</option>
+            </select>
+          </label>
+          <label>
+            类型{' '}
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
+              <option value="">全部</option>
+              {Object.entries(JOB_TYPE_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            项目 ID{' '}
+            <input
+              className="lt-input"
+              value={projectFilter}
+              disabled={orphanOnly}
+              onChange={(e) => setProjectFilter(e.target.value)}
+              placeholder="UUID"
+              style={{ width: 220, marginLeft: 4 }}
+            />
+          </label>
+          <label style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
+            <input
+              type="checkbox"
+              checked={orphanOnly}
+              onChange={(e) => setOrphanOnly(e.target.checked)}
+            />
+            仅无归属
+          </label>
+        </div>
+
+        {loading && total === 0 ? (
+          <LoadingBlock />
+        ) : total === 0 ? (
+          <StateBlock title="暂无任务" description="调整筛选后再试。" />
+        ) : (
+          <>
+            <ListPager
+              page={page}
+              pageCount={pageCount}
+              total={total}
+              pending={loading}
+              unit="个"
+              onPrev={() => void reload(page - 1)}
+              onNext={() => void reload(page + 1)}
+            />
+            <div className="lt-table-wrap">
+              <table className="lt-table">
+                <thead>
+                  <tr>
+                    <th>类型</th>
+                    <th>状态</th>
+                    <th>进度</th>
+                    <th>时长</th>
+                    <th>项目</th>
+                    <th>发起人</th>
+                    <th>入队</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((j) => {
+                    const canCancel =
+                      (j.status === 'pending' || j.status === 'running') &&
+                      !j.cancel_requested
+                    const canRetry =
+                      j.status === 'failed' || j.status === 'cancelled'
+                    return (
+                      <tr key={j.id}>
+                        <td style={{ fontWeight: 600 }}>{typeLabel(j.job_type)}</td>
+                        <td>
+                          {statusLabel(j.status)}
+                          {j.error_message ? (
+                            <div
+                              className="lt-muted"
+                              style={{ fontSize: '0.8rem', maxWidth: 200 }}
+                              title={j.error_message}
+                            >
+                              {j.error_message.slice(0, 60)}
+                              {j.error_message.length > 60 ? '…' : ''}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td>{progressText(j)}</td>
+                        <td>{formatDuration(j, nowMs)}</td>
+                        <td
+                          className="lt-muted"
+                          style={{ fontSize: '0.8rem', maxWidth: 120 }}
+                          title={j.project_id || undefined}
+                        >
+                          {j.project_id ? `${j.project_id.slice(0, 8)}…` : '—'}
+                        </td>
+                        <td
+                          className="lt-muted"
+                          style={{ fontSize: '0.8rem', maxWidth: 100 }}
+                          title={j.created_by || undefined}
+                        >
+                          {j.created_by ? `${j.created_by.slice(0, 8)}…` : '—'}
+                        </td>
+                        <td>{formatWhen(j.created_at)}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="lt-btn lt-btn-ghost"
+                              disabled={is(`detail:${j.id}`)}
+                              onClick={() => openDetail(j)}
+                            >
+                              {is(`detail:${j.id}`) ? '加载…' : '详情'}
+                            </button>
+                            {canCancel ? (
+                              <button
+                                type="button"
+                                className="lt-btn lt-btn-ghost"
+                                disabled={is(`cancel:${j.id}`)}
+                                onClick={() => onCancel(j)}
+                              >
+                                {is(`cancel:${j.id}`) ? '处理中…' : '取消'}
+                              </button>
+                            ) : null}
+                            {canRetry ? (
+                              <button
+                                type="button"
+                                className="lt-btn lt-btn-ghost"
+                                disabled={is(`retry:${j.id}`)}
+                                onClick={() => onRetry(j)}
+                              >
+                                {is(`retry:${j.id}`) ? '处理中…' : '重试'}
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+
+      <JobDetailModal
+        open={detailOpen}
+        job={detail}
+        loading={detail != null && is(`detail:${detail.id}`)}
+        onClose={() => {
+          setDetailOpen(false)
+          setDetail(null)
+        }}
+      />
+    </div>
+  )
+}

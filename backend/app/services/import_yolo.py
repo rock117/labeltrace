@@ -779,6 +779,8 @@ def create_dataset_import(
         db,
         "yolo_import",
         {"import_id": str(imp.id), "profile": resolved},
+        project_id=project_id,
+        created_by=user_id,
     )
     imp.job_id = job.id
     db.commit()

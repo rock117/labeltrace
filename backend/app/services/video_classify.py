@@ -260,6 +260,8 @@ def enqueue_sample(
         db,
         "video_classify_sample",
         {"segment_id": str(row.id)},
+        project_id=ds.project_id,
+        created_by=user_id,
     )
     row.job_id = job.id
     db.commit()

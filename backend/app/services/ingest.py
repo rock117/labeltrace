@@ -526,7 +526,13 @@ def create_ingest_run(
     db.commit()
     db.refresh(run)
 
-    job = enqueue_job(db, "server_ingest", {"ingest_id": str(run.id)})
+    job = enqueue_job(
+        db,
+        "server_ingest",
+        {"ingest_id": str(run.id)},
+        project_id=project_id,
+        created_by=user_id,
+    )
     run.job_id = job.id
     db.commit()
     db.refresh(run)

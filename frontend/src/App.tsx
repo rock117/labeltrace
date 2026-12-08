@@ -18,10 +18,12 @@ import { ModelsPage } from './pages/ModelsPage'
 import { InferListPage } from './pages/InferListPage'
 import { InferNewPage } from './pages/InferNewPage'
 import { InferDetailPage } from './pages/InferDetailPage'
+import { JobsPage } from './pages/JobsPage'
 import {
   AdminShell,
   AssetsPanel,
   AssistModelsPanel,
+  JobsPanel,
   RowsPanel,
   UsersPanel,
 } from './admin'
@@ -45,6 +47,7 @@ export default function App() {
           <Route path="users" element={<UsersPanel />} />
           <Route path="assets" element={<AssetsPanel />} />
           <Route path="assist-models" element={<AssistModelsPanel />} />
+          <Route path="jobs" element={<JobsPanel />} />
           <Route path="rows" element={<RowsPanel />} />
           <Route path="*" element={<Navigate to="users" replace />} />
         </Route>
@@ -65,6 +68,7 @@ export default function App() {
           <Route path="infer/new" element={<InferNewPage />} />
           <Route path="infer/:runId" element={<InferDetailPage />} />
           <Route path="infer" element={<InferListPage />} />
+          <Route path="jobs" element={<JobsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

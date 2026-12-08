@@ -14,14 +14,22 @@
 - **THEN** 持久化成功；后续读取返回该描述
 
 ### Requirement: 上传权重登记
-平台超管 MUST 能通过上传权重文件登记 detect 类目录项（至少支持 `.pt` / `.onnx`）。上传 MUST 经 BlobStore（或受控写入辅助权重存储），MUST NOT 要求运维手工把文件拷到任意盘符后再填绝对路径（路径填报方式仍可保留为另一来源）。
+平台超管 MUST 能通过上传权重文件登记 detect 类目录项（至少支持 `.pt` / `.onnx`），以及 segment（智能点选）类目录项（须同时上传 encoder 与 decoder 两个 `.onnx`）。上传 MUST 经 BlobStore（或受控写入辅助权重存储），MUST NOT 要求运维手工把文件拷到任意盘符后再填绝对路径（路径填报方式仍可保留为另一来源）。
 
 #### Scenario: 上传 pt 并启用
 - **WHEN** 超管上传合法 `.pt` 文件并设为启用 detect 项
 - **THEN** 目录项创建成功；标注台 detect 列表可见该项；本图建议选用该 id 时加载所传权重
 
+#### Scenario: 上传 SAM 双文件并启用
+- **WHEN** 超管同时上传合法 encoder/decoder `.onnx` 并设为启用 segment 项
+- **THEN** 目录项创建成功；标注台 segment 列表可见该项；智能点选选用该 id 时可解析两套权重
+
 #### Scenario: 非法后缀拒绝
 - **WHEN** 超管上传非允许后缀的文件作为检测权重
+- **THEN** 请求失败，不创建目录项
+
+#### Scenario: 分割缺 decoder 拒绝
+- **WHEN** 超管以 kind=segment 上传但未提供 decoder
 - **THEN** 请求失败，不创建目录项
 
 ### Requirement: 从项目模型引入

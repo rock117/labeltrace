@@ -485,3 +485,31 @@ export type PredictionsPage = {
   limit: number
   offset: number
 }
+
+export type ProjectJob = {
+  id: string
+  job_type: string
+  status: string
+  progress: number | null
+  error_message: string | null
+  project_id: string | null
+  created_by: string | null
+  cancel_requested: boolean
+  attempt: number
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  updated_at: string
+  /** 工作区 API 返回；超管台可不返回 */
+  can_manage?: boolean
+  result?: Record<string, unknown> | null
+  /** 详情接口返回；列表可为 null */
+  payload?: Record<string, unknown> | null
+}
+
+export type ProjectJobsPage = {
+  items: ProjectJob[]
+  total: number
+  limit: number
+  offset: number
+}

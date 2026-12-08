@@ -9,6 +9,11 @@
 - 部署：api 同容器内跑 poller（可不拆 worker）；**不用 Redis**。
 - HTTP：`POST /api/v1/jobs` 立即返回 `job_id`；`GET /api/v1/jobs/{id}` 轮询。
 - 失败：`status=failed` + `error_message`，并打 error 日志（含 `job_id` / `job_type`）。
+- 归属：工作区入队写入 `project_id` + `created_by`；成员在侧栏「任务」用
+  `GET/POST /api/v1/projects/{id}/jobs…` 列表、取消、重试（重试=新 job）。
+  权限：owner 管本项目全部；annotator 仅自己发起的；viewer 只读（以 `can_manage` 为准）。
+- 超管：`/api/v1/admin/jobs…` 全站列表（含无归属）；后台「任务」页可取消/重试任意任务。
+- 取消：pending 立即 `cancelled`；running 置 `cancel_requested`，claim/收尾时落 cancelled。
 
 ## 日后：独立 worker（仍可用 pg）
 

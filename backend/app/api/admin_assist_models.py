@@ -371,11 +371,20 @@ def list_ml_models_pickable(
     )
 
 
+def _read_upload(file: UploadFile, *, label: str) -> tuple[str, bytes]:
+    name = Path(file.filename or "weight.bin").name
+    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise ValidationAppError(f"{label}过大（上限 512MB）")
+    if not raw:
+        raise ValidationAppError(f"{label}为空")
+    return name, raw
+
+
 @router.post("/assist-models/upload", response_model=AssistModelOut)
 def upload_assist_model(
     actor: Annotated[CurrentUser, Depends(require_platform_admin)],
     db: Annotated[Session, Depends(get_db)],
-    file: UploadFile = File(),
     display_name: str = Form(alias="displayName"),
     slug: str | None = Form(None),
     description: str | None = Form(None),
@@ -383,36 +392,68 @@ def upload_assist_model(
     enabled: bool = Form(True),
     is_default: bool = Form(False, alias="isDefault"),
     sort_order: int = Form(0, alias="sortOrder"),
+    # detect：单文件；segment：encoder + decoder 双 ONNX
+    file: UploadFile | None = File(None),
+    encoder: UploadFile | None = File(None),
+    decoder: UploadFile | None = File(None),
 ) -> AssistModelOut:
-    if kind != "detect":
-        raise ValidationAppError("P0 仅支持上传 detect 单文件权重")
-    name = Path(file.filename or "weight.bin").name
-    suffix = Path(name).suffix.lower()
-    if suffix not in DETECT_UPLOAD_SUFFIXES:
-        raise ValidationAppError("仅支持 .pt / .pth / .onnx")
-    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
-    if len(raw) > MAX_UPLOAD_BYTES:
-        raise ValidationAppError("权重文件过大（上限 512MB）")
-    if not raw:
-        raise ValidationAppError("空文件")
-    disp = (display_name or name).strip()
-    if not disp:
-        raise ValidationAppError("名称不能为空")
+    disp = (display_name or "").strip()
     mid = uuid4()
     backend = get_settings().blob_backend
-    key = f"assist_models/{mid}/{name}"
     store = get_blob_store(backend)
-    store.put(key, raw, content_type="application/octet-stream")
+
+    if kind == "detect":
+        if file is None:
+            raise ValidationAppError("检测模型请上传权重文件（file）")
+        name, raw = _read_upload(file, label="权重文件")
+        suffix = Path(name).suffix.lower()
+        if suffix not in DETECT_UPLOAD_SUFFIXES:
+            raise ValidationAppError("检测权重仅支持 .pt / .pth / .onnx")
+        if not disp:
+            disp = Path(name).stem or name
+        key = f"assist_models/{mid}/{name}"
+        store.put(key, raw, content_type="application/octet-stream")
+        weight_path = name
+        storage_key = key
+        nbytes = len(raw)
+    elif kind == "segment":
+        if encoder is None or decoder is None:
+            raise ValidationAppError("分割模型须同时上传 encoder 与 decoder（.onnx）")
+        enc_name, enc_raw = _read_upload(encoder, label="encoder")
+        dec_name, dec_raw = _read_upload(decoder, label="decoder")
+        if Path(enc_name).suffix.lower() != ".onnx":
+            raise ValidationAppError("encoder 须为 .onnx")
+        if Path(dec_name).suffix.lower() != ".onnx":
+            raise ValidationAppError("decoder 须为 .onnx")
+        if not disp:
+            # 优先从 encoder 文件名抽 stem：xxx.encoder.onnx → xxx
+            stem = enc_name
+            if stem.endswith(".encoder.onnx"):
+                stem = stem[: -len(".encoder.onnx")]
+            else:
+                stem = Path(enc_name).stem
+            disp = stem or "sam"
+        stem_safe = re.sub(r"[^a-zA-Z0-9_-]+", "-", disp.strip().lower()).strip("-") or "sam"
+        enc_key = f"assist_models/{mid}/{stem_safe}.encoder.onnx"
+        dec_key = f"assist_models/{mid}/{stem_safe}.decoder.onnx"
+        store.put(enc_key, enc_raw, content_type="application/octet-stream")
+        store.put(dec_key, dec_raw, content_type="application/octet-stream")
+        weight_path = f"{stem_safe}.encoder.onnx"
+        storage_key = enc_key
+        nbytes = len(enc_raw) + len(dec_raw)
+    else:
+        raise ValidationAppError("kind 须为 detect 或 segment")
+
     row = AssistModel(
         id=mid,
         slug=_validate_slug(slug) if slug and slug.strip() else _auto_slug(disp),
         display_name=disp,
         kind=kind,
-        weight_path=name,
+        weight_path=weight_path,
         description=(description or "").strip() or None,
         source="upload",
         storage_backend=backend,
-        storage_key=key,
+        storage_key=storage_key,
         enabled=enabled,
         is_default=is_default,
         sort_order=sort_order,
@@ -428,7 +469,11 @@ def upload_assist_model(
         raise ConflictError("slug 已存在或默认项冲突") from e
     db.refresh(row)
     logger.info(
-        "assist_model_uploaded id=%s bytes=%s actor=%s", mid, len(raw), actor.id
+        "assist_model_uploaded id=%s kind=%s bytes=%s actor=%s",
+        mid,
+        kind,
+        nbytes,
+        actor.id,
     )
     return _out(row)
 

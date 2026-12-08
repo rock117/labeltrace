@@ -40,6 +40,7 @@ const nav: NavEntry[] = [
       { to: '/infer/new', label: '新建推测' },
     ],
   },
+  { to: '/jobs', label: '任务' },
 ]
 
 /** 设备级侧栏分组展开偏好（与项目/会话无关） */
