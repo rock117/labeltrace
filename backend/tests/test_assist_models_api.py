@@ -1,0 +1,171 @@
+"""辅助模型目录 Admin CRUD + 标注可读列表 + modelId 校验。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.db.session import SessionLocal
+from app.main import app
+from app.models.user import User
+
+
+def _h(u: str) -> dict[str, str]:
+    return {"X-User-Id": u}
+
+
+def _promote(username: str) -> None:
+    db = SessionLocal()
+    try:
+        user = db.scalar(select(User).where(User.username == username))
+        assert user is not None
+        user.is_platform_admin = True
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_admin_crud_and_public_list(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    wt = tmp_path / "y.pt"
+    wt.write_bytes(b"x" * 16)
+    admin = f"am-admin-{uuid4().hex[:8]}"
+    outsider = f"am-out-{uuid4().hex[:8]}"
+
+    with TestClient(app) as client:
+        assert (
+            client.post(
+                "/api/v1/projects", json={"name": "a"}, headers=_h(admin)
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/v1/projects", json={"name": "b"}, headers=_h(outsider)
+            ).status_code
+            == 201
+        )
+        _promote(admin)
+
+        denied = client.post(
+            "/api/v1/admin/assist-models",
+            headers=_h(outsider),
+            json={
+                "slug": f"s-{uuid4().hex[:6]}",
+                "displayName": "Nope",
+                "kind": "detect",
+                "weightPath": str(wt),
+            },
+        )
+        assert denied.status_code == 403, denied.text
+
+        created = client.post(
+            "/api/v1/admin/assist-models",
+            headers=_h(admin),
+            json={
+                "slug": f"det-{uuid4().hex[:6]}",
+                "displayName": "YOLO A",
+                "kind": "detect",
+                "weightPath": str(wt),
+                "enabled": True,
+                "isDefault": True,
+            },
+        )
+        assert created.status_code == 200, created.text
+        mid = created.json()["id"]
+
+        listed = client.get(
+            "/api/v1/admin/assist-models?limit=40&offset=0",
+            headers=_h(admin),
+        )
+        assert listed.status_code == 200, listed.text
+        assert any(i["id"] == mid for i in listed.json()["items"])
+
+        pub = client.get(
+            "/api/v1/assist-models?kind=detect&limit=40&offset=0",
+            headers=_h(admin),
+        )
+        assert pub.status_code == 200, pub.text
+        items = pub.json()["items"]
+        assert any(i["id"] == mid for i in items)
+        hit = next(i for i in items if i["id"] == mid)
+        assert "weight_path" not in hit
+        assert hit["weight_label"] == wt.name
+
+        patched = client.patch(
+            f"/api/v1/admin/assist-models/{mid}",
+            headers=_h(admin),
+            json={"enabled": False},
+        )
+        assert patched.status_code == 200, patched.text
+        pub2 = client.get(
+            "/api/v1/assist-models?kind=detect",
+            headers=_h(admin),
+        )
+        assert all(i["id"] != mid for i in pub2.json()["items"])
+
+        client.patch(
+            f"/api/v1/admin/assist-models/{mid}",
+            headers=_h(admin),
+            json={"enabled": True},
+        )
+        deleted = client.delete(
+            f"/api/v1/admin/assist-models/{mid}",
+            headers=_h(admin),
+        )
+        assert deleted.status_code == 200, deleted.text
+
+    get_settings.cache_clear()
+
+
+def test_suggest_rejects_bad_model_id(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
+    monkeypatch.setenv("ASSIST_DETECT_MODEL_URL", "")
+    from app.assist.detector import reset_assist_detector_cache
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    reset_assist_detector_cache()
+
+    png = b"\x89PNG\r\n\x1a\n" + b"\x05" * 48
+    user = f"sug-{uuid4().hex[:6]}"
+    with TestClient(app) as client:
+        pid = client.post(
+            "/api/v1/projects", json={"name": "p"}, headers=_h(user)
+        ).json()["id"]
+        lib = client.post(
+            f"/api/v1/projects/{pid}/libraries",
+            json={"name": "L"},
+            headers=_h(user),
+        ).json()["id"]
+        asset = client.post(
+            f"/api/v1/libraries/{lib}/assets",
+            headers=_h(user),
+            files={"file": ("a.png", png, "image/png")},
+        ).json()["id"]
+        ds = client.post(
+            f"/api/v1/projects/{pid}/datasets",
+            json={"name": "D", "enabled_annotation_types": ["rect"]},
+            headers=_h(user),
+        ).json()["id"]
+        client.post(
+            f"/api/v1/datasets/{ds}/assets",
+            json={"asset_ids": [asset]},
+            headers=_h(user),
+        )
+        r = client.post(
+            f"/api/v1/datasets/{ds}/assist/suggest-image",
+            headers=_h(user),
+            json={"assetId": asset, "modelId": str(uuid4())},
+        )
+        assert r.status_code == 422, r.text
+        detail = r.json().get("detail", "")
+        assert any(x in detail for x in ("模型", "不存在", "未启用")), detail
+    get_settings.cache_clear()
+    reset_assist_detector_cache()

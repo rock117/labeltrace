@@ -10,9 +10,12 @@ import { logWarn } from './log'
  *   │     └── current → Project（当前选中的素材库节点）
  *   │           └── video → Project（library_id 约束）
  *   │                 └── extractJobId → video
- *   └── dataset → Project
- *         ├── assetId（标注上次成员）
- *         └── versionId → Dataset
+ *   ├── dataset → Project
+ *   │     ├── assetId（标注上次成员）
+ *   │     └── versionId → Dataset
+ *   └── assist → Project（标注台 AI 选型）
+ *         ├── detectModelId
+ *         └── segmentModelId
  *
  * labeltrace.project = {
  *   id, name,
@@ -23,7 +26,8 @@ import { logWarn } from './log'
  *       video: { id, name, extractJobId } | null
  *     } | null
  *   },
- *   dataset: { id, name, assetId, versionId } | null
+ *   dataset: { id, name, assetId, versionId } | null,
+ *   assist: { detectModelId, segmentModelId } | null
  * }
  *
  * 非项目域：
@@ -73,15 +77,26 @@ export type WorkspaceDataset = {
   versionId: string | null
 }
 
+/** 标注台 AI 辅助选型（换项目清空） */
+export type WorkspaceAssist = {
+  detectModelId: string | null
+  segmentModelId: string | null
+}
+
 export type WorkspaceProject = {
   id: string
   name: string
   library: WorkspaceLibrary
   dataset: WorkspaceDataset | null
+  assist: WorkspaceAssist | null
 }
 
 function emptyLibrary(): WorkspaceLibrary {
   return { browseKind: 'video', current: null }
+}
+
+function emptyAssist(): WorkspaceAssist {
+  return { detectModelId: null, segmentModelId: null }
 }
 
 function emptyProject(id: string, name: string): WorkspaceProject {
@@ -90,6 +105,7 @@ function emptyProject(id: string, name: string): WorkspaceProject {
     name,
     library: emptyLibrary(),
     dataset: null,
+    assist: null,
   }
 }
 
@@ -133,6 +149,24 @@ function asDataset(v: unknown): WorkspaceDataset | null {
     assetId: typeof o.assetId === 'string' && o.assetId ? o.assetId : null,
     versionId:
       typeof o.versionId === 'string' && o.versionId ? o.versionId : null,
+  }
+}
+
+function asAssist(v: unknown): WorkspaceAssist | null {
+  if (!v || typeof v !== 'object') return null
+  const o = v as {
+    detectModelId?: unknown
+    segmentModelId?: unknown
+  }
+  return {
+    detectModelId:
+      typeof o.detectModelId === 'string' && o.detectModelId
+        ? o.detectModelId
+        : null,
+    segmentModelId:
+      typeof o.segmentModelId === 'string' && o.segmentModelId
+        ? o.segmentModelId
+        : null,
   }
 }
 
@@ -186,8 +220,9 @@ function normalizeFromAny(raw: unknown): WorkspaceProject | null {
   }
 
   const dataset = asDataset(o.dataset)
+  const assist = asAssist(o.assist)
 
-  return { id: o.id, name, library, dataset }
+  return { id: o.id, name, library, dataset, assist }
 }
 
 function migrateLegacyFlat(): WorkspaceProject | null {
@@ -211,6 +246,7 @@ function migrateLegacyFlat(): WorkspaceProject | null {
     dataset: datasetId
       ? { id: datasetId, name: '', assetId: null, versionId: null }
       : null,
+    assist: null,
   }
   // 旧 extractJobId 无 video 无法可靠挂靠，丢弃（进素材库选视频后会重新写入）
   void localStorage.getItem(LEGACY_FLAT.extractJobId)
@@ -491,6 +527,33 @@ export function setStoredBrowseKind(
   }))
 }
 
+export function getStoredAssist(): WorkspaceAssist | null {
+  return readWorkspaceProject()?.assist ?? null
+}
+
+export function setStoredAssistModels(
+  next: { detectModelId?: string | null; segmentModelId?: string | null },
+  { projectId }: { projectId?: string | null } = {},
+): void {
+  if (!assertProject(projectId)) return
+  update((p) => {
+    const cur = p.assist ?? emptyAssist()
+    return {
+      ...p,
+      assist: {
+        detectModelId:
+          next.detectModelId !== undefined
+            ? next.detectModelId
+            : cur.detectModelId,
+        segmentModelId:
+          next.segmentModelId !== undefined
+            ? next.segmentModelId
+            : cur.segmentModelId,
+      },
+    }
+  })
+}
+
 export function clearProjectScopedStorage(): void {
   const cur = readWorkspaceProject()
   if (!cur) {
@@ -501,5 +564,6 @@ export function clearProjectScopedStorage(): void {
     ...cur,
     library: emptyLibrary(),
     dataset: null,
+    assist: null,
   })
 }

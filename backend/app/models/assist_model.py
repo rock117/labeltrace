@@ -1,0 +1,107 @@
+"""平台级 AI 辅助模型目录（与项目 ml_models 分离）。"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, SoftDeleteMixin
+
+_TABLE = (
+    "平台级 AI 辅助模型目录：标注台可选用的 detect/segment 权重条目，与项目 ml_models 分离。"
+    "主键：id。"
+    "索引：slug 唯一；kind；enabled；"
+    "部分唯一索引 uq_assist_models_kind_default(kind) WHERE is_default AND is_deleted = 0；"
+    "无表间外键。"
+    "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
+)
+
+
+class AssistModel(SoftDeleteMixin, Base):
+    __tablename__ = "assist_models"
+    __table_args__ = (
+        UniqueConstraint("slug", name="uq_assist_models_slug"),
+        Index(
+            "uq_assist_models_kind_default",
+            "kind",
+            unique=True,
+            postgresql_where=text("is_default AND is_deleted = 0"),
+        ),
+        Index("ix_assist_models_kind", "kind"),
+        Index("ix_assist_models_enabled", "enabled"),
+        {"comment": _TABLE},
+    )
+    __doc__ = _TABLE
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        comment="主键",
+    )
+    slug: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        comment="短名，全局唯一；索引（唯一约束）",
+    )
+    display_name: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        comment="展示名（标注台/后台列表）",
+    )
+    kind: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        comment="detect | segment；索引；默认唯一约束一部分",
+    )
+    weight_path: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        comment=(
+            "权重定位：绝对路径，或相对 ASSIST_WEIGHTS_DIR 的文件名/stem；"
+            "detect 为 .pt/.onnx 文件；segment 为 SAM stem（配 .encoder/.decoder.onnx）"
+        ),
+    )
+    weight_url: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment="可选下载 URL（权重缺失时拉取）；可空",
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+        comment="是否启用；未启用不可被标注台选用；索引",
+    )
+    is_default: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+        comment="是否该 kind 默认项；同 kind 至多一条未删默认（部分唯一索引）",
+    )
+    sort_order: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+        comment="列表排序，升序",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        comment="创建时间",
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+        comment="更新时间",
+    )

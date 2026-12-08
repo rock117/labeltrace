@@ -22,3 +22,4 @@ alwaysApply: true
 13. **表结构（D4）**：`backend/app/models/` 一文件一表。表注释写明主键、索引、表间关系，每个字段有注释。新表或改字段/主键/索引/外键时，同一任务更新注释并加迁移（见 rule `schema-one-table-per-file`）。
 14. **禁止推测性假设（D13）**：业务结论须有显式字段/关联；缺依据则空/报错，禁止路径猜测、共享挂载顶归属等不可靠兜底（见 rule `no-speculative-inference`）。
 15. **列表默认分页（D14）**：可增长对象列表 API+UI 必须分页；禁止无界一次拉满（见 rule `list-pagination`）。
+16. **批量/范围优先服务端**：整库、当前页、按筛选的批量写入等，用范围参数在后端完成；禁止前端分页拼 id 再提交（见 rule `prefer-server-side-bulk`）。

@@ -1,0 +1,246 @@
+"""辅助模型目录：解析 modelId → 启用项 → kind 默认 → ASSIST_* ENV。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.assist.weights import (
+    detect_weight_path,
+    resolve_weight,
+    sam_decoder_path,
+    sam_encoder_path,
+    weights_dir,
+)
+from app.core.errors import ValidationAppError
+from app.core.logging import get_logger
+from app.models.assist_model import AssistModel
+
+logger = get_logger("labeltrace.assist.catalog")
+
+AssistKind = Literal["detect", "segment"]
+KINDS = frozenset({"detect", "segment"})
+
+
+@dataclass(frozen=True)
+class ResolvedAssistWeight:
+    """解析后的推理权重定位。"""
+
+    catalog_id: str | None
+    """目录 UUID 字符串；ENV 兜底时为 None。"""
+    model_id: str
+    """写入建议/日志的标识（目录 id 或 ENV model id）。"""
+    kind: AssistKind
+    display_name: str
+    # detect: 单个权重文件；segment: encoder + decoder
+    detect_path: Path | None = None
+    encoder_path: Path | None = None
+    decoder_path: Path | None = None
+
+
+def _as_kind(raw: str) -> AssistKind:
+    if raw not in KINDS:
+        raise ValidationAppError("kind 须为 detect 或 segment")
+    return raw  # type: ignore[return-value]
+
+
+def clear_other_defaults(db: Session, kind: str, keep_id: UUID | None) -> None:
+    """同 kind 仅保留 keep_id 为默认（同事务）。"""
+    stmt = (
+        update(AssistModel)
+        .where(AssistModel.kind == kind, AssistModel.is_default.is_(True))
+        .values(is_default=False)
+    )
+    if keep_id is not None:
+        stmt = stmt.where(AssistModel.id != keep_id)
+    db.execute(stmt)
+
+
+def get_enabled_by_id(db: Session, model_id: UUID) -> AssistModel | None:
+    return db.get(AssistModel, model_id)
+
+
+def get_kind_default(db: Session, kind: AssistKind) -> AssistModel | None:
+    return db.scalar(
+        select(AssistModel)
+        .where(
+            AssistModel.kind == kind,
+            AssistModel.enabled.is_(True),
+            AssistModel.is_default.is_(True),
+        )
+        .order_by(AssistModel.sort_order.asc(), AssistModel.created_at.asc())
+        .limit(1)
+    )
+
+
+def list_enabled(
+    db: Session,
+    *,
+    kind: AssistKind | None = None,
+) -> list[AssistModel]:
+    q = select(AssistModel).where(AssistModel.enabled.is_(True))
+    if kind is not None:
+        q = q.where(AssistModel.kind == kind)
+    q = q.order_by(
+        AssistModel.kind.asc(),
+        AssistModel.sort_order.asc(),
+        AssistModel.created_at.asc(),
+    )
+    return list(db.scalars(q).all())
+
+
+def _resolve_detect_path(row: AssistModel) -> Path:
+    raw = (row.weight_path or "").strip()
+    if not raw:
+        raise ValidationAppError(f"辅助模型 {row.display_name} 未配置权重路径")
+    p = Path(raw).expanduser()
+    if p.is_file() and p.stat().st_size > 0:
+        return p.resolve()
+    # 相对 ASSIST_WEIGHTS_DIR
+    return resolve_weight(raw, row.weight_url)
+
+
+def _resolve_segment_paths(row: AssistModel) -> tuple[Path, Path]:
+    raw = (row.weight_path or "").strip()
+    if not raw:
+        raise ValidationAppError(f"辅助模型 {row.display_name} 未配置权重路径")
+    p = Path(raw).expanduser()
+    # 绝对/相对路径指向 encoder
+    if p.name.endswith(".encoder.onnx") or p.suffix.lower() == ".onnx":
+        enc = p if p.is_file() else weights_dir() / p.name
+        if not enc.is_file():
+            enc = resolve_weight(p.name, row.weight_url)
+        # decoder 同目录 sibling
+        if enc.name.endswith(".encoder.onnx"):
+            dec_name = enc.name.replace(".encoder.onnx", ".decoder.onnx")
+        else:
+            stem = enc.stem
+            dec_name = f"{stem}.decoder.onnx"
+        dec = enc.with_name(dec_name)
+        if not dec.is_file() or dec.stat().st_size <= 0:
+            logger.error(
+                "assist_segment_decoder_missing catalog_id=%s path=%s",
+                row.id,
+                dec,
+            )
+            raise ValidationAppError(
+                f"辅助分割模型缺少 decoder：{dec}（与 encoder 同目录）"
+            )
+        return enc.resolve(), dec.resolve()
+
+    # stem：如 sam2_hiera_tiny
+    stem = raw
+    if stem.endswith(".encoder.onnx"):
+        stem = stem[: -len(".encoder.onnx")]
+    enc = resolve_weight(f"{stem}.encoder.onnx", row.weight_url)
+    dec = resolve_weight(f"{stem}.decoder.onnx", None)
+    return enc, dec
+
+
+def _from_env(kind: AssistKind) -> ResolvedAssistWeight:
+    if kind == "detect":
+        path = detect_weight_path()
+        from app.core.config import get_settings
+
+        mid = get_settings().assist_detect_model_id
+        return ResolvedAssistWeight(
+            catalog_id=None,
+            model_id=mid,
+            kind="detect",
+            display_name=mid,
+            detect_path=path,
+        )
+    enc = sam_encoder_path()
+    dec = sam_decoder_path()
+    from app.core.config import get_settings
+
+    mid = get_settings().assist_sam_model_id
+    return ResolvedAssistWeight(
+        catalog_id=None,
+        model_id=mid,
+        kind="segment",
+        display_name=mid,
+        encoder_path=enc,
+        decoder_path=dec,
+    )
+
+
+def _from_row(row: AssistModel) -> ResolvedAssistWeight:
+    kind = _as_kind(row.kind)
+    cid = str(row.id)
+    if kind == "detect":
+        path = _resolve_detect_path(row)
+        return ResolvedAssistWeight(
+            catalog_id=cid,
+            model_id=cid,
+            kind="detect",
+            display_name=row.display_name,
+            detect_path=path,
+        )
+    enc, dec = _resolve_segment_paths(row)
+    return ResolvedAssistWeight(
+        catalog_id=cid,
+        model_id=cid,
+        kind="segment",
+        display_name=row.display_name,
+        encoder_path=enc,
+        decoder_path=dec,
+    )
+
+
+def resolve_assist_weight(
+    db: Session,
+    *,
+    kind: AssistKind,
+    model_id: str | UUID | None = None,
+) -> ResolvedAssistWeight:
+    """
+    解析顺序：显式 modelId（须启用且 kind 匹配）→ 该 kind 默认启用项 → ASSIST_* ENV。
+    无效 id：ValidationAppError。
+    """
+    kind = _as_kind(kind)
+    raw = str(model_id).strip() if model_id is not None else ""
+    if raw:
+        try:
+            uid = UUID(raw)
+        except ValueError as e:
+            logger.warning("assist_model_id_invalid raw=%s", raw)
+            raise ValidationAppError(f"无效的辅助模型 id：{raw}") from e
+        row = get_enabled_by_id(db, uid)
+        if row is None:
+            logger.warning("assist_model_not_found id=%s", uid)
+            raise ValidationAppError("辅助模型不存在或已删除")
+        if not row.enabled:
+            logger.warning("assist_model_disabled id=%s", uid)
+            raise ValidationAppError("辅助模型未启用")
+        if row.kind != kind:
+            raise ValidationAppError(
+                f"辅助模型 kind 不匹配：需要 {kind}，实际为 {row.kind}"
+            )
+        try:
+            return _from_row(row)
+        except ValidationAppError:
+            logger.exception(
+                "assist_catalog_weight_resolve_failed id=%s kind=%s", uid, kind
+            )
+            raise
+
+    default = get_kind_default(db, kind)
+    if default is not None:
+        try:
+            return _from_row(default)
+        except ValidationAppError:
+            logger.exception(
+                "assist_catalog_default_weight_failed id=%s kind=%s",
+                default.id,
+                kind,
+            )
+            raise
+
+    logger.info("assist_weight_env_fallback kind=%s", kind)
+    return _from_env(kind)

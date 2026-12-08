@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.admin import router as admin_router
 from app.api.admin_users import router as admin_users_router
+from app.api.admin_assist_models import router as admin_assist_models_router
 from app.api.annotations import router as annotations_router
 from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
@@ -80,6 +81,7 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 app.include_router(admin_users_router, prefix="/api/v1")
+app.include_router(admin_assist_models_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(projects_router, prefix="/api/v1")
 app.include_router(libraries_router, prefix="/api/v1")

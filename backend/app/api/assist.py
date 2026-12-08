@@ -31,6 +31,8 @@ from app.services.assist import (
     run_suggest_click,
     run_suggest_image,
 )
+from app.services.assist_catalog import KINDS, list_enabled
+from pathlib import Path
 
 router = APIRouter(tags=["assist"])
 logger = get_logger("labeltrace.api.assist")
@@ -38,10 +40,72 @@ logger = get_logger("labeltrace.api.assist")
 MAX_BATCH = 100
 
 
+class AssistModelPublicOut(BaseModel):
+    id: UUID
+    display_name: str
+    kind: str
+    is_default: bool
+    sort_order: int
+    # 脱敏：仅文件名，不暴露绝对盘符
+    weight_label: str | None = None
+
+
+class AssistModelPublicPage(BaseModel):
+    items: list[AssistModelPublicOut]
+    total: int
+    limit: int
+    offset: int
+
+
+def _weight_label(path: str) -> str:
+    raw = (path or "").strip()
+    if not raw:
+        return ""
+    name = Path(raw).name
+    return name or raw
+
+
+@router.get("/assist-models", response_model=AssistModelPublicPage)
+def list_assist_models_public(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    kind: str | None = Query(None),
+    limit: int = Query(40, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> AssistModelPublicPage:
+    """标注台只读：仅启用项；路径脱敏为文件名。须登录（与 suggest 写权限一致由调用方再校验项目）。"""
+    del user  # 鉴权由 get_current_user 完成
+    k = None
+    if kind is not None:
+        if kind not in KINDS:
+            raise ValidationAppError("kind 须为 detect 或 segment")
+        k = kind  # type: ignore[assignment]
+    rows = list_enabled(db, kind=k)
+    total = len(rows)
+    page = rows[offset : offset + limit]
+    return AssistModelPublicPage(
+        items=[
+            AssistModelPublicOut(
+                id=r.id,
+                display_name=r.display_name,
+                kind=r.kind,
+                is_default=bool(r.is_default),
+                sort_order=int(r.sort_order),
+                weight_label=_weight_label(r.weight_path),
+            )
+            for r in page
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
 class SuggestImageIn(BaseModel):
     asset_id: UUID = Field(..., alias="assetId")
     conf: float = Field(0.25, ge=0.01, le=1.0)
     iou: float = Field(0.45, ge=0.01, le=1.0)
+    model_id: str | None = Field(None, alias="modelId")
 
     model_config = {"populate_by_name": True}
 
@@ -57,6 +121,7 @@ class SuggestClickIn(BaseModel):
     marks: list[ClickMark]
     output: Literal["rect", "polygon"] = "rect"
     active_class_id: str | None = Field(None, alias="activeClassId")
+    model_id: str | None = Field(None, alias="modelId")
 
     model_config = {"populate_by_name": True}
 
@@ -67,6 +132,7 @@ class BatchIn(BaseModel):
     conf: float = Field(0.25, ge=0.01, le=1.0)
     iou: float = Field(0.45, ge=0.01, le=1.0)
     max_assets: int = Field(40, alias="maxAssets", ge=1, le=MAX_BATCH)
+    model_id: str | None = Field(None, alias="modelId")
 
     model_config = {"populate_by_name": True}
 
@@ -134,6 +200,7 @@ def suggest_image(
         user_id=user.id,
         conf=body.conf,
         iou=body.iou,
+        model_id=body.model_id,
     )
     return _sug_out(row)
 
@@ -164,6 +231,7 @@ def suggest_click(
         marks=[m.model_dump() for m in body.marks],
         output=body.output,
         active_class_id=body.active_class_id,
+        model_id=body.model_id,
     )
     return _sug_out(row)
 
@@ -218,6 +286,11 @@ def create_batch(
         del labeled
     if not asset_ids:
         raise ValidationAppError("没有可预标的素材")
+    if body.model_id:
+        from app.services.assist_catalog import resolve_assist_weight
+
+        # 入队前校验 modelId，避免 worker 才失败
+        resolve_assist_weight(db, kind="detect", model_id=body.model_id)
     job = jobs.enqueue(
         db,
         "assist_batch",
@@ -227,6 +300,7 @@ def create_batch(
             "asset_ids": [str(a) for a in asset_ids],
             "conf": body.conf,
             "iou": body.iou,
+            "model_id": body.model_id,
         },
     )
     logger.info(

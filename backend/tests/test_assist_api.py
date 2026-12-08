@@ -55,12 +55,28 @@ def _seed_dataset(client: TestClient, user: str) -> tuple[str, str, str]:
 
 def test_suggest_image_missing_weight_is_explicit(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path / "empty"))
+    monkeypatch.setenv("ASSIST_DETECT_WEIGHT_PATH", "")
     monkeypatch.setenv("ASSIST_DETECT_MODEL_URL", "")
     from app.core.config import get_settings
+    from app.assist.detector import reset_assist_detector_cache
     from app.assist.yolo_onnx import reset_yolo_detector_cache
+    from app.models.assist_model import AssistModel
+    from sqlalchemy import update
 
     get_settings.cache_clear()
+    reset_assist_detector_cache()
     reset_yolo_detector_cache()
+    # 避免其它测试留下的目录默认项抢走 ENV 兜底路径
+    db = SessionLocal()
+    try:
+        db.execute(
+            update(AssistModel)
+            .where(AssistModel.kind == "detect")
+            .values(enabled=False, is_default=False)
+        )
+        db.commit()
+    finally:
+        db.close()
     with TestClient(app) as client:
         ds, asset, _ = _seed_dataset(client, "assist-w")
         r = client.post(
@@ -72,6 +88,7 @@ def test_suggest_image_missing_weight_is_explicit(monkeypatch, tmp_path) -> None
         detail = r.json().get("detail", "")
         assert any(x in detail for x in ("权重", "不存在", "下载")), detail
     get_settings.cache_clear()
+    reset_assist_detector_cache()
     reset_yolo_detector_cache()
 
 

@@ -27,6 +27,7 @@ from app.models.ml_model_file import MlModelFile
 from app.models.inference_run import InferenceRun
 from app.models.prediction_item import PredictionItem
 from app.models.assist_suggestion import AssistSuggestion
+from app.models.assist_model import AssistModel
 
 __all__ = [
     "Base",
@@ -56,4 +57,5 @@ __all__ = [
     "InferenceRun",
     "PredictionItem",
     "AssistSuggestion",
+    "AssistModel",
 ]

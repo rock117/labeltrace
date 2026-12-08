@@ -24,6 +24,7 @@ from app.models.asset import Asset
 from app.models.assist_suggestion import AssistSuggestion
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
+from app.services.assist_catalog import resolve_assist_weight
 from app.services.project_classes import class_id_set, list_classes
 from app.storage.factory import get_blob_store
 
@@ -146,9 +147,9 @@ def run_suggest_image(
     user_id: str,
     conf: float,
     iou: float,
+    model_id: str | None = None,
 ) -> AssistSuggestion:
-    # 先解析权重，避免无意义的读图
-    detector = get_assist_detector()
+    # 鉴权元数据 + 目录解析后立刻还连接，再加载权重/读图
     db = SessionLocal()
     try:
         ds = db.get(Dataset, dataset_id)
@@ -162,6 +163,7 @@ def run_suggest_image(
             raise NotFoundError("素材不存在")
         if asset.media_kind == "video":
             raise ValidationAppError("视频不可直接辅助，请对 frame/image 操作")
+        resolved = resolve_assist_weight(db, kind="detect", model_id=model_id)
         classes = _enabled_classes(db, dataset_id)
         name_to_id = build_name_to_class_id(classes)
         backend = asset.storage_backend
@@ -171,6 +173,10 @@ def run_suggest_image(
         db.close()
         raise
 
+    detector = get_assist_detector(
+        weight_path=resolved.detect_path,
+        model_id=resolved.model_id,
+    )
     img = load_asset_bgr(backend, key)
     boxes = detector.predict(img, conf=conf, iou=iou)
     items = _boxes_to_items(boxes, name_to_id)
@@ -182,14 +188,15 @@ def run_suggest_image(
             asset_id=asset_id,
             source="image",
             items=items,
-            model_id=detector.model_id,
+            model_id=resolved.model_id,
             user_id=user_id,
         )
         logger.info(
-            "assist_suggest_image dataset_id=%s asset_id=%s n=%s",
+            "assist_suggest_image dataset_id=%s asset_id=%s n=%s model_id=%s",
             dataset_id,
             asset_id,
             len(items),
+            resolved.model_id,
         )
         return row
     finally:
@@ -204,8 +211,8 @@ def run_suggest_click(
     marks: list[dict[str, Any]],
     output: str,
     active_class_id: str | None,
+    model_id: str | None = None,
 ) -> AssistSuggestion:
-    seg = get_sam_segmentor()
     db = SessionLocal()
     try:
         ds = db.get(Dataset, dataset_id)
@@ -220,6 +227,7 @@ def run_suggest_click(
             raise NotFoundError("素材不存在")
         if asset.media_kind == "video":
             raise ValidationAppError("视频不可直接辅助")
+        resolved = resolve_assist_weight(db, kind="segment", model_id=model_id)
         backend = asset.storage_backend
         key = asset.storage_key
         content_hash = asset.content_hash or ""
@@ -227,6 +235,12 @@ def run_suggest_click(
     except Exception:
         db.close()
         raise
+
+    seg = get_sam_segmentor(
+        encoder_path=resolved.encoder_path,
+        decoder_path=resolved.decoder_path,
+        model_id=resolved.model_id,
+    )
 
     out = "polygon" if output == "polygon" and "polygon" in enabled else "rect"
     if out == "polygon" and "polygon" not in enabled:
@@ -250,14 +264,15 @@ def run_suggest_click(
             asset_id=asset_id,
             source="click",
             items=items,
-            model_id=seg.model_id,
+            model_id=resolved.model_id,
             user_id=user_id,
         )
         logger.info(
-            "assist_suggest_click dataset_id=%s asset_id=%s n=%s",
+            "assist_suggest_click dataset_id=%s asset_id=%s n=%s model_id=%s",
             dataset_id,
             asset_id,
             len(items),
+            resolved.model_id,
         )
         return row
     finally:
@@ -403,6 +418,8 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
     user_id = str(payload.get("user_id") or "")
     conf = float(payload.get("conf") or 0.25)
     iou = float(payload.get("iou") or 0.45)
+    model_id = payload.get("model_id")
+    model_id_s = str(model_id) if model_id else None
     asset_ids = [UUID(str(x)) for x in (payload.get("asset_ids") or [])]
     done = 0
     failed = 0
@@ -414,6 +431,7 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
                 user_id=user_id,
                 conf=conf,
                 iou=iou,
+                model_id=model_id_s,
             )
             # 标记 source=batch
             db = SessionLocal()

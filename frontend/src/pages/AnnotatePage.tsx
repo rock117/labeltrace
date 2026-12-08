@@ -41,11 +41,13 @@ import {
   acceptAssist,
   assistSuggestionFlags,
   getAssistSuggestions,
+  listAssistModels,
   rejectAssist,
   startAssistBatch,
   suggestClick,
   suggestImage,
   type AssistItem,
+  type AssistModelPublic,
   type AssistSuggestion,
 } from '../lib/assistApi'
 import { formatError } from '../hooks/useAsync'
@@ -60,8 +62,10 @@ import { appConfirm } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import { logError } from '../lib/log'
 import {
+  getStoredAssist,
   getStoredDatasetAssetId,
   getStoredDatasetId,
+  setStoredAssistModels,
   setStoredDataset,
   setStoredDatasetAssetId,
   setStoredDatasetVersionId,
@@ -186,6 +190,10 @@ function AnnotateInner() {
   const [batchConf, setBatchConf] = useState(0.25)
   const [batchIou, setBatchIou] = useState(0.45)
   const [batchMax, setBatchMax] = useState(40)
+  const [detectModels, setDetectModels] = useState<AssistModelPublic[]>([])
+  const [segmentModels, setSegmentModels] = useState<AssistModelPublic[]>([])
+  const [detectModelId, setDetectModelId] = useState<string>('')
+  const [segmentModelId, setSegmentModelId] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -225,6 +233,39 @@ function AnnotateInner() {
   useEffect(() => {
     editLockedRef.current = editLocked
   }, [editLocked])
+
+  useEffect(() => {
+    if (editLocked || !projectId) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const [det, seg] = await Promise.all([
+          listAssistModels('detect'),
+          listAssistModels('segment'),
+        ])
+        if (cancelled) return
+        setDetectModels(det.items)
+        setSegmentModels(seg.items)
+        const stored = getStoredAssist()
+        const pick = (
+          list: AssistModelPublic[],
+          prefer: string | null | undefined,
+        ) => {
+          if (prefer && list.some((m) => m.id === prefer)) return prefer
+          const d = list.find((m) => m.is_default)
+          return d?.id || list[0]?.id || ''
+        }
+        setDetectModelId(pick(det.items, stored?.detectModelId))
+        setSegmentModelId(pick(seg.items, stored?.segmentModelId))
+      } catch (err) {
+        logError('assist_models_list_failed', err, { projectId })
+        // 列表失败不阻塞标注；仍可走 ENV 兜底（不下发 modelId）
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [editLocked, projectId])
 
   const applyShapes = useCallback((next: AnnotationShape[], recordHistory: boolean) => {
     if (recordHistory) {
@@ -1454,7 +1495,9 @@ function AnnotateInner() {
     if (!dataset?.id || !asset?.id || editLocked) return
     void run('assist-image', async () => {
       try {
-        const sug = await suggestImage(dataset.id, asset.id)
+        const sug = await suggestImage(dataset.id, asset.id, {
+          modelId: detectModelId || null,
+        })
         setAssistSuggestion(sug)
         setAssistFlags((f) => ({ ...f, [asset.id]: true }))
         setSidePanelTab('assist')
@@ -1482,6 +1525,7 @@ function AnnotateInner() {
           {
             output: enabledTypes.includes('polygon') ? 'polygon' : 'rect',
             activeClassId,
+            modelId: segmentModelId || null,
           },
         )
         setAssistSuggestion(sug)
@@ -1530,6 +1574,7 @@ function AnnotateInner() {
         setDirty(false)
         dirtyRef.current = false
         resetShapeHistory()
+        setSidePanelTab('annotate')
         await reloadAssist()
         appToast.success('已采纳建议')
       } catch (e) {
@@ -1574,6 +1619,7 @@ function AnnotateInner() {
           conf: batchConf,
           iou: batchIou,
           maxAssets: batchMax,
+          modelId: detectModelId || null,
         })
         setBatchOpen(false)
         appToast.success(`已入队批量预标 ${r.assetCount} 张`)
@@ -2612,22 +2658,94 @@ function AnnotateInner() {
                         : '对本图检测，或左侧点选工具（S）在目标上点击。结果出现在此，不与类别列表抢视线。'}
                     </p>
                     {!editLocked ? (
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="lt-btn lt-btn-primary"
-                          disabled={is('assist-image')}
-                          onClick={runSuggestImage}
-                        >
-                          {is('assist-image') ? '建议中…' : '本图建议'}
-                        </button>
-                        <button
-                          type="button"
-                          className="lt-btn"
-                          onClick={() => setBatchOpen(true)}
-                        >
-                          批量预标…
-                        </button>
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <label style={{ fontSize: 12 }}>
+                          检测模型
+                          <select
+                            value={detectModelId}
+                            onChange={(e) => {
+                              const id = e.target.value
+                              setDetectModelId(id)
+                              setStoredAssistModels(
+                                { detectModelId: id || null },
+                                { projectId },
+                              )
+                            }}
+                            style={{
+                              display: 'block',
+                              marginTop: 4,
+                              width: '100%',
+                            }}
+                          >
+                            {detectModels.length === 0 ? (
+                              <option value="">
+                                使用服务端 ENV 兜底（后台可配置目录）
+                              </option>
+                            ) : (
+                              detectModels.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.display_name}
+                                  {m.is_default ? '（默认）' : ''}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </label>
+                        <label style={{ fontSize: 12 }}>
+                          分割模型（点选）
+                          <select
+                            value={segmentModelId}
+                            onChange={(e) => {
+                              const id = e.target.value
+                              setSegmentModelId(id)
+                              setStoredAssistModels(
+                                { segmentModelId: id || null },
+                                { projectId },
+                              )
+                            }}
+                            style={{
+                              display: 'block',
+                              marginTop: 4,
+                              width: '100%',
+                            }}
+                          >
+                            {segmentModels.length === 0 ? (
+                              <option value="">
+                                使用服务端 ENV 兜底（后台可配置目录）
+                              </option>
+                            ) : (
+                              segmentModels.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.display_name}
+                                  {m.is_default ? '（默认）' : ''}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </label>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="lt-btn lt-btn-primary"
+                            disabled={is('assist-image')}
+                            onClick={runSuggestImage}
+                          >
+                            {is('assist-image') ? '建议中…' : '本图建议'}
+                          </button>
+                          <button
+                            type="button"
+                            className="lt-btn"
+                            onClick={() => setBatchOpen(true)}
+                          >
+                            批量预标…
+                          </button>
+                        </div>
                       </div>
                     ) : null}
                   </>
@@ -2645,8 +2763,34 @@ function AnnotateInner() {
       title="批量预标"
     >
       <p style={{ marginTop: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-        对当前数据集中尚无标注记录的成员跑 YOLO 检测建议（真实 ONNX）。完成后打开对应胶片条可见 AI 角标。
+        对当前数据集中尚无标注记录的成员跑检测建议。完成后打开对应胶片条可见 AI 角标。
       </p>
+      <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+        检测模型
+        <select
+          value={detectModelId}
+          onChange={(e) => {
+            const id = e.target.value
+            setDetectModelId(id)
+            setStoredAssistModels(
+              { detectModelId: id || null },
+              { projectId },
+            )
+          }}
+          style={{ marginLeft: 8, maxWidth: 240 }}
+        >
+          {detectModels.length === 0 ? (
+            <option value="">ENV 兜底</option>
+          ) : (
+            detectModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.display_name}
+                {m.is_default ? '（默认）' : ''}
+              </option>
+            ))
+          )}
+        </select>
+      </label>
       <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
         conf
         <input

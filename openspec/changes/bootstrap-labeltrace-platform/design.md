@@ -349,6 +349,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | `inference_run.py` | `inference_runs` |
 | `prediction_item.py` | `prediction_items` |
 | `assist_suggestion.py` | `assist_suggestions` |
+| `assist_model.py` | `assist_models` |
 
 数据集详情聚合 `memberSources`（抽帧任务 / 上传图统计 / 导入任务）。发版写入快照字段 `member_sources`。逐成员来源仍以 Asset 字段为准。
 
@@ -459,21 +460,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 - **包内文件名**：不直接用 `assets.filename`（易重名/中文）。stem = `{asset_id 去横线前 8 位}_{安全化原 stem}`；冲突追加更多 id 位；扩展名跟原图。  
 - zip 下载展示名：`{dataset}_{version}.zip`（ASCII 安全化）；BlobStore key 仍按 `exports/{version_id}.zip`。
 
-**坐标分层（检测框；库 ≠ YOLO）：**
-
-1. **标注台屏幕**：浏览器像素；`x_img = (x_screen - pan.x) / viewScale`（`viewScale = fitScale × zoom`；`pan` 为空格/中键拖视图产生的屏幕平移偏移，默认 `(0,0)`）。缩放/平移不进库。  
-2. **工作标注 / 版本快照**：`format=xyxy_abs`，`bbox=[x1,y1,x2,y2]` 原图像素角点 + `classId`（项目类别 UUID）。  
-3. **YOLO detect 导出**（`export_yolo.xyxy_to_yolo`）：用图宽高 `W,H` 与发版 `classes` 下标：
-
-```text
-cx = (x1+x2)/2 / W    # 中心点：角点中点再归一化
-cy = (y1+y2)/2 / H
-w  = (x2-x1) / W
-h  = (y2-y1) / H
-cls = classId → 版本 classes 中的 0..n-1
-```
-
-例：图 1920×1080，库内 `[480,270,960,810]`、类号 0 → `0 0.375 0.5 0.25 0.5`。导入 YOLO 包时反向还原为 `xyxy_abs`。用户可见说明见 `docs/guides/数据集从上传到发版.md`。
+**坐标分层（检测框；库 ≠ YOLO）：** 屏幕（`viewScale`/`pan`）→ 库内 `xyxy_abs` 原图像素 → 导出时 YOLO 归一化。图像尺寸以解码 `naturalWidth×Height` 为准；`fitScale` 整图适配、无滚动条。完整公式、几何字段、误区与代码入口见用户指南 **`docs/guides/标注坐标与存储转换.md`**（勿在多处复制长文）。
 
 ### D8. 鉴权与角色（P0 摘要）
 
@@ -703,12 +690,15 @@ Project
 │     └── current → Project（当前选中的素材库节点）
 │           └── video → current 浏览上下文
 │                 └── extractJobId → video
-└── dataset → Project
-      ├── assetId（标注上次成员）
-      └── versionId → Dataset
+├── dataset → Project
+│     ├── assetId（标注上次成员）
+│     └── versionId → Dataset
+└── assist → Project（标注台 AI 选型）
+      ├── detectModelId
+      └── segmentModelId
 ```
 
-**级联：** 更换父级 id 时清空/替换其子树（换项目清 library+dataset；换素材库清 video；换数据集清 assetId/versionId）。
+**级联：** 更换父级 id 时清空/替换其子树（换项目清 library+dataset+assist；换素材库清 video；换数据集清 assetId/versionId）。
 
 **提示非真相：** localStorage 仅恢复提示；页面加载 MUST 经 API 校验 `project_id`（及必要的父子归属），不符则清空对应字段。深链以 URL 为准（如版本只读 `?version=`），storage 不强制自动进入只读态。
 

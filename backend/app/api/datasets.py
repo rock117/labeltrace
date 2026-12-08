@@ -105,6 +105,30 @@ class AddAssetsIn(BaseModel):
     split: Split = "unassigned"
 
 
+class AddFromLibraryIn(BaseModel):
+    """按素材库批量加入：服务端查库内 image。
+
+    - 不传 limit：整库全部可见 image
+    - 传 limit/offset：与列表接口同一分页窗口（「加入当前页」）
+    """
+
+    library_id: UUID = Field(..., alias="libraryId")
+    split: Split = "unassigned"
+    limit: int | None = Field(None, ge=1, le=200)
+    offset: int = Field(0, ge=0)
+
+    model_config = {"populate_by_name": True}
+
+
+class AddFromLibraryOut(BaseModel):
+    library_image_count: int = Field(
+        ..., description="该库可见 image 总数（整库口径，非本页条数）"
+    )
+    scanned: int = Field(..., description="本次实际扫描并尝试加入的条数")
+    inserted: int = Field(..., description="新加入或软删恢复的条数")
+    existing: int = Field(..., description="本已在集中、未改写的条数")
+
+
 class DatasetAssetOut(BaseModel):
     asset_id: UUID
     split: str
@@ -519,6 +543,66 @@ def put_dataset_classes(
     return _dataset_out(db, ds)
 
 
+def _upsert_one_dataset_asset(
+    db: Session,
+    *,
+    dataset_id: UUID,
+    project_id: UUID,
+    asset: Asset,
+    split: Split,
+    default_assignee: str | None,
+    name_map: dict[str, str],
+) -> tuple[DatasetAssetOut, Literal["inserted", "existing"]]:
+    """单条加入或恢复；已在集中则原样返回。"""
+    from app.db.soft_delete import INCLUDE_DELETED, restore_deleted
+
+    if asset.project_id != project_id:
+        raise ValidationAppError(f"跨项目或无效素材: {asset.id}")
+    if asset.media_kind == "video":
+        raise ValidationAppError("不能将 video 直接加入数据集，请使用 frame/image")
+    existing = db.get(
+        DatasetAsset,
+        (dataset_id, asset.id),
+        execution_options=INCLUDE_DELETED,
+    )
+    if existing is not None and existing.is_deleted == 1:
+        restore_deleted(existing)
+        existing.split = split
+        existing.assignee_user_id = default_assignee
+        assignee_uid = default_assignee
+        out_split = split
+        kind: Literal["inserted", "existing"] = "inserted"
+    elif existing is None:
+        db.add(
+            DatasetAsset(
+                dataset_id=dataset_id,
+                asset_id=asset.id,
+                split=split,
+                assignee_user_id=default_assignee,
+            )
+        )
+        assignee_uid = default_assignee
+        out_split = split
+        kind = "inserted"
+    else:
+        assignee_uid = existing.assignee_user_id
+        out_split = existing.split
+        kind = "existing"
+    return (
+        _asset_out(
+            asset.id,
+            out_split,
+            asset.media_kind,
+            asset.filename,
+            assignee_user_id=assignee_uid,
+            assignee_username=name_map.get(assignee_uid)
+            if assignee_uid
+            else None,
+        ),
+        kind,
+    )
+
+
 @router.post("/datasets/{dataset_id}/assets", response_model=list[DatasetAssetOut])
 def add_assets(
     dataset_id: UUID,
@@ -540,53 +624,114 @@ def add_assets(
     out: list[DatasetAssetOut] = []
     for aid in body.asset_ids:
         asset = db.get(Asset, aid)
-        if asset is None or asset.project_id != ds.project_id:
+        if asset is None:
             raise ValidationAppError(f"跨项目或无效素材: {aid}")
-        if asset.media_kind == "video":
-            raise ValidationAppError("不能将 video 直接加入数据集，请使用 frame/image")
-        from app.db.soft_delete import INCLUDE_DELETED, restore_deleted
-
-        existing = db.get(
-            DatasetAsset,
-            (dataset_id, aid),
-            execution_options=INCLUDE_DELETED,
+        row, _ = _upsert_one_dataset_asset(
+            db,
+            dataset_id=dataset_id,
+            project_id=ds.project_id,
+            asset=asset,
+            split=body.split,
+            default_assignee=default_assignee,
+            name_map=name_map,
         )
-        if existing is not None and existing.is_deleted == 1:
-            restore_deleted(existing)
-            existing.split = body.split
-            existing.assignee_user_id = default_assignee
-            assignee_uid = default_assignee
-            split = body.split
-        elif existing is None:
-            row = DatasetAsset(
-                dataset_id=dataset_id,
-                asset_id=aid,
-                split=body.split,
-                assignee_user_id=default_assignee,
-            )
-            db.add(row)
-            assignee_uid = default_assignee
-            split = body.split
-        else:
-            assignee_uid = existing.assignee_user_id
-            split = existing.split
-        out.append(
-            _asset_out(
-                aid,
-                split,
-                asset.media_kind,
-                asset.filename,
-                assignee_user_id=assignee_uid,
-                assignee_username=name_map.get(assignee_uid)
-                if assignee_uid
-                else None,
-            )
-        )
+        out.append(row)
     db.commit()
     logger.info(
         "dataset_assets_added dataset_id=%s count=%s", dataset_id, len(body.asset_ids)
     )
     return out
+
+
+@router.post(
+    "/datasets/{dataset_id}/assets/from-library",
+    response_model=AddFromLibraryOut,
+)
+def add_assets_from_library(
+    dataset_id: UUID,
+    body: AddFromLibraryIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AddFromLibraryOut:
+    """将某素材库可见 image 加入数据集（整库或 limit/offset 一页；前端不必交 id 列表）。"""
+    from app.models.library import Library
+    from app.models.library_asset import LibraryAsset
+
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None or not has_any_role(m, WRITE_ROLES):
+        raise ForbiddenError("权限不足")
+    library = db.get(Library, body.library_id)
+    if library is None:
+        raise NotFoundError("素材库不存在")
+    if library.project_id != ds.project_id:
+        raise ValidationAppError("素材库与数据集不在同一项目")
+
+    base = (
+        LibraryAsset.library_id == body.library_id,
+        Asset.library_visible.is_(True),
+        Asset.media_kind == "image",
+    )
+    library_image_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(Asset)
+            .join(LibraryAsset, LibraryAsset.asset_id == Asset.id)
+            .where(*base)
+        )
+        or 0
+    )
+    q = (
+        select(Asset)
+        .join(LibraryAsset, LibraryAsset.asset_id == Asset.id)
+        .where(*base)
+        .order_by(Asset.created_at.desc())
+    )
+    if body.limit is not None:
+        q = q.offset(body.offset).limit(body.limit)
+    assets = list(db.scalars(q).all())
+
+    default_assignee = default_owner_assignee_id(db, ds.project_id, user.id)
+    name_map = usernames_for_ids(
+        db, [default_assignee] if default_assignee else []
+    )
+    inserted = 0
+    existing = 0
+    for asset in assets:
+        _, kind = _upsert_one_dataset_asset(
+            db,
+            dataset_id=dataset_id,
+            project_id=ds.project_id,
+            asset=asset,
+            split=body.split,
+            default_assignee=default_assignee,
+            name_map=name_map,
+        )
+        if kind == "inserted":
+            inserted += 1
+        else:
+            existing += 1
+    db.commit()
+    logger.info(
+        "dataset_assets_from_library dataset_id=%s library_id=%s "
+        "library_total=%s scanned=%s limit=%s offset=%s inserted=%s existing=%s",
+        dataset_id,
+        body.library_id,
+        library_image_count,
+        len(assets),
+        body.limit,
+        body.offset,
+        inserted,
+        existing,
+    )
+    return AddFromLibraryOut(
+        library_image_count=library_image_count,
+        scanned=len(assets),
+        inserted=inserted,
+        existing=existing,
+    )
 
 
 @router.delete("/datasets/{dataset_id}/assets/{asset_id}", status_code=204)

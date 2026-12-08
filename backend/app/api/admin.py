@@ -61,6 +61,8 @@ _LABELS: dict[str, str] = {
     "ml_model_files": "模型文件",
     "inference_runs": "推测任务",
     "prediction_items": "推测结果",
+    "assist_suggestions": "AI辅助建议",
+    "assist_models": "AI辅助模型目录",
 }
 
 

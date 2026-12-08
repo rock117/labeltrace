@@ -19,10 +19,30 @@ export type AssistSuggestion = {
   job_id: string | null
 }
 
+export type AssistModelPublic = {
+  id: string
+  display_name: string
+  kind: 'detect' | 'segment'
+  is_default: boolean
+  sort_order: number
+  weight_label: string | null
+}
+
+export async function listAssistModels(kind?: 'detect' | 'segment') {
+  const qs = new URLSearchParams({ limit: '100', offset: '0' })
+  if (kind) qs.set('kind', kind)
+  return api<{
+    items: AssistModelPublic[]
+    total: number
+    limit: number
+    offset: number
+  }>(`/v1/assist-models?${qs}`)
+}
+
 export async function suggestImage(
   datasetId: string,
   assetId: string,
-  opts?: { conf?: number; iou?: number },
+  opts?: { conf?: number; iou?: number; modelId?: string | null },
 ) {
   return api<AssistSuggestion>(
     `/v1/datasets/${datasetId}/assist/suggest-image`,
@@ -32,6 +52,7 @@ export async function suggestImage(
         assetId,
         conf: opts?.conf ?? 0.25,
         iou: opts?.iou ?? 0.45,
+        modelId: opts?.modelId || undefined,
       }),
     },
   )
@@ -41,7 +62,11 @@ export async function suggestClick(
   datasetId: string,
   assetId: string,
   marks: { type: 'point' | 'rectangle'; data: number[]; label?: number }[],
-  opts?: { output?: 'rect' | 'polygon'; activeClassId?: string | null },
+  opts?: {
+    output?: 'rect' | 'polygon'
+    activeClassId?: string | null
+    modelId?: string | null
+  },
 ) {
   return api<AssistSuggestion>(
     `/v1/datasets/${datasetId}/assist/suggest-click`,
@@ -52,6 +77,7 @@ export async function suggestClick(
         marks,
         output: opts?.output ?? 'rect',
         activeClassId: opts?.activeClassId ?? undefined,
+        modelId: opts?.modelId || undefined,
       }),
     },
   )
@@ -93,6 +119,7 @@ export async function startAssistBatch(
     conf?: number
     iou?: number
     maxAssets?: number
+    modelId?: string | null
   },
 ) {
   return api<{ jobId: string; assetCount: number; status: string }>(
@@ -105,6 +132,7 @@ export async function startAssistBatch(
         conf: body.conf ?? 0.25,
         iou: body.iou ?? 0.45,
         maxAssets: body.maxAssets ?? 40,
+        modelId: body.modelId || undefined,
       }),
     },
   )

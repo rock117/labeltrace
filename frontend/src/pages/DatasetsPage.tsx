@@ -717,6 +717,23 @@ function DatasetsInner() {
     })
   }
 
+  /** 分批 POST，避免一次塞满超大 body；已在集中的由后端原样返回。 */
+  const postLibraryAssetIds = async (datasetId: string, ids: string[]) => {
+    const chunk = 200
+    let last: DatasetAsset[] = []
+    for (let i = 0; i < ids.length; i += chunk) {
+      const slice = ids.slice(i, i + chunk)
+      last = await api<DatasetAsset[]>(`/v1/datasets/${datasetId}/assets`, {
+        method: 'POST',
+        body: JSON.stringify({
+          asset_ids: slice,
+          split: 'unassigned',
+        }),
+      })
+    }
+    return ids.length
+  }
+
   const addFromLibrary = async () => {
     if (!active) return
     if (picked.size === 0) {
@@ -724,20 +741,83 @@ function DatasetsInner() {
       return
     }
     await run('add-library', async () => {
-    try {
-      const added = await api<DatasetAsset[]>(`/v1/datasets/${active.id}/assets`, {
-        method: 'POST',
-        body: JSON.stringify({
-          asset_ids: [...picked],
-          split: 'unassigned',
-        }),
-      })
-      setPicked(new Set())
-      await selectDataset(active.id)
-      appToast.success(`已从素材库加入 ${added.length} 张`)
-    } catch (e) {
-      appToast.error(formatError(e))
+      try {
+        const n = await postLibraryAssetIds(active.id, [...picked])
+        setPicked(new Set())
+        await selectDataset(active.id)
+        appToast.success(`已从素材库加入 ${n} 张（已在集中的保持不变）`)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  type FromLibraryResult = {
+    library_image_count: number
+    scanned: number
+    inserted: number
+    existing: number
+  }
+
+  const addLibraryCurrentPage = async () => {
+    if (!active || !libraryId) return
+    if (libraryImages.length === 0) {
+      appToast.error('当前页没有图片')
+      return
     }
+    await run('add-library-page', async () => {
+      try {
+        const res = await api<FromLibraryResult>(
+          `/v1/datasets/${active.id}/assets/from-library`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              libraryId,
+              limit: LIBRARY_IMAGE_PAGE_SIZE,
+              offset: libraryImagePage * LIBRARY_IMAGE_PAGE_SIZE,
+            }),
+          },
+        )
+        setPicked(new Set())
+        await selectDataset(active.id)
+        appToast.success(
+          `当前页完成：新增 ${res.inserted}，已在集中 ${res.existing}（本页 ${res.scanned}）`,
+        )
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const addLibraryAll = async () => {
+    if (!active || !libraryId) return
+    if (libraryImageTotal <= 0) {
+      appToast.error('该素材库没有图片')
+      return
+    }
+    const ok = await appConfirm({
+      title: '全部加入',
+      description: `将「${libraries.find((l) => l.id === libraryId)?.path ?? '当前库'}」中共 ${libraryImageTotal} 张图片全部加入本数据集？已在集中的保持不变。由服务端扫描该库。`,
+      confirmText: '全部加入',
+    })
+    if (!ok) return
+    await run('add-library-all', async () => {
+      try {
+        const res = await api<FromLibraryResult>(
+          `/v1/datasets/${active.id}/assets/from-library`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ libraryId }),
+          },
+        )
+        setPicked(new Set())
+        await selectDataset(active.id)
+        appToast.success(
+          `全部加入完成：新增 ${res.inserted}，已在集中 ${res.existing}（共扫描 ${res.scanned}）`,
+        )
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
     })
   }
 
@@ -1493,14 +1573,45 @@ function DatasetsInner() {
                           ))}
                         </select>
                         {canWrite ? (
-                          <button
-                            type="button"
-                            className="lt-btn lt-btn-primary"
-                            disabled={is('add-library') || picked.size === 0}
-                            onClick={() => void addFromLibrary()}
-                          >
-                            加入所选（{picked.size}）
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="lt-btn"
+                              disabled={
+                                is('add-library-page') ||
+                                libraryImages.length === 0
+                              }
+                              title="将当前页图片加入（已在集中的保持不变）"
+                              onClick={() => void addLibraryCurrentPage()}
+                            >
+                              {is('add-library-page')
+                                ? '加入中…'
+                                : '加入当前页'}
+                            </button>
+                            <button
+                              type="button"
+                              className="lt-btn"
+                              disabled={
+                                is('add-library-all') || libraryImageTotal === 0
+                              }
+                              title="分页拉取本库全部图片后加入"
+                              onClick={() => void addLibraryAll()}
+                            >
+                              {is('add-library-all')
+                                ? '加入中…'
+                                : `全部加入${libraryImageTotal > 0 ? `（${libraryImageTotal}）` : ''}`}
+                            </button>
+                            <button
+                              type="button"
+                              className="lt-btn lt-btn-primary"
+                              disabled={is('add-library') || picked.size === 0}
+                              onClick={() => void addFromLibrary()}
+                            >
+                              {is('add-library')
+                                ? '加入中…'
+                                : `加入所选（${picked.size}）`}
+                            </button>
+                          </>
                         ) : null}
                       </>
                     )}

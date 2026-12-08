@@ -9,6 +9,7 @@ import { appConfirm } from '../store/dialogStore'
 import { ListPager } from '../components/ListPager'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { AdminUsersPanel } from './AdminUsersPanel'
+import { AdminAssistModelsPanel } from './AdminAssistModelsPanel'
 
 type AdminTable = { name: string; label: string }
 type AdminRow = { pk: string; is_deleted?: number; [key: string]: unknown }
@@ -135,6 +136,7 @@ export function AdminPage() {
         </div>
       </div>
       <AdminUsersPanel />
+      <AdminAssistModelsPanel />
       <section className="lt-panel" style={{ padding: '0.85rem' }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
           <label>

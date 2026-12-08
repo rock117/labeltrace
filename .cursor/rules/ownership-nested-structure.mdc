@@ -25,12 +25,13 @@ alwaysApply: true
 
 ```text
 labeltrace.project = {
-  id, name,
-  library: {
-    browseKind,
-    current: { id, name, video: { id, name, extractJobId } | null } | null
-  },
-  dataset: { id, name, assetId, versionId } | null
+ id, name,
+ library: {
+ browseKind,
+ current: { id, name, video: { id, name, extractJobId } | null } | null
+ },
+ dataset: { id, name, assetId, versionId } | null,
+ assist: { detectModelId, segmentModelId } | null
 }
 ```
 

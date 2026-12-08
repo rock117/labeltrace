@@ -77,10 +77,24 @@ export function AnnotatorCanvas({
   const containerRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Konva.Stage>(null)
   const [img, setImg] = useState<HTMLImageElement | null>(null)
+  /** 以解码后的图片尺寸为准（asset.width/height 可能为空，不能用 640×480 假尺寸叠真实框） */
+  const [imgSize, setImgSize] = useState<{ w: number; h: number } | null>(null)
   const [viewport, setViewport] = useState({ w: 640, h: 480 })
   const [fitScale, setFitScale] = useState(1)
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const drawW =
+    imgSize && imgSize.w > 0
+      ? imgSize.w
+      : naturalWidth > 0
+        ? naturalWidth
+        : 640
+  const drawH =
+    imgSize && imgSize.h > 0
+      ? imgSize.h
+      : naturalHeight > 0
+        ? naturalHeight
+        : 480
   const [spaceDown, setSpaceDown] = useState(false)
   const [panning, setPanning] = useState(false)
   const panLast = useRef<{ x: number; y: number } | null>(null)
@@ -170,24 +184,31 @@ export function AnnotatorCanvas({
 
   useEffect(() => {
     const image = new window.Image()
-    image.onload = () => setImg(image)
+    image.onload = () => {
+      setImg(image)
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        setImgSize({ w: image.naturalWidth, h: image.naturalHeight })
+      }
+    }
+    setImg(null)
+    setImgSize(null)
     image.src = imageUrl
   }, [imageUrl])
 
   useEffect(() => {
     const el = containerRef.current
-    if (!el || !naturalWidth) return
+    if (!el || !drawW || !drawH) return
     const fit = () => {
       const pad = 8
       const maxW = Math.max(320, el.clientWidth - pad)
       const maxH = Math.max(240, el.clientHeight - pad || window.innerHeight - 260)
-      const fs = Math.min(maxW / naturalWidth, maxH / naturalHeight, 2)
+      const fs = Math.min(maxW / drawW, maxH / drawH, 2)
       setViewport({ w: maxW, h: maxH })
       setFitScale(fs)
       setZoom(1)
       // 水平居中、垂直贴顶（画布很高时勿垂直居中把图顶到中间）
       setPan({
-        x: (maxW - naturalWidth * fs) / 2,
+        x: (maxW - drawW * fs) / 2,
         y: pad,
       })
     }
@@ -195,7 +216,7 @@ export function AnnotatorCanvas({
     const ro = new ResizeObserver(fit)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [naturalWidth, naturalHeight, imageUrl])
+  }, [drawW, drawH, imageUrl])
 
   useEffect(() => {
     setPolyDraft([])
@@ -308,11 +329,11 @@ export function AnnotatorCanvas({
         if (!el) return
         const maxW = Math.max(320, el.clientWidth - 8)
         const maxH = Math.max(240, el.clientHeight - 8 || window.innerHeight - 260)
-        const fs = Math.min(maxW / naturalWidth, maxH / naturalHeight, 2)
+        const fs = Math.min(maxW / drawW, maxH / drawH, 2)
         setFitScale(fs)
         setZoom(1)
         setPan({
-          x: (maxW - naturalWidth * fs) / 2,
+          x: (maxW - drawW * fs) / 2,
           y: 8,
         })
       }
@@ -332,7 +353,7 @@ export function AnnotatorCanvas({
       window.removeEventListener('keyup', onKeyUp)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTool, polyDraft, activeClassId, shapes, onChange, onSelect, naturalWidth, naturalHeight])
+  }, [activeTool, polyDraft, activeClassId, shapes, onChange, onSelect, drawW, drawH])
 
   const pointerImage = (): [number, number] | null => {
     const stage = stageRef.current
@@ -739,11 +760,7 @@ export function AnnotatorCanvas({
         <Layer>
           <Group x={pan.x} y={pan.y} scaleX={viewScale} scaleY={viewScale}>
             {img ? (
-              <KonvaImage
-                image={img}
-                width={naturalWidth}
-                height={naturalHeight}
-              />
+              <KonvaImage image={img} width={drawW} height={drawH} />
             ) : null}
 
             {assistItems.map((s, i) => {
@@ -1200,14 +1217,14 @@ export function AnnotatorCanvas({
             {showAxisGuide && guidePt ? (
               <>
                 <Line
-                  points={[0, guidePt[1], naturalWidth, guidePt[1]]}
+                  points={[0, guidePt[1], drawW, guidePt[1]]}
                   stroke="rgba(255,255,255,0.55)"
                   strokeWidth={strokeScreen(1)}
                   strokeScaleEnabled={false}
                   listening={false}
                 />
                 <Line
-                  points={[0, guidePt[1], naturalWidth, guidePt[1]]}
+                  points={[0, guidePt[1], drawW, guidePt[1]]}
                   stroke="rgba(15,23,42,0.45)"
                   strokeWidth={strokeScreen(1)}
                   strokeScaleEnabled={false}
@@ -1215,14 +1232,14 @@ export function AnnotatorCanvas({
                   listening={false}
                 />
                 <Line
-                  points={[guidePt[0], 0, guidePt[0], naturalHeight]}
+                  points={[guidePt[0], 0, guidePt[0], drawH]}
                   stroke="rgba(255,255,255,0.55)"
                   strokeWidth={strokeScreen(1)}
                   strokeScaleEnabled={false}
                   listening={false}
                 />
                 <Line
-                  points={[guidePt[0], 0, guidePt[0], naturalHeight]}
+                  points={[guidePt[0], 0, guidePt[0], drawH]}
                   stroke="rgba(15,23,42,0.45)"
                   strokeWidth={strokeScreen(1)}
                   strokeScaleEnabled={false}

@@ -264,10 +264,44 @@ class Sam2OnnxSegmentor:
         return [geom]
 
 
-@lru_cache(maxsize=1)
-def get_sam_segmentor() -> Sam2OnnxSegmentor:
-    return Sam2OnnxSegmentor()
+@lru_cache(maxsize=4)
+def _load_sam_segmentor(
+    encoder_str: str,
+    decoder_str: str,
+    model_id: str,
+) -> Sam2OnnxSegmentor:
+    enc = Path(encoder_str)
+    dec = Path(decoder_str)
+    if not enc.is_file() or enc.stat().st_size <= 0:
+        logger.error("assist_sam_encoder_missing path=%s model_id=%s", enc, model_id)
+        raise ValidationAppError(f"AI 辅助分割 encoder 不存在：{enc}")
+    if not dec.is_file() or dec.stat().st_size <= 0:
+        logger.error("assist_sam_decoder_missing path=%s model_id=%s", dec, model_id)
+        raise ValidationAppError(f"AI 辅助分割 decoder 不存在：{dec}")
+    return Sam2OnnxSegmentor(
+        encoder_path=enc,
+        decoder_path=dec,
+        model_id=model_id,
+    )
+
+
+def get_sam_segmentor(
+    *,
+    encoder_path: Path | None = None,
+    decoder_path: Path | None = None,
+    model_id: str | None = None,
+) -> Sam2OnnxSegmentor:
+    """缓存 key 含路径与 model_id，换模型不串权重。"""
+    if encoder_path is None or decoder_path is None:
+        enc = sam_encoder_path() if encoder_path is None else Path(encoder_path)
+        dec = sam_decoder_path() if decoder_path is None else Path(decoder_path)
+        mid = model_id or get_settings().assist_sam_model_id
+    else:
+        enc = Path(encoder_path)
+        dec = Path(decoder_path)
+        mid = model_id or enc.stem
+    return _load_sam_segmentor(str(enc.resolve()), str(dec.resolve()), mid)
 
 
 def reset_sam_cache() -> None:
-    get_sam_segmentor.cache_clear()
+    _load_sam_segmentor.cache_clear()
