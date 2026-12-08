@@ -61,6 +61,8 @@ export type ExtractJob = {
   project_id: string
   video_asset_id: string
   job_id: string | null
+  /** 显示名；空则 UI 回退视频名+参数 */
+  name?: string | null
   mode: string
   stride: number | null
   interval_ms: number | null
@@ -89,12 +91,14 @@ export type VideoClassifySegment = {
   created_at?: string | null
 }
 
-/** 项目级抽帧任务（批量加入数据集用） */
+/** 项目级抽帧任务（批量加入数据集 / 抽帧素材页筛选） */
 export type ProjectExtractJob = {
   id: string
   project_id: string
   video_asset_id: string
   video_filename: string | null
+  /** 显示名；空则 UI 回退视频名+参数 */
+  name?: string | null
   mode: string
   stride: number | null
   interval_ms: number | null
@@ -104,6 +108,38 @@ export type ProjectExtractJob = {
   in_dataset_count: number | null
   created_by: string
   created_at: string | null
+}
+
+export type ProjectExtractJobsPage = {
+  items: ProjectExtractJob[]
+  total: number
+  limit: number
+  offset: number
+}
+
+/** 项目级抽帧结果（侧栏「素材(抽帧)」） */
+export type ProjectExtractFrame = {
+  asset_id: string
+  filename: string
+  created_at: string | null
+  library_id: string | null
+  library_name: string | null
+  extract_job_id: string
+  extract_job_name: string | null
+  extract_job_mode: string
+  extract_job_stride: number | null
+  extract_job_interval_ms: number | null
+  video_asset_id: string
+  video_filename: string | null
+  frame_index: number | null
+  time_ms: number | null
+}
+
+export type ProjectExtractFramesPage = {
+  items: ProjectExtractFrame[]
+  total: number
+  limit: number
+  offset: number
 }
 
 export type FrameCandidate = {
@@ -328,13 +364,6 @@ export type VersionManifest = {
   limit?: number
   offset?: number
   status_counts?: DatasetMemberStatusCounts
-}
-
-export type ProjectExtractJobsPage = {
-  items: ProjectExtractJob[]
-  total: number
-  limit: number
-  offset: number
 }
 
 export type AssetLineage = {

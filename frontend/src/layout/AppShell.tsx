@@ -19,6 +19,7 @@ const nav: NavEntry[] = [
     label: '素材',
     children: [
       { to: '/library', label: '素材库' },
+      { to: '/extract-frames', label: '素材(抽帧)' },
       { to: '/assets', label: '素材搜索' },
     ],
   },

@@ -14,6 +14,7 @@ import type {
   FrameCandidatesPage,
   Tag,
 } from '../lib/types'
+import { extractJobDisplayName } from '../lib/extractJobDisplayName'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
@@ -47,6 +48,20 @@ const PAGE_SIZE = 60
 const FRAME_PAGE_SIZE = 60
 
 type BrowseKind = 'video' | 'image'
+
+function extractJobParamLabel(j: {
+  mode: string
+  stride?: number | null
+  interval_ms?: number | null
+}): string {
+  if (j.mode === 'stride_frames' && j.stride != null) return `每 ${j.stride} 帧`
+  if (j.mode === 'interval_ms' && j.interval_ms != null) {
+    return j.interval_ms % 1000 === 0
+      ? `每 ${j.interval_ms / 1000} 秒`
+      : `每 ${j.interval_ms} ms`
+  }
+  return j.mode
+}
 
 function formatCreatedAt(iso?: string | null): string {
   if (!iso) return '—'
@@ -440,6 +455,51 @@ function LibraryInner() {
     [selectVideo],
   )
 
+  const renameExtractJob = async (
+    job: Pick<ExtractJob, 'id' | 'name'> & {
+      video_filename?: string | null
+      mode: string
+      stride?: number | null
+      interval_ms?: number | null
+    },
+  ) => {
+    const current =
+      job.name?.trim() ||
+      extractJobDisplayName({
+        name: job.name,
+        video_filename: job.video_filename,
+        mode: job.mode,
+        stride: job.stride,
+        interval_ms: job.interval_ms,
+      })
+    const next = await appPrompt({
+      title: '重命名抽帧任务',
+      label: '显示名称',
+      defaultValue: current,
+      confirmLabel: '保存',
+    })
+    if (next == null) return
+    const name = next.trim()
+    if (!name || name === job.name) return
+    await run(`rename-extract:${job.id}`, async () => {
+      try {
+        const updated = await api<ExtractJob>(`/v1/extract-jobs/${job.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name }),
+        })
+        setVideoJobs((prev) =>
+          prev.map((j) => (j.id === updated.id ? { ...j, name: updated.name } : j)),
+        )
+        setExtractJob((cur) =>
+          cur && cur.id === updated.id ? { ...cur, name: updated.name } : cur,
+        )
+        appToast.success(`已重命名：${updated.name}`)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
   libraryRef.current = library
 
   const enterLibrary = useCallback(
@@ -475,19 +535,20 @@ function LibraryInner() {
       try {
         if (next) {
           setStoredLibrary({ id: next.id, name: next.name }, { projectId })
+          const rootsPromise = api<{ roots: string[] }>(
+            `/v1/libraries/${next.id}/ingest-roots`,
+          ).then(
+            (r) => r.roots || [],
+            (e) => {
+              // 源目录辅助信息失败不阻塞进入库；api() 已记日志
+              appToast.error(formatError(e))
+              return [] as string[]
+            },
+          )
           const [kids, assetsPage, roots] = await Promise.all([
             loadChildren(next.id),
             loadAssetsPage(next.id, browseKind, 0, seq),
-            api<{ roots: string[] }>(
-              `/v1/libraries/${next.id}/ingest-roots`,
-            ).then(
-              (r) => r.roots || [],
-              (e) => {
-                // 源目录辅助信息失败不阻塞进入库；api() 已记日志
-                appToast.error(formatError(e))
-                return [] as string[]
-              },
-            ),
+            rootsPromise,
           ])
           if (seq !== navSeqRef.current) return
           setChildLibraries(kids)
@@ -592,17 +653,20 @@ function LibraryInner() {
     const seq = navSeqRef.current
     try {
       if (at) {
+        const rootsPromise = api<{ roots: string[] }>(
+          `/v1/libraries/${at.id}/ingest-roots`,
+        ).then(
+          (r) => r.roots || [],
+          (e) => {
+            // 源目录辅助信息失败不阻塞刷新；api() 已记日志
+            appToast.error(formatError(e))
+            return [] as string[]
+          },
+        )
         const [kids, , roots] = await Promise.all([
           loadChildren(at.id),
           loadAssetsPage(at.id, browseKind, page, seq),
-          api<{ roots: string[] }>(`/v1/libraries/${at.id}/ingest-roots`).then(
-            (r) => r.roots || [],
-            (e) => {
-              // 源目录辅助信息失败不阻塞刷新；api() 已记日志
-              appToast.error(formatError(e))
-              return [] as string[]
-            },
-          ),
+          rootsPromise,
         ])
         // 用户已切走素材库则丢弃过期刷新，避免写回旧列表
         if (seq !== navSeqRef.current || libraryRef.current?.id !== at.id) return
@@ -629,6 +693,7 @@ function LibraryInner() {
     setExtractJob(null)
     setFrames([])
     setVideoJobs([])
+    setExtractOpen(false)
     if (kind !== 'video') setStoredLibraryVideo(null, { projectId })
     await run('assets', async () => {
       try {
@@ -790,7 +855,9 @@ function LibraryInner() {
         method: 'PATCH',
         body: JSON.stringify({ filename }),
       })
-      if (library) await loadAssetsPage(library.id, browseKind, page)
+      if (library) {
+        await loadAssetsPage(library.id, browseKind, page)
+      }
       if (selectedVideo?.id === updated.id) setSelectedVideo(updated)
       if (selectedImage?.id === updated.id) setSelectedImage(updated)
       appToast.success(`已重命名：${updated.filename}`)
@@ -910,7 +977,9 @@ function LibraryInner() {
         setStoredLibraryVideo(null, { projectId })
       }
       if (selectedImage?.id === asset.id) setSelectedImage(null)
-      if (library) await loadAssetsPage(library.id, browseKind, page)
+      if (library) {
+        await loadAssetsPage(library.id, browseKind, page)
+      }
       appToast.success(`已删除：${asset.filename}`)
     } catch (e) {
       appToast.error(formatError(e))
@@ -1150,7 +1219,7 @@ function LibraryInner() {
             <div>
               <h1>素材库</h1>
               <p>
-                用素材库归档源素材（视频 / 上传图）。抽帧图只在所选视频的任务下审查，不进素材库列表。
+                用素材库归档源素材（视频 / 上传图）。抽帧图不进本列表；审查在视频弹层，项目级浏览见侧栏「素材(抽帧)」。
               </p>
             </div>
             <div
@@ -1676,8 +1745,8 @@ function LibraryInner() {
                   title={browseKind === 'video' ? '暂无视频' : '暂无图片'}
                   description={
                     browseKind === 'video'
-                      ? '上传 mp4 / mov 等到当前素材库。抽帧产生的图不会出现在这里。'
-                      : '上传图片到当前素材库；抽帧帧请在视频抽帧弹层中查看。'
+                      ? '上传 mp4 / mov 等到当前素材库。抽帧产生的图不会出现在这里；可到侧栏「素材(抽帧)」浏览。'
+                      : '上传图片到当前素材库；抽帧帧请在侧栏「素材(抽帧)」或视频抽帧弹层中查看。'
                   }
                 />
               ) : (
@@ -1897,38 +1966,79 @@ function LibraryInner() {
                             gap: 4,
                           }}
                         >
-                          {videoJobs.map((j) => (
-                            <button
-                              key={j.id}
-                              type="button"
-                              className="lt-btn"
-                              style={{
-                                justifyContent: 'flex-start',
-                                height: 'auto',
-                                padding: '0.4rem 0.55rem',
-                                background:
-                                  extractJob?.id === j.id
-                                    ? 'var(--lt-accent-soft)'
-                                    : undefined,
-                              }}
-                              onClick={() => void openExtractJob(j)}
-                            >
-                              <span
-                                style={{ textAlign: 'left', fontSize: 12 }}
+                          {videoJobs.map((j) => {
+                            const title = extractJobDisplayName({
+                              name: j.name,
+                              video_filename: selectedVideo.filename,
+                              mode: j.mode,
+                              stride: j.stride,
+                              interval_ms: j.interval_ms,
+                            })
+                            const renaming = is(`rename-extract:${j.id}`)
+                            return (
+                              <div
+                                key={j.id}
+                                style={{
+                                  display: 'flex',
+                                  gap: 4,
+                                  alignItems: 'stretch',
+                                }}
                               >
-                                <div className="mono">
-                                  {j.id.slice(0, 8)}…
-                                </div>
-                                <div style={{ color: 'var(--lt-fg-subtle)' }}>
-                                  {j.status}
-                                  {j.mode === 'stride_frames' &&
-                                  j.stride != null
-                                    ? ` · 每 ${j.stride} 帧`
-                                    : ''}
-                                </div>
-                              </span>
-                            </button>
-                          ))}
+                                <button
+                                  type="button"
+                                  className="lt-btn"
+                                  style={{
+                                    flex: 1,
+                                    justifyContent: 'flex-start',
+                                    height: 'auto',
+                                    padding: '0.4rem 0.55rem',
+                                    minWidth: 0,
+                                    background:
+                                      extractJob?.id === j.id
+                                        ? 'var(--lt-accent-soft)'
+                                        : undefined,
+                                  }}
+                                  onClick={() => void openExtractJob(j)}
+                                >
+                                  <span
+                                    style={{ textAlign: 'left', fontSize: 12 }}
+                                  >
+                                    <div
+                                      style={{
+                                        fontWeight: 600,
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                      title={title}
+                                    >
+                                      {title}
+                                    </div>
+                                    <div style={{ color: 'var(--lt-fg-subtle)' }}>
+                                      {j.status}
+                                      {` · ${extractJobParamLabel(j)}`}
+                                    </div>
+                                  </span>
+                                </button>
+                                {canWrite ? (
+                                  <button
+                                    type="button"
+                                    className="lt-btn"
+                                    disabled={renaming}
+                                    title="重命名"
+                                    onClick={() =>
+                                      void renameExtractJob({
+                                        ...j,
+                                        video_filename: selectedVideo.filename,
+                                      })
+                                    }
+                                  >
+                                    {renaming ? '…' : '改名'}
+                                  </button>
+                                ) : null}
+                              </div>
+                            )
+                          })}
                         </div>
                       </div>
                     ) : null}
@@ -1958,7 +2068,13 @@ function LibraryInner() {
                         }}
                       >
                         {extractJob
-                          ? `任务 ${extractJob.status} · 已选 ${selected.size} · 共 ${framesTotal} 帧`
+                          ? `${extractJobDisplayName({
+                              name: extractJob.name,
+                              video_filename: selectedVideo.filename,
+                              mode: extractJob.mode,
+                              stride: extractJob.stride,
+                              interval_ms: extractJob.interval_ms,
+                            })} · ${extractJob.status} · 已选 ${selected.size} · 共 ${framesTotal} 帧`
                           : '抽帧后在此按时间审查（不进素材库列表）'}
                       </p>
                     </div>

@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.auth.deps import (
     WRITE_ROLES,
@@ -18,13 +18,15 @@ from app.auth.deps import (
     get_membership,
     has_any_role,
 )
-from app.core.errors import ForbiddenError, NotFoundError
+from app.core.errors import ForbiddenError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import get_db
 from app.jobs.service import JobService, get_job_service
 from app.models.asset import Asset
 from app.models.dataset_asset import DatasetAsset
 from app.models.frame_extract_job import FrameExtractJob
+from app.models.library import Library
+from app.models.library_asset import LibraryAsset
 from app.models.project import Project
 from app.services.extract import (
     batch_delete_frames,
@@ -49,6 +51,7 @@ class ExtractJobOut(BaseModel):
     project_id: UUID
     video_asset_id: UUID
     job_id: UUID | None
+    name: str | None = None
     mode: str
     stride: int | None
     interval_ms: int | None
@@ -61,13 +64,18 @@ class ExtractJobOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ExtractJobPatch(BaseModel):
+    name: str = Field(..., min_length=1, max_length=256)
+
+
 class ProjectExtractJobOut(BaseModel):
-    """项目级抽帧任务列表项：供数据集页多选加入数据集。"""
+    """项目级抽帧任务列表项：供数据集页多选加入 / 抽帧素材页筛选。"""
 
     id: UUID
     project_id: UUID
     video_asset_id: UUID
     video_filename: str | None
+    name: str | None = None
     mode: str
     stride: int | None
     interval_ms: int | None
@@ -77,6 +85,60 @@ class ProjectExtractJobOut(BaseModel):
     in_dataset_count: int | None = None
     created_by: str
     created_at: datetime | None = None
+
+
+class ProjectExtractFrameOut(BaseModel):
+    """项目级抽帧结果一行：来源库取视频挂载（见 list_project_extract_frames 注释）。"""
+
+    asset_id: UUID
+    filename: str
+    created_at: datetime | None
+    library_id: UUID | None
+    library_name: str | None
+    extract_job_id: UUID
+    extract_job_name: str | None
+    extract_job_mode: str
+    extract_job_stride: int | None = None
+    extract_job_interval_ms: int | None = None
+    video_asset_id: UUID
+    video_filename: str | None = None
+    frame_index: int | None = None
+    time_ms: int | None = None
+
+
+class ProjectExtractFramesPage(BaseModel):
+    items: list[ProjectExtractFrameOut]
+    total: int
+    limit: int
+    offset: int
+
+
+def _source_library_id_expr(asset_id_col):  # type: ignore[no-untyped-def]
+    """Deterministic 来源素材库 for one asset_id column (video preferred; frame fallback).
+
+    Explicit fields only — no path guessing:
+    1. Prefer Asset.library_id when library_assets still has (asset_id, that library_id).
+    2. Else earliest library_assets row by (created_at ASC, library_id ASC).
+    Returns a scalar subquery of library_id (nullable).
+    """
+    primary = (
+        select(LibraryAsset.library_id)
+        .join(Asset, Asset.id == LibraryAsset.asset_id)
+        .where(
+            LibraryAsset.asset_id == asset_id_col,
+            Asset.library_id == LibraryAsset.library_id,
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
+    earliest = (
+        select(LibraryAsset.library_id)
+        .where(LibraryAsset.asset_id == asset_id_col)
+        .order_by(LibraryAsset.created_at.asc(), LibraryAsset.library_id.asc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return func.coalesce(primary, earliest)
 
 
 class FrameCandidateOut(BaseModel):
@@ -183,9 +245,13 @@ def list_project_extract_jobs(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     status: Annotated[
-        Literal["succeeded", "failed", "pending", "running"] | None,
-        Query(description="按状态筛选；默认仅 succeeded"),
+        Literal["succeeded", "failed", "pending", "running", "all"] | None,
+        Query(description="按状态筛选；默认 succeeded；all=不限"),
     ] = "succeeded",
+    library_id: Annotated[
+        UUID | None,
+        Query(description="仅返回该素材库可见视频上的抽帧任务"),
+    ] = None,
     dataset_id: Annotated[
         UUID | None,
         Query(description="若提供，附带该数据集中已引用的帧数"),
@@ -201,7 +267,15 @@ def list_project_extract_jobs(
         raise ForbiddenError("不是项目成员")
 
     base = select(FrameExtractJob).where(FrameExtractJob.project_id == project_id)
-    if status is not None:
+    if library_id is not None:
+        lib = db.get(Library, library_id)
+        if lib is None or lib.project_id != project_id:
+            raise NotFoundError("素材库不存在")
+        base = base.join(
+            LibraryAsset,
+            LibraryAsset.asset_id == FrameExtractJob.video_asset_id,
+        ).where(LibraryAsset.library_id == library_id)
+    if status is not None and status != "all":
         base = base.where(FrameExtractJob.status == status)
     total = int(
         db.scalar(select(func.count()).select_from(base.subquery())) or 0
@@ -260,6 +334,7 @@ def list_project_extract_jobs(
                 project_id=j.project_id,
                 video_asset_id=j.video_asset_id,
                 video_filename=video.filename if video else None,
+                name=j.name,
                 mode=j.mode,
                 stride=j.stride,
                 interval_ms=j.interval_ms,
@@ -278,6 +353,144 @@ def list_project_extract_jobs(
     )
 
 
+@router.get(
+    "/projects/{project_id}/extract-frames",
+    response_model=ProjectExtractFramesPage,
+)
+def list_project_extract_frames(
+    project_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    library_id: Annotated[
+        UUID | None,
+        Query(description="按来源素材库筛选（视频挂载解析结果，见函数注释）"),
+    ] = None,
+    extract_job_id: Annotated[
+        UUID | None,
+        Query(description="仅该抽帧任务产出的帧"),
+    ] = None,
+    video_asset_id: Annotated[
+        UUID | None,
+        Query(description="仅该源视频上抽帧任务产出的帧"),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ProjectExtractFramesPage:
+    """项目内抽帧结果分页（新→旧）。
+
+    行 = media_kind=frame 且 extract_job_id 非空的 Asset，关联 FrameExtractJob。
+    来源素材库：优先视频在 library_assets 上的归属（Asset.library_id 若仍挂载则用它，
+    否则最早挂载行）；视频无挂载时再看帧自身挂载。禁止用路径猜测。
+    筛选 library_id 与展示用同一解析结果，保证一致。
+    """
+    if db.get(Project, project_id) is None:
+        raise NotFoundError("项目不存在")
+    m = get_membership(db, project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+
+    if library_id is not None:
+        lib = db.get(Library, library_id)
+        if lib is None or lib.project_id != project_id:
+            raise NotFoundError("素材库不存在")
+    if extract_job_id is not None:
+        job = db.get(FrameExtractJob, extract_job_id)
+        if job is None or job.project_id != project_id:
+            raise NotFoundError("抽帧任务不存在")
+    if video_asset_id is not None:
+        video_row = db.get(Asset, video_asset_id)
+        if (
+            video_row is None
+            or video_row.project_id != project_id
+            or video_row.media_kind != "video"
+        ):
+            raise NotFoundError("源视频不存在")
+
+    Video = aliased(Asset)
+    # 优先视频解析库；无则帧自身（极少；frame 通常 library_visible=false）
+    resolved_library_id = func.coalesce(
+        _source_library_id_expr(FrameExtractJob.video_asset_id),
+        _source_library_id_expr(Asset.id),
+    )
+
+    base = (
+        select(
+            Asset,
+            FrameExtractJob,
+            Video,
+            resolved_library_id.label("resolved_library_id"),
+        )
+        .join(
+            FrameExtractJob,
+            FrameExtractJob.id == Asset.extract_job_id,
+        )
+        .join(Video, Video.id == FrameExtractJob.video_asset_id)
+        .where(
+            Asset.project_id == project_id,
+            Asset.media_kind == "frame",
+            Asset.extract_job_id.is_not(None),
+            FrameExtractJob.project_id == project_id,
+        )
+    )
+    if extract_job_id is not None:
+        base = base.where(Asset.extract_job_id == extract_job_id)
+    if video_asset_id is not None:
+        base = base.where(FrameExtractJob.video_asset_id == video_asset_id)
+    if library_id is not None:
+        base = base.where(resolved_library_id == library_id)
+
+    count_q = select(func.count()).select_from(base.subquery())
+    total = int(db.scalar(count_q) or 0)
+
+    rows = list(
+        db.execute(
+            base.order_by(Asset.created_at.desc(), Asset.id.desc())
+            .offset(offset)
+            .limit(limit)
+        ).all()
+    )
+    if not rows:
+        return ProjectExtractFramesPage(
+            items=[], total=total, limit=limit, offset=offset
+        )
+
+    lib_ids = {
+        r.resolved_library_id for r in rows if r.resolved_library_id is not None
+    }
+    lib_names: dict[UUID, str] = {}
+    if lib_ids:
+        for lib in db.scalars(select(Library).where(Library.id.in_(lib_ids))).all():
+            lib_names[lib.id] = lib.name
+
+    items: list[ProjectExtractFrameOut] = []
+    for row in rows:
+        frame: Asset = row[0]
+        job: FrameExtractJob = row[1]
+        video: Asset = row[2]
+        rid: UUID | None = row.resolved_library_id
+        items.append(
+            ProjectExtractFrameOut(
+                asset_id=frame.id,
+                filename=frame.filename,
+                created_at=frame.created_at,
+                library_id=rid,
+                library_name=lib_names.get(rid) if rid else None,
+                extract_job_id=job.id,
+                extract_job_name=job.name,
+                extract_job_mode=job.mode,
+                extract_job_stride=job.stride,
+                extract_job_interval_ms=job.interval_ms,
+                video_asset_id=job.video_asset_id,
+                video_filename=video.filename if video else None,
+                frame_index=frame.frame_index,
+                time_ms=frame_time_ms(frame, video),
+            )
+        )
+    return ProjectExtractFramesPage(
+        items=items, total=total, limit=limit, offset=offset
+    )
+
+
 @router.get("/extract-jobs/{extract_job_id}", response_model=ExtractJobOut)
 def get_extract_job(
     extract_job_id: UUID,
@@ -290,6 +503,33 @@ def get_extract_job(
     m = get_membership(db, job.project_id, user.id)
     if m is None:
         raise ForbiddenError("不是项目成员")
+    return job
+
+
+@router.patch("/extract-jobs/{extract_job_id}", response_model=ExtractJobOut)
+def patch_extract_job(
+    extract_job_id: UUID,
+    body: ExtractJobPatch,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> FrameExtractJob:
+    job = db.get(FrameExtractJob, extract_job_id)
+    if job is None:
+        raise NotFoundError("抽帧任务不存在")
+    m = get_membership(db, job.project_id, user.id)
+    if m is None or not has_any_role(m, WRITE_ROLES):
+        raise ForbiddenError("权限不足")
+    name = body.name.strip()
+    if not name:
+        raise ValidationAppError("名称不能为空")
+    job.name = name[:256]
+    db.commit()
+    db.refresh(job)
+    logger.info(
+        "extract_job_renamed extract_job_id=%s name=%s",
+        extract_job_id,
+        job.name,
+    )
     return job
 
 

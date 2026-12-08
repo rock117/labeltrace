@@ -66,6 +66,9 @@ def test_video_upload_extract_review_and_batch_delete(tmp_path: Path) -> None:
         extract_id = ex.json()["id"]
         assert ex.json()["mode"] == "stride_frames"
         assert ex.json()["stride"] == 5
+        assert ex.json().get("name")
+        assert "每 5 帧" in ex.json()["name"]
+        assert "·" in ex.json()["name"]
 
         deadline = time.time() + 30
         status = "pending"
@@ -142,3 +145,60 @@ def test_video_upload_extract_review_and_batch_delete(tmp_path: Path) -> None:
             f"/api/v1/extract-jobs/{extract_id}", headers=_h("v1")
         ).json()
         assert job2["stats"]["discarded_count"] >= deleted_n
+
+
+def test_extract_job_name_patch_and_library_list(tmp_path: Path) -> None:
+    """创建带默认名；PATCH 改名；按 library_id 列表可见（不必等抽帧跑完）。"""
+    video_path = make_sample_video(tmp_path / "clip.mp4", seconds=0.5, fps=10)
+    raw = video_path.read_bytes()
+
+    with TestClient(app) as client:
+        proj = client.post(
+            "/api/v1/projects", json={"name": "抽帧命名"}, headers=_h("v2")
+        )
+        pid = proj.json()["id"]
+        folder = client.post(
+            f"/api/v1/projects/{pid}/libraries",
+            json={"name": "库A"},
+            headers=_h("v2"),
+        ).json()["id"]
+
+        up = client.post(
+            f"/api/v1/libraries/{folder}/assets",
+            headers=_h("v2"),
+            files={"file": ("命名测试.mp4", raw, "video/mp4")},
+        )
+        assert up.status_code == 201, up.text
+        vid = up.json()["id"]
+
+        ex = client.post(
+            f"/api/v1/assets/{vid}/extract-jobs",
+            json={"mode": "stride_frames", "stride": 3, "max_frames": 2},
+            headers=_h("v2"),
+        )
+        assert ex.status_code == 201, ex.text
+        body = ex.json()
+        extract_id = body["id"]
+        assert body.get("name")
+        assert "每 3 帧" in body["name"]
+        assert "·" in body["name"]
+
+        renamed = client.patch(
+            f"/api/v1/extract-jobs/{extract_id}",
+            json={"name": "自定义抽帧名"},
+            headers=_h("v2"),
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["name"] == "自定义抽帧名"
+
+        listed_jobs = client.get(
+            f"/api/v1/projects/{pid}/extract-jobs"
+            f"?status=all&library_id={folder}&limit=40&offset=0",
+            headers=_h("v2"),
+        )
+        assert listed_jobs.status_code == 200, listed_jobs.text
+        page_jobs = listed_jobs.json()
+        assert page_jobs["total"] >= 1
+        hit = next(j for j in page_jobs["items"] if j["id"] == extract_id)
+        assert hit["name"] == "自定义抽帧名"
+        assert hit["video_asset_id"] == vid

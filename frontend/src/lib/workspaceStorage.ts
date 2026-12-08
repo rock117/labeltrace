@@ -171,7 +171,9 @@ function asAssist(v: unknown): WorkspaceAssist | null {
 }
 
 function asBrowseKind(v: unknown): 'video' | 'image' {
-  return v === 'image' ? 'image' : 'video'
+  if (v === 'image') return 'image'
+  // 旧版 browseKind=extract 已迁到侧栏「素材(抽帧)」，回退视频 Tab
+  return 'video'
 }
 
 /**

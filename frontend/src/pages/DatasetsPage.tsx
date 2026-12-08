@@ -16,6 +16,7 @@ import type {
   ProjectExtractJobsPage,
   ProjectMember,
 } from '../lib/types'
+import { extractJobDisplayName } from '../lib/extractJobDisplayName'
 
 const EMPTY_STATUS_COUNTS: DatasetMemberStatusCounts = {
   all: 0,
@@ -1682,14 +1683,16 @@ function DatasetsInner() {
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
                               }}
-                              title={j.video_filename || j.video_asset_id}
+                              title={extractJobDisplayName(j)}
                             >
-                              {j.video_filename || '未命名视频'}
+                              {extractJobDisplayName(j)}
                             </div>
                             <div
                               className="mono"
                               style={{ fontSize: 11, color: 'var(--lt-fg-subtle)' }}
                             >
+                              {j.video_filename || '未命名视频'}
+                              {' · '}
                               {j.mode === 'stride_frames' && j.stride != null
                                 ? `每 ${j.stride} 帧`
                                 : j.mode}

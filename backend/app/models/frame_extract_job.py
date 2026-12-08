@@ -19,7 +19,8 @@ _TABLE = (
     "关系：project_id → projects.id ON DELETE RESTRICT；"
     "video_asset_id → assets.id ON DELETE RESTRICT；"
     "job_id → jobs.id ON DELETE SET NULL；"
-    "assets.extract_job_id 逻辑指向本表 id，无外键。"
+    "assets.extract_job_id 逻辑指向本表 id，无外键；"
+    "name 为任务显示名（可改），无外键。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
@@ -55,6 +56,11 @@ class FrameExtractJob(SoftDeleteMixin, Base):
         nullable=True,
         index=True,
         comment="外键 → jobs.id，ON DELETE SET NULL；索引用以轮询通用任务",
+    )
+    name: Mapped[str | None] = mapped_column(
+        String(256),
+        nullable=True,
+        comment="任务显示名；可改；空则 UI 回退视频名+参数；非主键/外键/索引",
     )
     mode: Mapped[str] = mapped_column(
         String(32), nullable=False, comment="stride_frames | interval_ms"

@@ -24,6 +24,28 @@ from app.storage.factory import get_blob_store, get_default_write_backend
 logger = get_logger("labeltrace.extract")
 
 
+def default_extract_job_name(
+    video_filename: str,
+    *,
+    mode: str,
+    stride: int | None,
+    interval_ms: int | None,
+) -> str:
+    """创建任务时的可读默认名（可随后改名）。"""
+    base = (video_filename or "视频").strip() or "视频"
+    if mode == "stride_frames" and stride is not None:
+        param = f"每 {stride} 帧"
+    elif mode == "interval_ms" and interval_ms is not None:
+        if interval_ms % 1000 == 0:
+            param = f"每 {interval_ms // 1000} 秒"
+        else:
+            param = f"每 {interval_ms} ms"
+    else:
+        param = mode
+    name = f"{base} · {param}"
+    return name[:256]
+
+
 def _normalized_max_frames(options: dict[str, Any] | None) -> int | None:
     if not options:
         return None
@@ -107,6 +129,12 @@ def create_extract_job(
     extract = FrameExtractJob(
         project_id=video.project_id,
         video_asset_id=video.id,
+        name=default_extract_job_name(
+            video.filename or "",
+            mode=mode,
+            stride=stride,
+            interval_ms=interval_ms,
+        ),
         mode=mode,
         stride=stride,
         interval_ms=interval_ms,
