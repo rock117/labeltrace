@@ -14,10 +14,12 @@ type AssistModelRow = {
   display_name: string
   kind: 'detect' | 'segment'
   weight_path: string
+  weight_url: string | null
   description: string | null
   source: string
   enabled: boolean
   is_default: boolean
+  downloadable: boolean
   created_at: string
 }
 
@@ -634,6 +636,48 @@ export function AssistModelsPanel() {
     })
   }
 
+  async function exportCatalogModel(row: AssistModelRow) {
+    await run(`dlm:${row.id}`, async () => {
+      try {
+        const token = getToken()
+        const res = await fetch(
+          `/api/v1/admin/assist-models/${row.id}/export`,
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          },
+        )
+        if (!res.ok) {
+          const text = await res.text()
+          let detail = text || res.statusText
+          try {
+            const j = JSON.parse(text) as { detail?: unknown }
+            if (typeof j.detail === 'string') detail = j.detail
+          } catch {
+            /* 非 JSON */
+          }
+          throw new Error(detail)
+        }
+        const blob = await res.blob()
+        const cd = res.headers.get('Content-Disposition') || ''
+        let filename = row.weight_path || `${row.slug}.bin`
+        const m = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"/i.exec(cd)
+        if (m) {
+          filename = decodeURIComponent(m[1] || m[2] || filename)
+        }
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = filename
+        a.click()
+        URL.revokeObjectURL(url)
+        appToast.success(`已开始下载 ${filename}`)
+      } catch (err) {
+        logError('admin_assist_model_export_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
   async function installPreset(slug: string) {
     await run(`install:${slug}`, async () => {
       try {
@@ -968,6 +1012,19 @@ export function AssistModelsPanel() {
                       </button>
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
+                      {row.downloadable ? (
+                        <>
+                          <button
+                            type="button"
+                            className="lt-btn"
+                            disabled={is(`dlm:${row.id}`)}
+                            onClick={() => void exportCatalogModel(row)}
+                            title="从本应用存储下载到本地"
+                          >
+                            {is(`dlm:${row.id}`) ? '准备中…' : '下载'}
+                          </button>{' '}
+                        </>
+                      ) : null}
                       <button
                         type="button"
                         className="lt-btn"

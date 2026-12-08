@@ -6,7 +6,13 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
+import io
+import re
+import zipfile
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -24,15 +30,16 @@ from app.models.ml_model import MlModel
 from app.models.ml_model_file import MlModelFile
 from app.models.project import Project
 from app.jobs.service import JobService, get_job_service
+from app.services.assets import content_disposition_attachment
 from app.services.assist_catalog import CATALOG_SOURCES, KINDS, clear_other_defaults
 from app.services.assist_presets import (
+    catalog_model_downloadable,
+    catalog_model_export_sources,
     direct_download_files,
     get_preset,
     list_presets_with_status,
 )
 from app.storage.factory import get_blob_store
-from pathlib import Path
-import re
 
 logger = get_logger("labeltrace.api.admin_assist_models")
 
@@ -116,6 +123,7 @@ class AssistModelOut(BaseModel):
     enabled: bool
     is_default: bool
     sort_order: int
+    downloadable: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -180,6 +188,7 @@ def _out(row: AssistModel) -> AssistModelOut:
         enabled=bool(row.enabled),
         is_default=bool(row.is_default),
         sort_order=int(row.sort_order),
+        downloadable=catalog_model_downloadable(row),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -444,6 +453,113 @@ def _enqueue_preset_job(
         slug=preset.slug,
         mode=mode,
         display_name=preset.display_name,
+    )
+
+
+@router.get("/assist-models/{model_id}/export")
+def export_catalog_assist_model(
+    model_id: UUID,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    """从本应用存储导出权重到浏览器（Blob 或本地缓存）；多文件打 zip。"""
+    row = db.get(AssistModel, model_id)
+    if row is None:
+        raise NotFoundError("辅助模型不存在")
+    if (row.source or "") not in CATALOG_SOURCES:
+        raise ValidationAppError("仅目录内模型可导出")
+    sources = catalog_model_export_sources(row)
+    if not sources:
+        raise ValidationAppError(
+            "服务器上尚无该模型权重文件（上传/Blob 或本地缓存缺失）；"
+            "可在「添加模型 → 官方目录」入队下载后再导出"
+        )
+    # 读完元数据即归还连接，再读盘
+    slug = row.slug
+    display = row.display_name
+    sources_copy = list(sources)
+    db.close()
+
+    # 单文件：直接流式；多文件：zip
+    if len(sources_copy) == 1:
+        fname, local, backend, key = sources_copy[0]
+        if local is not None and local.is_file():
+            logger.info(
+                "assist_model_export_local id=%s file=%s actor=%s",
+                model_id,
+                fname,
+                actor.id,
+            )
+            return FileResponse(
+                path=str(local),
+                media_type="application/octet-stream",
+                filename=fname,
+                headers={
+                    "Content-Disposition": content_disposition_attachment(fname),
+                },
+            )
+        if backend and key:
+            store = get_blob_store(backend)
+            if not store.exists(key):
+                raise NotFoundError("权重文件在存储中不存在")
+            local_path = store.try_local_path(key)
+            if local_path is not None and Path(local_path).is_file():
+                return FileResponse(
+                    path=str(local_path),
+                    media_type="application/octet-stream",
+                    filename=fname,
+                    headers={
+                        "Content-Disposition": content_disposition_attachment(
+                            fname
+                        ),
+                    },
+                )
+            body = b"".join(store.get(key))
+            logger.info(
+                "assist_model_export_blob id=%s file=%s bytes=%s actor=%s",
+                model_id,
+                fname,
+                len(body),
+                actor.id,
+            )
+            return Response(
+                content=body,
+                media_type="application/octet-stream",
+                headers={
+                    "Content-Disposition": content_disposition_attachment(fname),
+                },
+            )
+        raise NotFoundError("权重文件不可读")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
+        for fname, local, backend, key in sources_copy:
+            if local is not None and local.is_file():
+                zf.write(local, arcname=fname)
+                continue
+            if backend and key:
+                store = get_blob_store(backend)
+                if not store.exists(key):
+                    raise NotFoundError(f"权重文件不存在：{fname}")
+                zf.writestr(fname, b"".join(store.get(key)))
+                continue
+            raise NotFoundError(f"权重文件不可读：{fname}")
+    data = buf.getvalue()
+    zip_name = f"{slug or 'assist-model'}.zip"
+    logger.info(
+        "assist_model_export_zip id=%s name=%s files=%s bytes=%s actor=%s",
+        model_id,
+        display,
+        len(sources_copy),
+        len(data),
+        actor.id,
+    )
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": content_disposition_attachment(zip_name),
+        },
     )
 
 

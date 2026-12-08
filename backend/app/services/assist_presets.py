@@ -165,16 +165,229 @@ def _touch_preset_job(
     db.commit()
 
 
+def catalog_model_download_targets(row: AssistModel) -> list[PresetFile]:
+    """目录项可后台从官方 URL 拉取的文件列表；无可拉直链则空。"""
+    if (row.source or "") == "preset":
+        preset = get_preset(row.slug)
+        if preset is not None:
+            return direct_download_files(preset)
+    wu = (row.weight_url or "").strip()
+    if wu.startswith("http://") or wu.startswith("https://"):
+        if "huggingface.co/" in wu and "/resolve/" not in wu:
+            return []
+        name = Path(row.weight_path or "weight.bin").name
+        files = [PresetFile(filename=name, url=wu, role=None)]
+        # 分割：若官方预设有同 slug，补 decoder
+        if row.kind == "segment":
+            preset = get_preset(row.slug)
+            if preset is not None:
+                return direct_download_files(preset)
+        return files
+    return []
+
+
+def catalog_model_export_sources(
+    row: AssistModel,
+) -> list[tuple[str, Path | None, str | None, str | None]]:
+    """应用内可导出的权重源。
+
+    返回 [(filename, local_path|None, storage_backend|None, storage_key|None), ...]。
+    优先 Blob；否则 ASSIST_WEIGHTS_DIR / 绝对路径已存在文件。
+    """
+    out: list[tuple[str, Path | None, str | None, str | None]] = []
+    if row.storage_backend and row.storage_key:
+        enc_name = Path(row.storage_key).name
+        out.append((enc_name, None, row.storage_backend, row.storage_key))
+        if row.kind == "segment" and ".encoder." in row.storage_key:
+            dec_key = row.storage_key.replace(".encoder.", ".decoder.", 1)
+            out.append((Path(dec_key).name, None, row.storage_backend, dec_key))
+        return out
+
+    raw = (row.weight_path or "").strip()
+    if not raw:
+        return []
+    p = Path(raw).expanduser()
+    candidates: list[Path] = []
+    if p.is_file():
+        candidates.append(p.resolve())
+    else:
+        name = p.name if p.suffix else raw
+        local = weights_dir() / name
+        if local.is_file():
+            candidates.append(local.resolve())
+        if row.kind == "segment":
+            if name.endswith(".encoder.onnx"):
+                dec = weights_dir() / name.replace(
+                    ".encoder.onnx", ".decoder.onnx"
+                )
+                if dec.is_file():
+                    candidates.append(dec.resolve())
+            else:
+                # stem
+                stem = name
+                if stem.endswith(".encoder.onnx"):
+                    stem = stem[: -len(".encoder.onnx")]
+                enc = weights_dir() / f"{stem}.encoder.onnx"
+                dec = weights_dir() / f"{stem}.decoder.onnx"
+                if enc.is_file():
+                    candidates.append(enc.resolve())
+                if dec.is_file():
+                    candidates.append(dec.resolve())
+    for c in candidates:
+        out.append((c.name, c, None, None))
+    return out
+
+
+def catalog_model_downloadable(row: AssistModel) -> bool:
+    """模型列表「从本应用下载」：Blob 或本地缓存中已有可读权重。"""
+    return bool(catalog_model_export_sources(row))
+
+
+def _materialize_blob_weights(
+    *,
+    catalog_id: UUID,
+    storage_backend: str,
+    storage_key: str,
+    kind: str,
+) -> list[str]:
+    """upload/ml_model：把 Blob 权重落到 ASSIST_WEIGHTS_DIR。"""
+    from app.storage.factory import get_blob_store
+
+    store = get_blob_store(storage_backend)
+    out_names: list[str] = []
+    keys = [storage_key]
+    if kind == "segment" and ".encoder." in storage_key:
+        keys.append(storage_key.replace(".encoder.", ".decoder.", 1))
+    for key in keys:
+        name = Path(key).name
+        dest = weights_dir() / name
+        if dest.is_file() and dest.stat().st_size > 0:
+            out_names.append(name)
+            continue
+        try:
+            with store.local_file(key, suffix=Path(name).suffix or ".bin") as src:
+                dest.write_bytes(Path(src).read_bytes())
+        except Exception as e:
+            logger.exception(
+                "assist_catalog_blob_download_failed id=%s key=%s",
+                catalog_id,
+                key,
+            )
+            raise ValidationAppError(f"从存储拉取权重失败：{key}（{e}）") from e
+        if not dest.is_file() or dest.stat().st_size <= 0:
+            raise ValidationAppError(f"权重无效：{dest}")
+        out_names.append(name)
+    return out_names
+
+
+def _download_file_list(
+    job_id: UUID,
+    *,
+    mode: str,
+    slug: str,
+    files: list[PresetFile],
+) -> list[str]:
+    total = len(files)
+    downloaded: list[str] = []
+    for i, f in enumerate(files):
+        db = SessionLocal()
+        try:
+            if job_cancel_requested(db, job_id):
+                raise ConflictError("任务已取消")
+            _touch_preset_job(
+                db,
+                job_id,
+                progress=(i / total) if total else 0.0,
+                result={
+                    "mode": mode,
+                    "slug": slug,
+                    "phase": "download",
+                    "current": f.filename,
+                    "done": i,
+                    "total": total,
+                },
+            )
+        finally:
+            db.close()
+        resolve_weight(f.filename, f.url)
+        downloaded.append(f.filename)
+    return downloaded
+
+
 def run_assist_preset_job(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
-    """后台任务：下载官方预设权重；mode=install 时再登记目录。
+    """后台任务：下载官方预设 / 目录项权重；mode=install 时再登记目录。
 
     长 IO 不持有 Depends 会话；进度按文件更新；文件之间检查取消。
     """
     mode = str(payload.get("mode") or "download").strip()
-    slug = str(payload.get("slug") or "").strip()
     actor_id = str(payload.get("actor_id") or "").strip()
+
+    if mode == "catalog_download":
+        mid_raw = payload.get("assist_model_id")
+        if not mid_raw:
+            raise ValidationAppError("catalog_download 缺少 assist_model_id")
+        mid = UUID(str(mid_raw))
+        db = SessionLocal()
+        try:
+            row = db.get(AssistModel, mid)
+            if row is None:
+                raise NotFoundError("辅助模型不存在")
+            display = row.display_name
+            slug = row.slug
+            targets = catalog_model_download_targets(row)
+            use_blob = not targets and bool(row.storage_backend and row.storage_key)
+            # 拷贝字段后关闭会话再做 IO
+            blob_backend = row.storage_backend
+            blob_key = row.storage_key
+            blob_kind = row.kind
+            row_id = row.id
+        finally:
+            db.close()
+
+        downloaded: list[str]
+        if targets:
+            downloaded = _download_file_list(
+                job_id, mode=mode, slug=slug, files=targets
+            )
+        elif use_blob and blob_backend and blob_key:
+            db = SessionLocal()
+            try:
+                if job_cancel_requested(db, job_id):
+                    raise ConflictError("任务已取消")
+                _touch_preset_job(
+                    db,
+                    job_id,
+                    progress=0.1,
+                    result={
+                        "mode": mode,
+                        "slug": slug,
+                        "phase": "blob",
+                        "assist_model_id": str(row_id),
+                    },
+                )
+            finally:
+                db.close()
+            downloaded = _materialize_blob_weights(
+                catalog_id=row_id,
+                storage_backend=blob_backend,
+                storage_key=blob_key,
+                kind=blob_kind,
+            )
+        else:
+            raise ValidationAppError("该目录项没有可下载的权重地址或存储定位")
+
+        return {
+            "mode": mode,
+            "slug": slug,
+            "downloaded": downloaded,
+            "files_ready": True,
+            "assist_model_id": str(mid),
+            "display_name": display,
+        }
+
+    slug = str(payload.get("slug") or "").strip()
     if mode not in ("install", "download"):
-        raise ValidationAppError("mode 须为 install 或 download")
+        raise ValidationAppError("mode 须为 install、download 或 catalog_download")
     preset = get_preset(slug)
     if preset is None:
         raise NotFoundError("预设模型不存在")
@@ -190,30 +403,9 @@ def run_assist_preset_job(job_id: UUID, payload: dict[str, Any]) -> dict[str, An
             "该模型无 ONNX/权重直链，无法后台下载；请复制 HuggingFace 地址手动拉取"
         )
 
-    total = len(direct)
-    downloaded: list[str] = []
-    for i, f in enumerate(direct):
-        db = SessionLocal()
-        try:
-            if job_cancel_requested(db, job_id):
-                raise ConflictError("任务已取消")
-            _touch_preset_job(
-                db,
-                job_id,
-                progress=(i / total) if total else 0.0,
-                result={
-                    "mode": mode,
-                    "slug": preset.slug,
-                    "phase": "download",
-                    "current": f.filename,
-                    "done": i,
-                    "total": total,
-                },
-            )
-        finally:
-            db.close()
-        resolve_weight(f.filename, f.url)
-        downloaded.append(f.filename)
+    downloaded = _download_file_list(
+        job_id, mode=mode, slug=preset.slug, files=direct
+    )
 
     assist_model_id: str | None = None
     if mode == "install":
@@ -230,7 +422,7 @@ def run_assist_preset_job(job_id: UUID, payload: dict[str, Any]) -> dict[str, An
                     "slug": preset.slug,
                     "phase": "register",
                     "downloaded": downloaded,
-                    "total": total,
+                    "total": len(direct),
                 },
             )
             row = register_preset(db, preset=preset, actor_id=actor_id or "system")
