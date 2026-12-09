@@ -9,6 +9,7 @@ import type {
   Dataset,
   DatasetAsset,
   DatasetAssetsPage,
+  DatasetClassesPutResult,
   DatasetMemberStatusCounts,
   Library,
   MemberSource,
@@ -35,6 +36,7 @@ import { ListPager } from '../components/ListPager'
 const LIBRARY_IMAGE_PAGE_SIZE = 60
 const MEMBER_PAGE_SIZE = 60
 const EXTRACT_JOB_PAGE_SIZE = 40
+const CLASS_PAGE_SIZE = 40
 
 type DatasetDetailTab = 'overview' | 'members' | 'add'
 
@@ -126,6 +128,8 @@ function DatasetsInner() {
   }
   const [projectClasses, setProjectClasses] = useState<ProjectClass[]>([])
   const [enabledIds, setEnabledIds] = useState<string[]>([])
+  const [classPage, setClassPage] = useState(0)
+  const [classSearch, setClassSearch] = useState('')
   const [enabledTypes, setEnabledTypes] = useState<string[]>(['rect'])
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([])
   const [assignTo, setAssignTo] = useState('')
@@ -272,6 +276,9 @@ function DatasetsInner() {
     setExtractJobsPage(0)
     setPickedJobs(new Set())
     setPickedMembers(new Set())
+    setEnabledIds([])
+    setClassPage(0)
+    setClassSearch('')
   }, [])
 
   const selectDataset = useCallback(
@@ -310,6 +317,8 @@ function DatasetsInner() {
       setFilterAnnStatus('all')
       setFilterAssist('all')
       setEnabledIds(ds.classes.map((c) => c.id))
+      setClassPage(0)
+      setClassSearch('')
       setEnabledTypes(ds.enabled_annotation_types?.length
         ? [...ds.enabled_annotation_types]
         : ['rect'])
@@ -394,6 +403,35 @@ function DatasetsInner() {
     1,
     Math.ceil(membersTotal / MEMBER_PAGE_SIZE),
   )
+  const classSearchQ = classSearch.trim().toLowerCase()
+  const filteredProjectClasses = classSearchQ
+    ? projectClasses.filter((c) => c.name.toLowerCase().includes(classSearchQ))
+    : projectClasses
+  const classPageCount = Math.max(
+    1,
+    Math.ceil(filteredProjectClasses.length / CLASS_PAGE_SIZE),
+  )
+  const classPageSafe = Math.min(classPage, classPageCount - 1)
+  const classPageItems = filteredProjectClasses.slice(
+    classPageSafe * CLASS_PAGE_SIZE,
+    classPageSafe * CLASS_PAGE_SIZE + CLASS_PAGE_SIZE,
+  )
+  const enabledSet = new Set(enabledIds)
+  const filteredEnabledCount = filteredProjectClasses.reduce(
+    (n, c) => n + (enabledSet.has(c.id) ? 1 : 0),
+    0,
+  )
+  const allFilteredEnabled =
+    filteredProjectClasses.length > 0 &&
+    filteredEnabledCount === filteredProjectClasses.length
+  const someFilteredEnabled =
+    filteredEnabledCount > 0 && !allFilteredEnabled
+  const classSelectAllRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const el = classSelectAllRef.current
+    if (el) el.indeterminate = someFilteredEnabled
+  }, [someFilteredEnabled])
 
   const saveEnabledClasses = async (classIds: string[]) => {
     if (!active) return
@@ -401,13 +439,28 @@ function DatasetsInner() {
     setEnabledIds(classIds)
     await run('classes', async () => {
       try {
-        const ds = await api<Dataset>(`/v1/datasets/${active.id}/classes`, {
-          method: 'PUT',
-          body: JSON.stringify({ classIds }),
-        })
+        const ds = await api<DatasetClassesPutResult>(
+          `/v1/datasets/${active.id}/classes`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({ classIds }),
+          },
+        )
         setActive(ds)
         setEnabledIds(ds.classes.map((c) => c.id))
         setDatasets((prevDs) => prevDs.map((d) => (d.id === ds.id ? ds : d)))
+        const skippedNames =
+          ds.skipped_disable_names ?? ds.skippedDisableNames ?? []
+        if (skippedNames.length > 0) {
+          const preview = skippedNames.slice(0, 8).join('、')
+          const more =
+            skippedNames.length > 8
+              ? ` 等 ${skippedNames.length} 个`
+              : ''
+          appToast.error(
+            `以下类别仍被本集标注引用，未取消：${preview}${more}`,
+          )
+        }
       } catch (e) {
         setEnabledIds(prev)
         appToast.error(formatError(e))
@@ -1531,7 +1584,32 @@ function DatasetsInner() {
               </div>
 
               <div className="lt-panel" style={{ padding: '1rem', marginBottom: '1rem' }}>
-                <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>类别</h3>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    alignItems: 'center',
+                    marginBottom: '0.5rem',
+                  }}
+                >
+                  <h3 style={{ margin: 0, fontSize: '0.95rem', flex: 1 }}>
+                    类别
+                    <span
+                      style={{
+                        marginLeft: 8,
+                        fontWeight: 400,
+                        fontSize: 13,
+                        color: 'var(--lt-fg-muted)',
+                      }}
+                    >
+                      已启用 {enabledIds.length}/{projectClasses.length}
+                    </span>
+                  </h3>
+                  <Link to={pp('/classes')} className="lt-btn">
+                    去 YOLO类别
+                  </Link>
+                </div>
                 <p
                   style={{
                     margin: '0 0 0.75rem',
@@ -1546,47 +1624,166 @@ function DatasetsInner() {
                     项目还没有类别。请先到 YOLO类别页创建。
                   </p>
                 ) : (
-                  <div style={{ display: 'grid', gap: 6 }}>
-                    {projectClasses.map((cls) => {
-                      const checked = enabledIds.includes(cls.id)
-                      return (
-                        <label
-                          key={cls.id}
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <input
+                        className="lt-input"
+                        placeholder="搜索类别名…"
+                        value={classSearch}
+                        onChange={(e) => {
+                          setClassSearch(e.target.value)
+                          setClassPage(0)
+                        }}
+                        style={{ maxWidth: 260 }}
+                      />
+                      {classSearchQ ? (
+                        <span
                           style={{
-                            display: 'flex',
-                            gap: 8,
-                            alignItems: 'center',
-                            cursor: is('classes') ? 'default' : 'pointer',
+                            fontSize: 12,
+                            color: 'var(--lt-fg-subtle)',
                           }}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={is('classes') || !canWrite}
-                            onChange={() => {
-                              if (!canWrite) return
-                              const next = checked
-                                ? enabledIds.filter((id) => id !== cls.id)
-                                : [...enabledIds, cls.id]
-                              void saveEnabledClasses(next)
-                            }}
-                          />
-                          <span
-                            style={{
-                              width: 14,
-                              height: 14,
-                              borderRadius: 3,
-                              background: cls.color || '#0f766e',
-                            }}
-                          />
-                          <span>{cls.name}</span>
-                        </label>
-                      )
-                    })}
-                    <div>
-                      <Link to={pp("/classes")} className="lt-btn">
-                        去 YOLO类别
-                      </Link>
+                          匹配 {filteredProjectClasses.length} 个
+                        </span>
+                      ) : null}
+                    </div>
+                    <ListPager
+                      page={classPageSafe}
+                      pageCount={classPageCount}
+                      total={filteredProjectClasses.length}
+                      pending={is('classes')}
+                      unit="个类别"
+                      onPrev={() =>
+                        setClassPage((p) => Math.max(0, Math.min(p, classPageCount - 1) - 1))
+                      }
+                      onNext={() =>
+                        setClassPage((p) =>
+                          Math.min(classPageCount - 1, Math.min(p, classPageCount - 1) + 1),
+                        )
+                      }
+                    />
+                    <div className="lt-table-wrap">
+                      <table className="lt-table">
+                        <thead>
+                          <tr>
+                            <th style={{ width: 72 }}>
+                              <label
+                                style={{
+                                  display: 'inline-flex',
+                                  gap: 6,
+                                  alignItems: 'center',
+                                  cursor:
+                                    canWrite &&
+                                    filteredProjectClasses.length > 0 &&
+                                    !is('classes')
+                                      ? 'pointer'
+                                      : 'default',
+                                }}
+                                title={
+                                  allFilteredEnabled
+                                    ? '取消当前列表启用'
+                                    : '启用当前列表全部'
+                                }
+                              >
+                                <input
+                                  ref={classSelectAllRef}
+                                  type="checkbox"
+                                  checked={allFilteredEnabled}
+                                  disabled={
+                                    is('classes') ||
+                                    !canWrite ||
+                                    filteredProjectClasses.length === 0
+                                  }
+                                  aria-label={
+                                    allFilteredEnabled
+                                      ? '取消当前列表启用'
+                                      : '启用当前列表全部'
+                                  }
+                                  onChange={() => {
+                                    if (!canWrite) return
+                                    const filtered = new Set(
+                                      filteredProjectClasses.map((c) => c.id),
+                                    )
+                                    const kept = enabledIds.filter(
+                                      (id) => !filtered.has(id),
+                                    )
+                                    if (allFilteredEnabled) {
+                                      void saveEnabledClasses(kept)
+                                    } else {
+                                      void saveEnabledClasses([
+                                        ...kept,
+                                        ...filteredProjectClasses.map(
+                                          (c) => c.id,
+                                        ),
+                                      ])
+                                    }
+                                  }}
+                                />
+                                <span>启用</span>
+                              </label>
+                            </th>
+                            <th style={{ width: 44 }}>颜色</th>
+                            <th>名称</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {classPageItems.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={3}
+                                style={{ color: 'var(--lt-fg-muted)' }}
+                              >
+                                无匹配类别
+                              </td>
+                            </tr>
+                          ) : (
+                            classPageItems.map((cls) => {
+                              const checked = enabledIds.includes(cls.id)
+                              return (
+                                <tr key={cls.id}>
+                                  <td>
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={is('classes') || !canWrite}
+                                      aria-label={`启用 ${cls.name}`}
+                                      onChange={() => {
+                                        if (!canWrite) return
+                                        const next = checked
+                                          ? enabledIds.filter(
+                                              (id) => id !== cls.id,
+                                            )
+                                          : [...enabledIds, cls.id]
+                                        void saveEnabledClasses(next)
+                                      }}
+                                    />
+                                  </td>
+                                  <td>
+                                    <span
+                                      style={{
+                                        display: 'inline-block',
+                                        width: 14,
+                                        height: 14,
+                                        borderRadius: 3,
+                                        background: cls.color || '#0f766e',
+                                        verticalAlign: 'middle',
+                                      }}
+                                    />
+                                  </td>
+                                  <td>{cls.name}</td>
+                                </tr>
+                              )
+                            })
+                          )}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 )}

@@ -218,6 +218,14 @@ export type Dataset = {
   review_mode?: 'off' | 'on' | string
 }
 
+/** PUT /datasets/{id}/classes：最终启用态 + 因仍被标注引用而未停用的类别 */
+export type DatasetClassesPutResult = Dataset & {
+  skipped_disable_class_ids?: string[]
+  skipped_disable_names?: string[]
+  skippedDisableClassIds?: string[]
+  skippedDisableNames?: string[]
+}
+
 export type DatasetAsset = {
   asset_id: string
   split: string

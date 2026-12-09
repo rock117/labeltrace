@@ -410,7 +410,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | GET/POST/PATCH/DELETE | `/projects/{projectId}/classes` | 项目词表。同名 409；删除时仍被选用、标注引用或已入版本 → 409 |
 | POST | `/projects/{projectId}/datasets` | `{ name, enabledAnnotationTypes?: ["rect"] }`；默认启用当时项目词表的全部类别 |
 | GET | `/datasets/{datasetId}` | 含已启用 `classes: [{id,name,idx,color?}]`（id 为项目类别）、`enabledAnnotationTypes` |
-| PUT | `/datasets/{datasetId}/classes` | `{ classIds: uuid[] }` 按顺序启用词表子集；停用仍被本集标注引用的类别 → 409 |
+| PUT | `/datasets/{datasetId}/classes` | `{ classIds: uuid[] }` 按顺序启用词表子集；请求停用但仍被本集标注引用的类别保留启用，响应含 `skippedDisableClassIds` / `skippedDisableNames`；其余按请求应用（200） |
 | PATCH | `/datasets/{datasetId}` | 可改 `name` 和/或 `enabledAnnotationTypes` |
 | PUT | `/datasets/{datasetId}/annotation-types` | `{ enabledAnnotationTypes }` 单独改启用类型（停用仍被引用 → 409） |
 | GET | `/datasets/{datasetId}/assets` | 成员分页：`limit`/`offset`/`total`；可选 `mine`、`ann_status=all\|none\|draft\|in_review\|ready`（旧 `submitted` 作 `ready` 别名）；纯 annotator 默认只见自己的；可附 `status_counts`（含 `ready` / `in_review`） |

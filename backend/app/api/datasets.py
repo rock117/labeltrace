@@ -101,6 +101,19 @@ class DatasetClassesIn(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class DatasetClassesPutOut(DatasetOut):
+    """PUT /classes：数据集当前态 + 因仍被标注引用而未停用的类别。"""
+
+    skipped_disable_class_ids: list[UUID] = Field(
+        default_factory=list, alias="skippedDisableClassIds"
+    )
+    skipped_disable_names: list[str] = Field(
+        default_factory=list, alias="skippedDisableNames"
+    )
+
+    model_config = {"from_attributes": True, "populate_by_name": True}
+
+
 class AddAssetsIn(BaseModel):
     asset_ids: list[UUID] = Field(..., min_length=1)
     split: Split = "unassigned"
@@ -534,15 +547,19 @@ def put_annotation_types(
     return _dataset_out(db, ds)
 
 
-@router.put("/datasets/{dataset_id}/classes", response_model=DatasetOut)
+@router.put("/datasets/{dataset_id}/classes", response_model=DatasetClassesPutOut)
 def put_dataset_classes(
     dataset_id: UUID,
     body: DatasetClassesIn,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> DatasetOut:
-    """按顺序启用项目词表中的类别。停用仍被本集标注引用的类别返回 409。"""
-    set_dataset_class_ids(
+) -> DatasetClassesPutOut:
+    """按顺序启用项目词表中的类别。
+
+    请求停用但仍被本集标注引用的类别保留启用，并在
+    skippedDisableClassIds / skippedDisableNames 中列出；其余按请求应用。
+    """
+    _, skipped = set_dataset_class_ids(
         db,
         dataset_id=dataset_id,
         class_ids=list(body.class_ids),
@@ -550,7 +567,12 @@ def put_dataset_classes(
     )
     ds = db.get(Dataset, dataset_id)
     assert ds is not None
-    return _dataset_out(db, ds)
+    base = _dataset_out(db, ds)
+    return DatasetClassesPutOut(
+        **base.model_dump(),
+        skipped_disable_class_ids=[c.id for c in skipped],
+        skipped_disable_names=[c.name for c in skipped],
+    )
 
 
 def _upsert_one_dataset_asset(

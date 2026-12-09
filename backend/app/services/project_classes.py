@@ -180,8 +180,12 @@ def set_dataset_class_ids(
     dataset_id: UUID,
     class_ids: list[UUID],
     user_id: str,
-) -> list[EnabledClass]:
-    """替换数据集启用顺序。id 必须属于该项目词表。停用仍被本集标注引用的类别 → 409。"""
+) -> tuple[list[EnabledClass], list[EnabledClass]]:
+    """替换数据集启用顺序。id 必须属于该项目词表。
+
+    请求停用但仍被本集标注引用的类别 MUST 保留启用；其余按请求应用。
+    返回 (最终启用列表, 因仍被引用而未停用的类别)。
+    """
     from app.auth.deps import WRITE_ROLES, get_membership, has_any_role
     from app.core.errors import ForbiddenError
 
@@ -211,23 +215,28 @@ def set_dataset_class_ids(
         if missing:
             raise ValidationAppError("类别不属于当前项目")
 
-    current = {c.id for c in list_classes(db, dataset_id)}
+    current_list = list_classes(db, dataset_id)
+    current = {c.id for c in current_list}
     removed = current - set(class_ids)
+    skipped: list[EnabledClass] = []
+    final_ids = list(class_ids)
     if removed:
         used = referenced_class_ids(db, dataset_id)
-        blocked = [cid for cid in removed if str(cid) in used]
-        if blocked:
-            raise ConflictError("类别仍被本数据集标注引用，无法停用")
+        for row in current_list:
+            if row.id in removed and str(row.id) in used:
+                skipped.append(row)
+                final_ids.append(row.id)
 
-    _replace_refs(db, dataset_id, class_ids)
+    _replace_refs(db, dataset_id, final_ids)
     db.commit()
     logger.info(
-        "dataset_classes_set dataset_id=%s count=%s user_id=%s",
+        "dataset_classes_set dataset_id=%s count=%s skipped_disable=%s user_id=%s",
         dataset_id,
-        len(class_ids),
+        len(final_ids),
+        len(skipped),
         user_id,
     )
-    return list_classes(db, dataset_id)
+    return list_classes(db, dataset_id), skipped
 
 
 def ensure_classes_from_names(

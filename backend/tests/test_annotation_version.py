@@ -378,6 +378,81 @@ def test_new_dataset_enables_all_project_classes() -> None:
         assert [c["id"] for c in again["classes"]] == [c1, c2, c3]
 
 
+def test_put_classes_keeps_referenced_partial() -> None:
+    """反选/批量停用时：仍被标注引用的保留，其它可停用；不整批 409。"""
+    png = b"\x89PNG\r\n\x1a\n" + b"\x03" * 40
+    with TestClient(app) as client:
+        pid = client.post(
+            "/api/v1/projects", json={"name": "部分停用"}, headers=_h("admin")
+        ).json()["id"]
+        lib = client.post(
+            f"/api/v1/projects/{pid}/libraries",
+            json={"name": "图"},
+            headers=_h("admin"),
+        ).json()["id"]
+        img = client.post(
+            f"/api/v1/libraries/{lib}/assets",
+            headers=_h("admin"),
+            files={"file": ("a.png", png, "image/png")},
+        ).json()["id"]
+        used = client.post(
+            f"/api/v1/projects/{pid}/classes",
+            json={"name": "在用"},
+            headers=_h("admin"),
+        ).json()["id"]
+        free = client.post(
+            f"/api/v1/projects/{pid}/classes",
+            json={"name": "空闲"},
+            headers=_h("admin"),
+        ).json()["id"]
+        ds = client.post(
+            f"/api/v1/projects/{pid}/datasets",
+            json={"name": "D"},
+            headers=_h("admin"),
+        ).json()["id"]
+        client.post(
+            f"/api/v1/datasets/{ds}/assets",
+            json={"asset_ids": [img]},
+            headers=_h("admin"),
+        )
+        ann = client.put(
+            f"/api/v1/datasets/{ds}/assets/{img}/annotation",
+            headers=_h("admin"),
+            json={
+                "shapes": {
+                    "format": "xyxy_abs",
+                    "items": [
+                        {
+                            "type": "rect",
+                            "classId": used,
+                            "bbox": [1, 1, 10, 10],
+                        }
+                    ],
+                },
+                "status": "draft",
+            },
+        )
+        assert ann.status_code == 200, ann.text
+        cleared = client.put(
+            f"/api/v1/datasets/{ds}/classes",
+            json={"classIds": []},
+            headers=_h("admin"),
+        )
+        assert cleared.status_code == 200, cleared.text
+        body = cleared.json()
+        ids = [c["id"] for c in body["classes"]]
+        assert ids == [used]
+        skipped_ids = body.get("skippedDisableClassIds") or body.get(
+            "skipped_disable_class_ids"
+        )
+        skipped_names = body.get("skippedDisableNames") or body.get(
+            "skipped_disable_names"
+        )
+        assert skipped_ids == [used]
+        assert skipped_names == ["在用"]
+        assert free not in ids
+
+
 def test_publish_preserve_workspace_splits() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"\x04" * 48
     with TestClient(app) as client:
