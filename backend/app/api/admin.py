@@ -239,6 +239,15 @@ def soft_delete_row(
         body.pk,
         user.id,
     )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="admin.row.soft_delete",
+        summary=f"超管软删 {_LABELS.get(body.table, body.table)} {body.pk}",
+        actor_user_id=user.id,
+        resource_type=body.table,
+        resource_id=body.pk,
+    )
 
 
 @router.post("/rows/restore", status_code=204)
@@ -305,4 +314,13 @@ def hard_delete_row(
         body.table,
         body.pk,
         user.id,
+    )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="admin.row.hard_delete",
+        summary=f"超管硬删 {_LABELS.get(body.table, body.table)} {body.pk}",
+        actor_user_id=user.id,
+        resource_type=body.table,
+        resource_id=body.pk,
     )

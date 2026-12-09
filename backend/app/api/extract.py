@@ -192,7 +192,7 @@ def start_extract(
     if body.max_frames is not None:
         options["max_frames"] = body.max_frames
 
-    return create_extract_job(
+    extract = create_extract_job(
         db,
         video_asset_id=video_asset_id,
         mode=body.mode,
@@ -202,6 +202,22 @@ def start_extract(
         user_id=user.id,
         enqueue_job=jobs.enqueue,
     )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="extract.start",
+        summary=f"启动抽帧「{extract.name or extract.id}」",
+        project_id=video.project_id,
+        actor_user_id=user.id,
+        resource_type="frame_extract_job",
+        resource_id=extract.id,
+        detail={
+            "mode": body.mode,
+            "video_asset_id": str(video_asset_id),
+            "job_id": str(extract.job_id) if extract.job_id else None,
+        },
+    )
+    return extract
 
 
 @router.get(

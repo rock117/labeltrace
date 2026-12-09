@@ -515,6 +515,17 @@ def create_dataset(
     db.commit()
     db.refresh(ds)
     logger.info("dataset_created dataset_id=%s", ds.id)
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="dataset.create",
+        summary=f"创建数据集「{ds.name}」",
+        project_id=project_id,
+        actor_user_id=user.id,
+        resource_type="dataset",
+        resource_id=ds.id,
+        detail={"name": ds.name},
+    )
     return _dataset_out(db, ds)
 
 
@@ -693,6 +704,21 @@ def patch_dataset(
     db.commit()
     db.refresh(ds)
     logger.info("dataset_patched dataset_id=%s", dataset_id)
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="dataset.update",
+        summary=f"更新数据集「{ds.name}」",
+        project_id=ds.project_id,
+        actor_user_id=user.id,
+        resource_type="dataset",
+        resource_id=ds.id,
+        detail={
+            "name": body.name,
+            "review_mode": body.review_mode,
+            "enabled_annotation_types": body.enabled_annotation_types,
+        },
+    )
     return _dataset_out(db, ds)
 
 

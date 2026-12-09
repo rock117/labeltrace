@@ -18,6 +18,7 @@ from app.models.project import Project
 from app.models.project_class import ProjectClass
 from app.models.tag import Tag
 from app.models.system_setting import SystemSetting
+from app.models.system_event import SystemEvent
 from app.models.user import User
 from app.models.version import DatasetVersion
 from app.models.video_classify_segment import VideoClassifySegment
@@ -33,6 +34,7 @@ from app.models.notification import Notification
 __all__ = [
     "Base",
     "SystemSetting",
+    "SystemEvent",
     "User",
     "Job",
     "Project",

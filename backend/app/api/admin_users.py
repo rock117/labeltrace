@@ -205,6 +205,16 @@ def disable_user(
         row.is_disabled = True
         db.commit()
         logger.info("user_disabled user_id=%s actor=%s", row.id, actor.id)
+        from app.services.system_events import record_audit
+
+        record_audit(
+            action="admin.user.disable",
+            summary=f"禁用用户「{row.username}」",
+            actor_user_id=actor.id,
+            resource_type="user",
+            resource_id=row.id,
+            detail={"username": row.username},
+        )
 
 
 @router.post("/users/{user_id}/enable", status_code=204)
@@ -234,6 +244,16 @@ def soft_delete_user(
     mark_deleted(row, actor.id)
     db.commit()
     logger.info("user_soft_deleted user_id=%s actor=%s", row.id, actor.id)
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="admin.user.soft_delete",
+        summary=f"软删除用户「{row.username}」",
+        actor_user_id=actor.id,
+        resource_type="user",
+        resource_id=row.id,
+        detail={"username": row.username},
+    )
 
 
 @router.post("/users/{user_id}/restore", status_code=204)

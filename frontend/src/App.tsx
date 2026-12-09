@@ -28,6 +28,7 @@ import {
   AssetsPanel,
   AssistModelsPanel,
   JobsPanel,
+  SystemEventsPanel,
   UsersPanel,
 } from './admin'
 import { useAppStore } from './store/appStore'
@@ -71,6 +72,7 @@ export default function App() {
           <Route path="assets" element={<AssetsPanel />} />
           <Route path="assist-models" element={<AssistModelsPanel />} />
           <Route path="jobs" element={<JobsPanel />} />
+          <Route path="system-events" element={<SystemEventsPanel />} />
           <Route path="*" element={<Navigate to="users" replace />} />
         </Route>
         <Route element={<AppShell />}>

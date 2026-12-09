@@ -13,6 +13,7 @@ from app.api.admin_users import router as admin_users_router
 from app.api.admin_assist_models import router as admin_assist_models_router
 from app.api.admin_assets import router as admin_assets_router
 from app.api.admin_jobs import router as admin_jobs_router
+from app.api.admin_system_events import router as admin_system_events_router
 from app.api.annotations import router as annotations_router
 from app.api.assets import router as assets_router
 from app.api.auth import router as auth_router
@@ -89,6 +90,7 @@ app.include_router(admin_users_router, prefix="/api/v1")
 app.include_router(admin_assist_models_router, prefix="/api/v1")
 app.include_router(admin_assets_router, prefix="/api/v1")
 app.include_router(admin_jobs_router, prefix="/api/v1")
+app.include_router(admin_system_events_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(project_jobs_router, prefix="/api/v1")
 app.include_router(projects_router, prefix="/api/v1")
@@ -124,10 +126,20 @@ async def app_error_handler(_request: Request, exc: AppError) -> JSONResponse:
 
 @app.exception_handler(StarletteHTTPException)
 async def http_error_handler(
-    _request: Request, exc: StarletteHTTPException
+    request: Request, exc: StarletteHTTPException
 ) -> JSONResponse:
     if exc.status_code >= 500:
         logger.error("http_exception status=%s detail=%s", exc.status_code, exc.detail)
+        from app.services.system_events import record_error
+
+        record_error(
+            action="http.500",
+            summary=f"HTTP {exc.status_code} {request.method} {request.url.path}",
+            http_method=request.method,
+            http_path=str(request.url.path)[:512],
+            http_status=exc.status_code,
+            detail={"detail": str(exc.detail)[:500]},
+        )
     else:
         logger.warning(
             "http_exception status=%s detail=%s", exc.status_code, exc.detail
@@ -151,9 +163,19 @@ async def validation_error_handler(
 
 @app.exception_handler(Exception)
 async def unhandled_error_handler(
-    _request: Request, exc: Exception
+    request: Request, exc: Exception
 ) -> JSONResponse:
     logger.exception("unhandled_exception type=%s", type(exc).__name__)
+    from app.services.system_events import record_error
+
+    record_error(
+        action="http.500",
+        summary=f"未处理异常 {type(exc).__name__}：{request.method} {request.url.path}",
+        http_method=request.method,
+        http_path=str(request.url.path)[:512],
+        http_status=500,
+        exc=exc,
+    )
     # 内网排障：把异常类型与摘要放进 details（detail 仍用固定文案）
     return JSONResponse(
         status_code=500,

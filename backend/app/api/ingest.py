@@ -78,6 +78,20 @@ def start_ingest(
         profile=body.profile,
         enqueue_job=enqueue,
     )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="ingest.start",
+        summary=f"启动服务器加载「{body.dataset_name or body.dataset_id or run.id}」",
+        project_id=project_id,
+        actor_user_id=user.id,
+        resource_type="ingest_run",
+        resource_id=run.id,
+        detail={
+            "profile": body.profile,
+            "dataset_id": str(run.dataset_id) if run.dataset_id else None,
+        },
+    )
     return _out(run)
 
 

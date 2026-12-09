@@ -188,6 +188,17 @@ def create_library(
         library.id,
         library.path,
     )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="library.create",
+        summary=f"创建素材库「{library.name}」",
+        project_id=project_id,
+        actor_user_id=user.id,
+        resource_type="library",
+        resource_id=library.id,
+        detail={"name": library.name, "path": library.path},
+    )
     return _libraries_out(db, [library])[0]
 
 
@@ -352,6 +363,17 @@ def rename_library(
         old_path,
         new_path,
     )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="library.rename",
+        summary=f"重命名素材库为「{library.name}」",
+        project_id=library.project_id,
+        actor_user_id=user.id,
+        resource_type="library",
+        resource_id=library.id,
+        detail={"old_path": old_path, "new_path": new_path},
+    )
     return _libraries_out(db, [library])[0]
 
 
@@ -368,5 +390,19 @@ def delete_library_api(
     db: Annotated[Session, Depends(get_db)],
 ) -> LibraryDeleteOut:
     """删除素材库及子孙与其中未引用的库可见素材；硬链只摘 Blob，不碰源文件。"""
+    library = db.get(Library, library_id)
+    project_id = library.project_id if library else None
+    lib_name = library.name if library else str(library_id)
     result = delete_library(db, library_id=library_id, user_id=user.id)
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="library.delete",
+        summary=f"删除素材库「{lib_name}」",
+        project_id=project_id,
+        actor_user_id=user.id,
+        resource_type="library",
+        resource_id=library_id,
+        detail=result,
+    )
     return LibraryDeleteOut(**result)

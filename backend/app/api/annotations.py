@@ -150,6 +150,7 @@ def put_annotation(
             Annotation.asset_id == asset_id,
         )
     )
+    prev_status = normalize_ann_status(ann.status) if ann is not None else None
     if ann is None:
         ann = Annotation(
             dataset_id=dataset_id,
@@ -165,6 +166,23 @@ def put_annotation(
         ann.updated_by = user.id
     db.commit()
     db.refresh(ann)
+    # 高频草稿保存不记审计；仅状态推进（交审/就绪）记一条
+    if status != STATUS_DRAFT and status != prev_status:
+        from app.services.system_events import record_audit
+
+        record_audit(
+            action="annotation.status",
+            summary=f"标注状态 {prev_status or '∅'}→{status}（数据集 {dataset_id}）",
+            project_id=ds.project_id,
+            actor_user_id=user.id,
+            resource_type="annotation",
+            resource_id=f"{dataset_id}|{asset_id}",
+            detail={
+                "asset_id": str(asset_id),
+                "from": prev_status,
+                "to": status,
+            },
+        )
     logger.info(
         "annotation_saved dataset_id=%s asset_id=%s items=%s status=%s",
         dataset_id,
@@ -249,6 +267,17 @@ def approve_annotation(
     logger.info(
         "annotation_approved dataset_id=%s asset_id=%s", dataset_id, asset_id
     )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="annotation.approve",
+        summary=f"审核通过标注（数据集 {ds.name}）",
+        project_id=ds.project_id,
+        actor_user_id=user.id,
+        resource_type="annotation",
+        resource_id=f"{dataset_id}|{asset_id}",
+        detail={"asset_id": str(asset_id)},
+    )
     return _out(ann)
 
 
@@ -284,6 +313,17 @@ def reject_annotation(
     db.refresh(ann)
     logger.info(
         "annotation_rejected dataset_id=%s asset_id=%s", dataset_id, asset_id
+    )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="annotation.reject",
+        summary=f"驳回标注（数据集 {ds.name}）",
+        project_id=ds.project_id,
+        actor_user_id=user.id,
+        resource_type="annotation",
+        resource_id=f"{dataset_id}|{asset_id}",
+        detail={"asset_id": str(asset_id)},
     )
     return _out(ann)
 
@@ -349,6 +389,21 @@ def submit_all_drafts(
     without = len(member_ids) - len(by_asset)
     if updated:
         db.commit()
+        from app.services.system_events import record_audit
+
+        record_audit(
+            action="annotation.submit_drafts",
+            summary=f"批量提交草稿 {updated} 条→{target}（数据集 {ds.name}）",
+            project_id=ds.project_id,
+            actor_user_id=user.id,
+            resource_type="dataset",
+            resource_id=dataset_id,
+            detail={
+                "updated": updated,
+                "target": target,
+                "already_submitted": already,
+            },
+        )
     logger.info(
         "annotations_promote_drafts dataset_id=%s target=%s updated=%s already=%s without=%s",
         dataset_id,

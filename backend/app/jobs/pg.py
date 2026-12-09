@@ -252,5 +252,21 @@ class PgJobBackend(JobBackend):
         job.lease_until = None
         db.commit()
         from app.services.notifications import notify_job_terminal
+        from app.services.system_events import record_error
 
         notify_job_terminal(db, job)
+        short = (message or "")[:200]
+        record_error(
+            action="job.failed",
+            summary=f"后台任务失败 {job.job_type}：{short or '(无消息)'}",
+            project_id=job.project_id,
+            actor_user_id=job.created_by,
+            resource_type="job",
+            resource_id=job.id,
+            job_id=job.id,
+            detail={
+                "job_type": job.job_type,
+                "message": message[:500],
+                "attempt": job.attempt,
+            },
+        )

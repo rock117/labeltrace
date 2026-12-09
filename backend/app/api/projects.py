@@ -110,6 +110,17 @@ def create_project(
     )
     db.commit()
     db.refresh(project)
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="project.create",
+        summary=f"创建项目「{project.name}」",
+        project_id=project.id,
+        actor_user_id=user.id,
+        resource_type="project",
+        resource_id=project.id,
+        detail={"name": project.name},
+    )
     return project
 
 
@@ -167,6 +178,17 @@ def rename_project(
     db.commit()
     db.refresh(project)
     logger.info("project_renamed project_id=%s name=%s", project_id, name)
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="project.rename",
+        summary=f"重命名项目为「{name}」",
+        project_id=project_id,
+        actor_user_id=user.id,
+        resource_type="project",
+        resource_id=project_id,
+        detail={"name": name},
+    )
     return project
 
 
@@ -204,7 +226,7 @@ def list_members(
 def add_member(
     project_id: UUID,
     body: MemberAdd,
-    _: Annotated[Membership, Depends(require_project_role(*OWNER_ROLES))],
+    actor: Annotated[Membership, Depends(require_project_role(*OWNER_ROLES))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MemberOut:
     roles = _parse_roles(list(body.roles), body.role)
@@ -241,6 +263,17 @@ def add_member(
         db.add(m)
     db.commit()
     db.refresh(m)
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="project.member.add",
+        summary=f"添加成员「{target.username}」（{','.join(roles)}）",
+        project_id=project_id,
+        actor_user_id=actor.user_id,
+        resource_type="membership",
+        resource_id=f"{project_id}|{uid}",
+        detail={"username": target.username, "roles": roles},
+    )
     return _member_out(m, target.username)
 
 

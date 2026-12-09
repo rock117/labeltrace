@@ -96,6 +96,21 @@ def start_dataset_import(
         enqueue_job=enqueue,
         profile=profile,
     )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="dataset.import.start",
+        summary=f"启动 YOLO 导入「{name}」",
+        project_id=project_id,
+        actor_user_id=user.id,
+        resource_type="dataset_import",
+        resource_id=imp.id,
+        detail={
+            "package_name": name,
+            "dataset_id": str(imp.dataset_id) if imp.dataset_id else None,
+            "profile": profile,
+        },
+    )
     return _out(imp)
 
 

@@ -169,6 +169,17 @@ def create_version(
         split_mode=body.split_mode,
     )
     ds = db.get(Dataset, dataset_id)
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="version.publish",
+        summary=f"发版「{ver.name}」← 数据集「{(ds.name if ds else dataset_id)}」",
+        project_id=ds.project_id if ds else None,
+        actor_user_id=user.id,
+        resource_type="dataset_version",
+        resource_id=ver.id,
+        detail={"dataset_id": str(dataset_id), "version_name": ver.name},
+    )
     return _outs(db, [ver], {dataset_id: ds.name} if ds else None)[0]
 
 
@@ -466,6 +477,17 @@ def start_yolo_export(
         profile,
         job.id,
         user.id,
+    )
+    from app.services.system_events import record_audit
+
+    record_audit(
+        action="version.export.start",
+        summary=f"启动导出版本「{v.name}」（{profile}）",
+        project_id=ds.project_id,
+        actor_user_id=user.id,
+        resource_type="dataset_version",
+        resource_id=v.id,
+        detail={"job_id": str(job.id), "profile": profile},
     )
     return ExportJobOut(job_id=job.id, version_id=v.id, status=job.status)
 
