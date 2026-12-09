@@ -25,6 +25,53 @@ function resolveColor(cls: DatasetClass | undefined, fallbackIdx: number): strin
   return getComputedStyle(el).getPropertyValue(key).trim() || '#0f766e'
 }
 
+/** OBB：沿 p1→p2 为长轴（w），垂直方向半宽为 halfH → h=2*halfH；angle 为度。 */
+function obbFromAxis(
+  p1: [number, number],
+  p2: [number, number],
+  halfH: number,
+): { cx: number; cy: number; w: number; h: number; angle: number } {
+  const dx = p2[0] - p1[0]
+  const dy = p2[1] - p1[1]
+  const len = Math.hypot(dx, dy)
+  return {
+    cx: (p1[0] + p2[0]) / 2,
+    cy: (p1[1] + p2[1]) / 2,
+    w: Math.max(2, len),
+    h: Math.max(2, halfH * 2),
+    angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+  }
+}
+
+function distPointToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax
+  const dy = by - ay
+  const len2 = dx * dx + dy * dy
+  if (len2 < 1e-8) return Math.hypot(px - ax, py - ay)
+  // 无限直线距离（定宽阶段跟指针垂直距离，不钳到线段）
+  return Math.abs(dy * px - dx * py + bx * ay - by * ax) / Math.sqrt(len2)
+}
+
+type ObbDraft =
+  | {
+      phase: 'axis'
+      p1: [number, number]
+      p2: [number, number]
+    }
+  | {
+      phase: 'width'
+      p1: [number, number]
+      p2: [number, number]
+      halfH: number
+    }
+
 export type AssistOverlayItem = {
   type: string
   bbox?: number[]
@@ -110,6 +157,8 @@ export function AnnotatorCanvas({
   const [draftRect, setDraftRect] = useState<
     [number, number, number, number] | null
   >(null)
+  /** OBB：先拖长轴，再移鼠标定宽度后单击确认 */
+  const [obbDraft, setObbDraft] = useState<ObbDraft | null>(null)
   const [polyDraft, setPolyDraft] = useState<[number, number][]>([])
   const [polyCursor, setPolyCursor] = useState<[number, number] | null>(null)
   /** 贯穿图像 X/Y 的瞄准辅助线（图像坐标） */
@@ -283,8 +332,24 @@ export function AnnotatorCanvas({
         setBrushDraft(null)
         setDrawingRect(null)
         setDraftRect(null)
+        setObbDraft(null)
         setEditPoint(null)
         onSelect(null)
+      }
+      if (
+        (e.key === 'Enter' || e.key === 'NumpadEnter') &&
+        activeTool === 'obb' &&
+        obbDraft?.phase === 'width' &&
+        activeClassId
+      ) {
+        e.preventDefault()
+        const { p1, p2, halfH } = obbDraft
+        const geom = obbFromAxis(p1, p2, halfH)
+        onChange([
+          ...shapesRef.current,
+          { type: 'obb', classId: activeClassId, ...geom },
+        ])
+        setObbDraft(null)
       }
       if (
         (e.key === 'Backspace' || e.key === 'Delete') &&
@@ -358,7 +423,25 @@ export function AnnotatorCanvas({
       window.removeEventListener('keyup', onKeyUp)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTool, polyDraft, activeClassId, shapes, onChange, onSelect, drawW, drawH])
+  }, [
+    activeTool,
+    polyDraft,
+    obbDraft,
+    activeClassId,
+    shapes,
+    onChange,
+    onSelect,
+    drawW,
+    drawH,
+  ])
+
+  useEffect(() => {
+    if (activeTool !== 'obb') setObbDraft(null)
+    if (activeTool !== 'rect') {
+      setDrawingRect(null)
+      setDraftRect(null)
+    }
+  }, [activeTool])
 
   const pointerImage = (): [number, number] | null => {
     const stage = stageRef.current
@@ -388,6 +471,28 @@ export function AnnotatorCanvas({
   }
 
   const onWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
+    // Shift+滚轮：微调选中 OBB 角度（不缩放）
+    if (
+      e.evt.shiftKey &&
+      !e.evt.ctrlKey &&
+      !e.evt.metaKey &&
+      !readOnly &&
+      selectedIndex != null
+    ) {
+      const cur = shapes[selectedIndex]
+      if (cur?.type === 'obb') {
+        e.evt.preventDefault()
+        const step = e.evt.deltaY > 0 ? 2 : -2
+        onChange(
+          shapes.map((s, i) =>
+            i === selectedIndex && s.type === 'obb'
+              ? { ...s, angle: s.angle + step }
+              : s,
+          ),
+        )
+        return
+      }
+    }
     // 与常见标注台一致：仅 Ctrl/⌘ + 滚轮缩放；裸滚轮不改视图（避免误触）
     if (!(e.evt.ctrlKey || e.evt.metaKey)) return
     e.evt.preventDefault()
@@ -429,7 +534,29 @@ export function AnnotatorCanvas({
 
     if (!canDraw || !activeClassId) return
 
-    if (activeTool === 'rect' || activeTool === 'obb') {
+    if (activeTool === 'obb') {
+      // 定宽阶段：再点一下确认
+      if (obbDraft?.phase === 'width') {
+        const geom = obbFromAxis(obbDraft.p1, obbDraft.p2, obbDraft.halfH)
+        onChange([
+          ...shapes,
+          { type: 'obb', classId: activeClassId, ...geom },
+        ])
+        setObbDraft(null)
+        return
+      }
+      if (
+        e.target.getClassName() === 'Rect' ||
+        e.target.getClassName() === 'Group'
+      ) {
+        return
+      }
+      onSelect(null)
+      setObbDraft({ phase: 'axis', p1: [ix, iy], p2: [ix, iy] })
+      return
+    }
+
+    if (activeTool === 'rect') {
       if (
         e.target.getClassName() === 'Rect' ||
         e.target.getClassName() === 'Group'
@@ -524,6 +651,22 @@ export function AnnotatorCanvas({
     if (drawingRect) {
       setDraftRect([drawingRect.x, drawingRect.y, ix, iy])
     }
+    if (obbDraft?.phase === 'axis') {
+      setObbDraft({ phase: 'axis', p1: obbDraft.p1, p2: [ix, iy] })
+    } else if (obbDraft?.phase === 'width') {
+      const halfH = Math.max(
+        2,
+        distPointToSegment(
+          ix,
+          iy,
+          obbDraft.p1[0],
+          obbDraft.p1[1],
+          obbDraft.p2[0],
+          obbDraft.p2[1],
+        ),
+      )
+      setObbDraft({ ...obbDraft, halfH })
+    }
     if (brushDraft) {
       if (brushMode === 'erase' && activeTool === 'mask') {
         eraseMasksAt(ix, iy)
@@ -566,6 +709,18 @@ export function AnnotatorCanvas({
       finishBrush()
       return
     }
+    // OBB：松手锁定长轴，进入定宽
+    if (obbDraft?.phase === 'axis') {
+      const { p1, p2 } = obbDraft
+      const len = Math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+      if (len < 8) {
+        setObbDraft(null)
+        return
+      }
+      const halfH = Math.max(4, len * 0.06)
+      setObbDraft({ phase: 'width', p1, p2, halfH })
+      return
+    }
     if (!drawingRect || !draftRect || !activeClassId) {
       setDrawingRect(null)
       setDraftRect(null)
@@ -579,21 +734,6 @@ export function AnnotatorCanvas({
     setDrawingRect(null)
     setDraftRect(null)
     if (x2 - x1 < 4 || y2 - y1 < 4) return
-    if (activeTool === 'obb') {
-      onChange([
-        ...shapes,
-        {
-          type: 'obb',
-          classId: activeClassId,
-          cx: (x1 + x2) / 2,
-          cy: (y1 + y2) / 2,
-          w: x2 - x1,
-          h: y2 - y1,
-          angle: 0,
-        },
-      ])
-      return
-    }
     onChange([
       ...shapes,
       { type: 'rect', classId: activeClassId, bbox: [x1, y1, x2, y2] },
@@ -718,6 +858,32 @@ export function AnnotatorCanvas({
           </button>
         </div>
       ) : null}
+      {activeTool === 'obb' && !readOnly && obbDraft ? (
+        <div
+          style={{
+            display: 'flex',
+            gap: 8,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            marginBottom: 8,
+            fontSize: 13,
+            color: 'var(--lt-fg-muted)',
+          }}
+        >
+          <span>
+            {obbDraft.phase === 'axis'
+              ? '沿物体长边拖出轴线，松手锁定方向'
+              : '移动鼠标定宽度，单击或 Enter 确认 · Esc 取消'}
+          </span>
+          <button
+            type="button"
+            className="lt-btn"
+            onClick={() => setObbDraft(null)}
+          >
+            取消
+          </button>
+        </div>
+      ) : null}
       <div
         style={{
           position: 'absolute',
@@ -733,7 +899,12 @@ export function AnnotatorCanvas({
           pointerEvents: 'none',
         }}
       >
-        {Math.round(zoom * 100)}% · Ctrl+滚轮缩放 · 空格/中键平移 · 0 复位
+        {Math.round(zoom * 100)}% · Ctrl+滚轮缩放
+        {activeTool === 'obb' ||
+        (selectedIndex != null && shapes[selectedIndex]?.type === 'obb')
+          ? ' · Shift+滚轮调角度'
+          : ''}{' '}
+        · 空格/中键平移 · 0 复位
       </div>
       <Stage
         ref={stageRef}
@@ -1245,6 +1416,69 @@ export function AnnotatorCanvas({
                 strokeWidth={strokeScreen(1.5)}
                 strokeScaleEnabled={false}
               />
+            ) : null}
+
+            {obbDraft ? (
+              <>
+                <Line
+                  points={[
+                    obbDraft.p1[0],
+                    obbDraft.p1[1],
+                    obbDraft.p2[0],
+                    obbDraft.p2[1],
+                  ]}
+                  stroke={activeColor}
+                  strokeWidth={strokeScreen(2)}
+                  strokeScaleEnabled={false}
+                  dash={[6 / viewScale, 4 / viewScale]}
+                  listening={false}
+                />
+                <Circle
+                  x={obbDraft.p1[0]}
+                  y={obbDraft.p1[1]}
+                  radius={4 / viewScale}
+                  fill={activeColor}
+                  listening={false}
+                />
+                <Circle
+                  x={obbDraft.p2[0]}
+                  y={obbDraft.p2[1]}
+                  radius={4 / viewScale}
+                  fill={activeColor}
+                  listening={false}
+                />
+                {(() => {
+                  const halfH =
+                    obbDraft.phase === 'width'
+                      ? obbDraft.halfH
+                      : Math.max(
+                          3,
+                          Math.hypot(
+                            obbDraft.p2[0] - obbDraft.p1[0],
+                            obbDraft.p2[1] - obbDraft.p1[1],
+                          ) * 0.04,
+                        )
+                  const geom = obbFromAxis(obbDraft.p1, obbDraft.p2, halfH)
+                  if (geom.w < 4) return null
+                  return (
+                    <Rect
+                      x={geom.cx}
+                      y={geom.cy}
+                      width={geom.w}
+                      height={geom.h}
+                      offsetX={geom.w / 2}
+                      offsetY={geom.h / 2}
+                      rotation={geom.angle}
+                      stroke={activeColor}
+                      dash={[4 / viewScale, 4 / viewScale]}
+                      strokeWidth={strokeScreen(1.5)}
+                      strokeScaleEnabled={false}
+                      fill={`${activeColor}22`}
+                      listening={false}
+                    />
+                  )
+                })()}
+              </>
             ) : null}
 
             {/* 贯穿整图的 X/Y 准线（对齐 Roboflow 画框瞄准） */}
