@@ -91,6 +91,11 @@ function DatasetsInner() {
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const datasetParam = params.get('dataset')
+  const [memberMenu, setMemberMenu] = useState<{
+    x: number
+    y: number
+    member: DatasetAsset
+  } | null>(null)
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [libraries, setLibraries] = useState<Library[]>([])
   const [libraryId, setLibraryId] = useState('')
@@ -876,6 +881,50 @@ function DatasetsInner() {
     }
     })
   }
+
+  const removeOneMember = async (member: DatasetAsset) => {
+    if (!active || !canWrite) return
+    const ok = await appConfirm({
+      title: '移出图片',
+      description: `从数据集移出「${member.filename}」？不会删除素材库或抽帧文件。`,
+      confirmLabel: '移出',
+      danger: true,
+    })
+    if (!ok) return
+    await run(`remove-member:${member.asset_id}`, async () => {
+      try {
+        await api(`/v1/datasets/${active.id}/assets/${member.asset_id}`, {
+          method: 'DELETE',
+        })
+        setPickedMembers((prev) => {
+          if (!prev.has(member.asset_id)) return prev
+          const next = new Set(prev)
+          next.delete(member.asset_id)
+          return next
+        })
+        await selectDataset(active.id, { syncUrl: false })
+        appToast.success('已移出')
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  useEffect(() => {
+    if (!memberMenu) return
+    const close = () => setMemberMenu(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [memberMenu])
 
   const assignSelectedMembers = async (assigneeUserId: string | null) => {
     if (!active || pickedMembers.size === 0 || !isOwner) return
@@ -2524,6 +2573,24 @@ function DatasetsInner() {
                               m.has_assist_suggestion ? ' · 有建议' : ''
                             }${m.assist_accepted ? ' · 曾接受' : ''}`}
                             onClick={() => toggleMember(m.asset_id)}
+                            onContextMenu={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              setMemberMenu({
+                                member: m,
+                                x: Math.max(
+                                  8,
+                                  Math.min(e.clientX, window.innerWidth - 148 - 8),
+                                ),
+                                y: Math.max(
+                                  8,
+                                  Math.min(
+                                    e.clientY,
+                                    window.innerHeight - 88 - 8,
+                                  ),
+                                ),
+                              })
+                            }}
                           >
                             <DatasetMemberThumb
                               assetId={m.asset_id}
@@ -2570,6 +2637,45 @@ function DatasetsInner() {
           ) : null}
         </section>
       )}
+      {memberMenu && active ? (
+        <div
+          className="lt-context-menu"
+          style={{ left: memberMenu.x, top: memberMenu.y }}
+          onContextMenu={(e) => e.preventDefault()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const assetId = memberMenu.member.asset_id
+              setMemberMenu(null)
+              window.open(
+                pp(`/annotate?dataset=${active.id}&asset=${assetId}`),
+                '_blank',
+                'noopener,noreferrer',
+              )
+            }}
+          >
+            标注
+          </button>
+          {canWrite ? (
+            <button
+              type="button"
+              className="danger"
+              disabled={is(`remove-member:${memberMenu.member.asset_id}`)}
+              onClick={() => {
+                const target = memberMenu.member
+                setMemberMenu(null)
+                void removeOneMember(target)
+              }}
+            >
+              {is(`remove-member:${memberMenu.member.asset_id}`)
+                ? '删除中…'
+                : '删除'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }
