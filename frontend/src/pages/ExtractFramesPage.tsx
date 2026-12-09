@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import type {
   Library,
@@ -47,13 +48,15 @@ function jobLabel(j: ProjectExtractJob | ProjectExtractFrame): string {
 function ExtractFramesInner() {
   const projectId = useAppStore((s) => s.projectId)!
   const { is, run } = useActionPending()
+  const [params, setParams] = useSearchParams()
+
+  const libraryId = params.get('library') ?? ''
+  const videoAssetId = params.get('video') ?? ''
+  const extractJobId = params.get('job') ?? ''
+  const page = Math.max(0, Number(params.get('page') || '0') || 0)
 
   const [libraries, setLibraries] = useState<Library[]>([])
   const [jobs, setJobs] = useState<ProjectExtractJob[]>([])
-  const [libraryId, setLibraryId] = useState('')
-  const [videoAssetId, setVideoAssetId] = useState('')
-  const [extractJobId, setExtractJobId] = useState('')
-  const [page, setPage] = useState(0)
   const [total, setTotal] = useState(0)
   const [items, setItems] = useState<ProjectExtractFrame[]>([])
   const [loading, setLoading] = useState(true)
@@ -61,6 +64,24 @@ function ExtractFramesInner() {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE))
+
+  const patchParams = useCallback(
+    (patch: Record<string, string | null>, resetPage = true) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          for (const [key, value] of Object.entries(patch)) {
+            if (value == null || value === '') next.delete(key)
+            else next.set(key, value)
+          }
+          if (resetPage) next.delete('page')
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
 
   const loadMeta = useCallback(async () => {
     setMetaLoading(true)
@@ -92,12 +113,17 @@ function ExtractFramesInner() {
             `/v1/projects/${projectId}/extract-jobs?${qs}`,
           )
           setJobs(data.items)
-          setVideoAssetId((prev) =>
-            prev && data.items.some((j) => j.video_asset_id === prev) ? prev : '',
-          )
-          setExtractJobId((prev) =>
-            prev && data.items.some((j) => j.id === prev) ? prev : '',
-          )
+          const videoOk =
+            videoAssetId &&
+            data.items.some((j) => j.video_asset_id === videoAssetId)
+          const jobOk =
+            extractJobId && data.items.some((j) => j.id === extractJobId)
+          if ((videoAssetId && !videoOk) || (extractJobId && !jobOk)) {
+            patchParams({
+              video: videoOk ? videoAssetId : null,
+              job: jobOk ? extractJobId : null,
+            })
+          }
         } catch (e) {
           logError('extract_frames_jobs_filter_failed', e)
           appToast.error(formatError(e))
@@ -105,7 +131,7 @@ function ExtractFramesInner() {
         }
       })
     },
-    [projectId, run],
+    [extractJobId, patchParams, projectId, run, videoAssetId],
   )
 
   const videoOptions = useMemo(() => {
@@ -139,7 +165,6 @@ function ExtractFramesInner() {
         )
         setItems(data.items)
         setTotal(data.total)
-        setPage(pageIndex)
       } catch (e) {
         logError('extract_frames_list_failed', e)
         appToast.error(formatError(e))
@@ -149,14 +174,12 @@ function ExtractFramesInner() {
         setLoading(false)
       }
     },
-    [projectId, libraryId, videoAssetId, extractJobId],
+    [extractJobId, libraryId, projectId, videoAssetId],
   )
 
   const goPage = (nextPage: number) => {
     if (nextPage < 0 || nextPage >= pageCount || is('list')) return
-    void run('list', async () => {
-      await reload(nextPage)
-    })
+    patchParams({ page: nextPage > 0 ? String(nextPage) : null }, false)
   }
 
   useEffect(() => {
@@ -170,15 +193,16 @@ function ExtractFramesInner() {
   useEffect(() => {
     if (
       extractJobId &&
+      jobs.length > 0 &&
       !jobsForFilter.some((j) => j.id === extractJobId)
     ) {
-      setExtractJobId('')
+      patchParams({ job: null })
     }
-  }, [jobsForFilter, extractJobId])
+  }, [jobsForFilter, extractJobId, jobs.length, patchParams])
 
   useEffect(() => {
-    void reload(0)
-  }, [reload])
+    void reload(page)
+  }, [reload, page])
 
   const lightboxItems: LightboxItem[] = items.map((row) => ({
     id: row.asset_id,
@@ -218,9 +242,11 @@ function ExtractFramesInner() {
               value={libraryId}
               disabled={metaLoading}
               onChange={(e) => {
-                setLibraryId(e.target.value)
-                setVideoAssetId('')
-                setExtractJobId('')
+                patchParams({
+                  library: e.target.value || null,
+                  video: null,
+                  job: null,
+                })
               }}
             >
               <option value="">全部</option>
@@ -237,8 +263,10 @@ function ExtractFramesInner() {
               value={videoAssetId}
               disabled={is('filter-jobs')}
               onChange={(e) => {
-                setVideoAssetId(e.target.value)
-                setExtractJobId('')
+                patchParams({
+                  video: e.target.value || null,
+                  job: null,
+                })
               }}
             >
               <option value="">全部</option>
@@ -254,7 +282,9 @@ function ExtractFramesInner() {
             <select
               value={extractJobId}
               disabled={is('filter-jobs')}
-              onChange={(e) => setExtractJobId(e.target.value)}
+              onChange={(e) =>
+                patchParams({ job: e.target.value || null })
+              }
             >
               <option value="">全部</option>
               {jobsForFilter.map((j) => (

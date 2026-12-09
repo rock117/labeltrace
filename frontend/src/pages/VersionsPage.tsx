@@ -36,6 +36,7 @@ function splitCounts(v: Version): {
 }
 
 function VersionsInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const navigate = useNavigate()
   const { isOwner } = useProjectRoles(projectId)
@@ -324,7 +325,6 @@ function VersionsInner() {
 }
 
 export function VersionsPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <VersionsInner />

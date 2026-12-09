@@ -59,6 +59,7 @@ function statusLabel(s: string): string {
 }
 
 function VideoClassifyInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)
   const { canWrite, isViewerOnly, loading: rolesLoading } =
     useProjectRoles(projectId)
@@ -1413,7 +1414,6 @@ function VideoClassifyInner() {
 }
 
 export function VideoClassifyPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <VideoClassifyInner />

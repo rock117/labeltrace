@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useProjectPath } from '../hooks/useProjectPath'
 import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
@@ -80,9 +80,12 @@ function formatCreatedAt(iso: string | null | undefined) {
 }
 
 function DatasetsInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const me = useAppStore((s) => s.user)
   const location = useLocation()
+  const [params, setParams] = useSearchParams()
+  const datasetParam = params.get('dataset')
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [libraries, setLibraries] = useState<Library[]>([])
   const [libraryId, setLibraryId] = useState('')
@@ -250,8 +253,33 @@ function DatasetsInner() {
     ],
   )
 
+  const clearDatasetDetail = useCallback(() => {
+    setActiveId(null)
+    setActive(null)
+    setDetailTab('members')
+    setFilterSource('')
+    setFilterAssignee('')
+    setFilterAnnStatus('all')
+    setFilterAssist('all')
+    setMembers([])
+    setMembersTotal(0)
+    setMembersPage(0)
+    setStatusCounts(EMPTY_STATUS_COUNTS)
+    setSources([])
+    setIngestRoots([])
+    setExtractJobs([])
+    setExtractJobsTotal(0)
+    setExtractJobsPage(0)
+    setPickedJobs(new Set())
+    setPickedMembers(new Set())
+  }, [])
+
   const selectDataset = useCallback(
-    async (id: string) => {
+    async (
+      id: string,
+      opts?: { syncUrl?: boolean; isCancelled?: () => boolean },
+    ) => {
+      const syncUrl = opts?.syncUrl !== false
       const [ds, src, ingestRoots] = await Promise.all([
         api<Dataset>(`/v1/datasets/${id}`),
         api<MemberSource[]>(`/v1/datasets/${id}/member-sources`),
@@ -264,22 +292,18 @@ function DatasetsInner() {
           },
         ),
       ])
+      if (opts?.isCancelled?.()) return []
       if (ds.project_id !== projectId) {
         setStoredDataset(null, { projectId })
-        setActiveId(null)
-        setActive(null)
-        setMembers([])
-        setMembersTotal(0)
-        setMembersPage(0)
-        setStatusCounts(EMPTY_STATUS_COUNTS)
-        setSources([])
-        setIngestRoots([])
+        clearDatasetDetail()
+        if (syncUrl) setParams({}, { replace: true })
         appToast.error('该数据集不属于当前项目，已清空选择')
         return []
       }
       setActiveId(id)
       setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
       setActive(ds)
+      if (syncUrl) setParams({ dataset: id }, { replace: true })
       setDetailTab('members')
       setFilterSource('')
       setFilterAssignee('')
@@ -301,7 +325,7 @@ function DatasetsInner() {
       await loadExtractJobs(id)
       return memPage.items
     },
-    [loadExtractJobs, loadMembersPage, projectId],
+    [clearDatasetDetail, loadExtractJobs, loadMembersPage, projectId, setParams],
   )
 
   const goMembersPage = (pageIndex: number) => {
@@ -439,43 +463,68 @@ function DatasetsInner() {
       setLibraryId((prev) =>
         prev && libraryList.some((lib) => lib.id === prev) ? prev : firstLibrary,
       )
-      // 打开数据集页始终落在列表；点进某行后再写 storage（标注台等仍可读）
-      setActiveId(null)
-      setActive(null)
-      setMembers([])
-      setSources([])
-      setExtractJobs([])
-      setExtractJobsTotal(0)
-      setExtractJobsPage(0)
-      setPickedJobs(new Set())
-      setPickedMembers(new Set())
+      // 先回到列表态；loading 结束后由 URL ?dataset= effect 再打开详情
+      clearDatasetDetail()
     } catch (e) {
       appToast.error(formatError(e))
     } finally {
       setLoading(false)
     }
-  }, [projectId, selectDataset])
+  }, [clearDatasetDetail, projectId])
 
   const leaveDataset = useCallback(() => {
-    setActiveId(null)
-    setActive(null)
-    setDetailTab('members')
-    setFilterSource('')
-    setFilterAssignee('')
-    setMembers([])
-    setSources([])
-    setIngestRoots([])
-    setExtractJobs([])
-    setExtractJobsTotal(0)
-    setExtractJobsPage(0)
-    setPickedJobs(new Set())
-    setPickedMembers(new Set())
-  }, [])
+    clearDatasetDetail()
+    setParams({}, { replace: true })
+  }, [clearDatasetDetail, setParams])
+
+  const openDataset = useCallback(
+    (id: string) => {
+      setParams({ dataset: id }, { replace: true })
+    },
+    [setParams],
+  )
 
   useEffect(() => {
     void reload()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅随项目切换
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅随项目切换重载列表
   }, [projectId])
+
+  /** URL ?dataset= 为详情真相：点进/返回/粘贴链接均走这里 */
+  useEffect(() => {
+    if (loading) return
+    if (!datasetParam) {
+      if (activeId) clearDatasetDetail()
+      return
+    }
+    if (activeId === datasetParam && active) return
+    if (!datasets.some((d) => d.id === datasetParam)) {
+      setStoredDataset(null, { projectId })
+      clearDatasetDetail()
+      setParams({}, { replace: true })
+      appToast.error('链接中的数据集不存在或不属于当前项目')
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      try {
+        await selectDataset(datasetParam, {
+          syncUrl: false,
+          isCancelled: () => cancelled,
+        })
+      } catch (e) {
+        if (cancelled) return
+        setStoredDataset(null, { projectId })
+        clearDatasetDetail()
+        setParams({}, { replace: true })
+        appToast.error(formatError(e))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // active/activeId 由本 effect 写入，不列入 deps，避免重复拉取
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- URL + 列表就绪驱动
+  }, [datasetParam, loading, datasets, projectId])
 
   const lastBrowseRootRef = useRef<number | null>(null)
   useEffect(() => {
@@ -515,7 +564,7 @@ function DatasetsInner() {
           }),
         })
         setDatasets((prev) => [ds, ...prev])
-        await selectDataset(ds.id)
+        openDataset(ds.id)
         appToast.success(`已创建数据集 ${ds.name}`)
       } catch (e) {
         appToast.error(formatError(e))
@@ -559,7 +608,7 @@ function DatasetsInner() {
       setImportName('')
       closeImportModal()
       await reload()
-      if (row.dataset_id) await selectDataset(row.dataset_id)
+      if (row.dataset_id) openDataset(row.dataset_id)
       appToast.success(
         `导入完成（${profileName}）` +
           `${n != null ? `：${n} 张` : ''}` +
@@ -603,7 +652,7 @@ function DatasetsInner() {
           },
         )
       }
-      const mem = await selectDataset(active.id)
+      const mem = await selectDataset(active.id, { syncUrl: false })
       const delta = Math.max(0, mem.length - before)
       appToast.success(
         delta > 0
@@ -745,7 +794,7 @@ function DatasetsInner() {
           method: 'DELETE',
         })
       }
-      await selectDataset(active.id)
+      await selectDataset(active.id, { syncUrl: false })
       appToast.success(`已移出 ${n} 张`)
     } catch (e) {
       appToast.error(formatError(e))
@@ -820,7 +869,7 @@ function DatasetsInner() {
       try {
         const n = await postLibraryAssetIds(active.id, [...picked])
         setPicked(new Set())
-        await selectDataset(active.id)
+        await selectDataset(active.id, { syncUrl: false })
         appToast.success(`已从素材库加入 ${n} 张（已在集中的保持不变）`)
       } catch (e) {
         appToast.error(formatError(e))
@@ -855,7 +904,7 @@ function DatasetsInner() {
           },
         )
         setPicked(new Set())
-        await selectDataset(active.id)
+        await selectDataset(active.id, { syncUrl: false })
         appToast.success(
           `当前页完成：新增 ${res.inserted}，已在集中 ${res.existing}（本页 ${res.scanned}）`,
         )
@@ -887,7 +936,7 @@ function DatasetsInner() {
           },
         )
         setPicked(new Set())
-        await selectDataset(active.id)
+        await selectDataset(active.id, { syncUrl: false })
         appToast.success(
           `全部加入完成：新增 ${res.inserted}，已在集中 ${res.existing}（共扫描 ${res.scanned}）`,
         )
@@ -1183,7 +1232,7 @@ function DatasetsInner() {
                   {datasets.map((d) => (
                     <tr
                       key={d.id}
-                      onClick={() => void selectDataset(d.id)}
+                      onClick={() => openDataset(d.id)}
                       style={{ cursor: 'pointer' }}
                     >
                       <td>
@@ -2253,7 +2302,6 @@ function DatasetsInner() {
 }
 
 export function DatasetsPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <DatasetsInner />

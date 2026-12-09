@@ -19,6 +19,7 @@ function formatCreatedAt(iso?: string | null): string {
 }
 
 function TagsInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const { canWrite } = useProjectRoles(projectId)
   const [tags, setTags] = useState<Tag[]>([])
@@ -236,7 +237,6 @@ function TagsInner() {
 }
 
 export function TagsPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <TagsInner />

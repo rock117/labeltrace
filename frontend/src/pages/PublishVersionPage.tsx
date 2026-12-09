@@ -13,10 +13,11 @@ import { appToast } from '../store/toastStore'
 import { setStoredDataset } from '../lib/workspaceStorage'
 
 function PublishVersionInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const navigate = useNavigate()
   const { isOwner } = useProjectRoles(projectId)
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const { is, run } = useActionPending()
 
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -189,7 +190,12 @@ function PublishVersionInner() {
             <select
               className="lt-select"
               value={publishDatasetId}
-              onChange={(e) => setPublishDatasetId(e.target.value)}
+              onChange={(e) => {
+                const id = e.target.value
+                setPublishDatasetId(id)
+                if (id) setParams({ dataset: id }, { replace: true })
+                else setParams({}, { replace: true })
+              }}
               aria-label="选择要发版的数据集"
               disabled={is('publish')}
             >
@@ -412,7 +418,6 @@ function PublishVersionInner() {
 }
 
 export function PublishVersionPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <PublishVersionInner />

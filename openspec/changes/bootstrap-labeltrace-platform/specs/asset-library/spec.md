@@ -13,6 +13,21 @@
 - **WHEN** 用户打开已选项目的工作区
 - **THEN** 侧栏可见「素材」分组及其子项「素材库」「素材搜索」；当前路由为二者之一时对应子项为选中态
 
+### Requirement: 素材库深链可分享
+产品 UI MUST 在进入某一素材库时将 `library` 写入可分享 URL（如 `/p/:projectId/library?library=<id>`）；浏览视频/图片 Tab 宜用 `kind=`；打开某视频抽帧工作区时 MUST 写入 `video=`（及当前抽帧任务 `job=`）。打开带上述 query 的地址 MUST 进入对应素材库（经 API 校验归属并还原面包屑）；无效 id 则清空对应 query。侧栏再次点「素材库」回到项目根时 MUST 去掉 `library`/`video`/`job`。localStorage 仅作辅助，不得压过 URL。
+
+#### Scenario: 进入素材库写入 URL
+- **WHEN** 用户在素材库点进目录 A
+- **THEN** 地址栏含 `?library=` 为 A 的 id
+
+#### Scenario: 拷贝 URL 复现同一素材库
+- **WHEN** 已登录用户打开 `/p/:projectId/library?library=A`（A 属于该项目）
+- **THEN** 进入素材库 A（非仅项目根目录列表）
+
+#### Scenario: 打开视频抽帧写入 video/job
+- **WHEN** 用户在素材库打开某视频的抽帧弹层并选中抽帧任务 J
+- **THEN** URL 含该视频 `video=` 与任务 `job=`
+
 ### Requirement: 可嵌套目录树
 系统 SHALL 允许在项目内于父目录下创建子目录（可多层嵌套），且同级目录名称唯一。
 

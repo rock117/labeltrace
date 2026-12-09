@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
@@ -27,11 +27,12 @@ function isPtModel(m: MlModel): boolean {
 }
 
 function InferNewInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const navigate = useNavigate()
   const { canWrite } = useProjectRoles(projectId)
   const { is, run } = useActionPending()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
 
   const [loading, setLoading] = useState(true)
   const [models, setModels] = useState<MlModel[]>([])
@@ -39,9 +40,11 @@ function InferNewInner() {
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [name, setName] = useState('')
   const [modelId, setModelId] = useState(params.get('model') || '')
-  const [inputKind, setInputKind] = useState<'library' | 'dataset'>('library')
-  const [libraryId, setLibraryId] = useState('')
-  const [datasetId, setDatasetId] = useState('')
+  const [inputKind, setInputKind] = useState<'library' | 'dataset'>(
+    params.get('input') === 'dataset' ? 'dataset' : 'library',
+  )
+  const [libraryId, setLibraryId] = useState(params.get('library') || '')
+  const [datasetId, setDatasetId] = useState(params.get('dataset') || '')
   const [executor, setExecutor] = useState<InferExecutor>('mock')
   const [maxAssets, setMaxAssets] = useState(100)
   const [conf, setConf] = useState(0.25)
@@ -75,8 +78,16 @@ function InferNewInner() {
           ready[0]?.id ||
           ''
         setModelId(initial)
-        if (libs[0]) setLibraryId(libs[0].id)
-        if (ds[0]) setDatasetId(ds[0].id)
+        const urlLib = params.get('library') || ''
+        const urlDs = params.get('dataset') || ''
+        setLibraryId(
+          urlLib && libs.some((l) => l.id === urlLib)
+            ? urlLib
+            : libs[0]?.id || '',
+        )
+        setDatasetId(
+          urlDs && ds.some((d) => d.id === urlDs) ? urlDs : ds[0]?.id || '',
+        )
       } catch (e) {
         logError('infer_new_bootstrap_failed', e)
         appToast.error(formatError(e))
@@ -87,12 +98,49 @@ function InferNewInner() {
     return () => {
       cancelled = true
     }
-  }, [projectId, params])
+    // 仅随项目加载；勿因 setParams 回写反复 bootstrap
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId])
 
   useEffect(() => {
     if (modelChoices.some((m) => m.id === modelId)) return
     setModelId(modelChoices[0]?.id || '')
   }, [modelChoices, modelId])
+
+  const syncInferNewUrl = useCallback(
+    (patch: {
+      model?: string
+      input?: 'library' | 'dataset'
+      library?: string
+      dataset?: string
+    }) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          const model = patch.model ?? next.get('model') ?? modelId
+          const input = patch.input ?? (next.get('input') === 'dataset' ? 'dataset' : inputKind)
+          const library = patch.library ?? next.get('library') ?? libraryId
+          const dataset = patch.dataset ?? next.get('dataset') ?? datasetId
+          if (model) next.set('model', model)
+          else next.delete('model')
+          if (input === 'dataset') {
+            next.set('input', 'dataset')
+            next.delete('library')
+            if (dataset) next.set('dataset', dataset)
+            else next.delete('dataset')
+          } else {
+            next.delete('input')
+            next.delete('dataset')
+            if (library) next.set('library', library)
+            else next.delete('library')
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [datasetId, inputKind, libraryId, modelId, setParams],
+  )
 
   const createRun = async () => {
     const trimmed = name.trim()
@@ -204,7 +252,11 @@ function InferNewInner() {
             <select
               className="lt-select"
               value={modelId}
-              onChange={(e) => setModelId(e.target.value)}
+              onChange={(e) => {
+                const id = e.target.value
+                setModelId(id)
+                syncInferNewUrl({ model: id })
+              }}
             >
               {modelChoices.length === 0 ? (
                 <option value="">没有可用的 .pt 模型</option>
@@ -334,7 +386,10 @@ function InferNewInner() {
                   type="radio"
                   name="inferInput"
                   checked={inputKind === 'library'}
-                  onChange={() => setInputKind('library')}
+                  onChange={() => {
+                    setInputKind('library')
+                    syncInferNewUrl({ input: 'library' })
+                  }}
                 />{' '}
                 素材库
               </label>
@@ -343,7 +398,10 @@ function InferNewInner() {
                   type="radio"
                   name="inferInput"
                   checked={inputKind === 'dataset'}
-                  onChange={() => setInputKind('dataset')}
+                  onChange={() => {
+                    setInputKind('dataset')
+                    syncInferNewUrl({ input: 'dataset' })
+                  }}
                 />{' '}
                 数据集
               </label>
@@ -355,7 +413,11 @@ function InferNewInner() {
               <select
                 className="lt-select"
                 value={libraryId}
-                onChange={(e) => setLibraryId(e.target.value)}
+                onChange={(e) => {
+                  const id = e.target.value
+                  setLibraryId(id)
+                  syncInferNewUrl({ library: id, input: 'library' })
+                }}
               >
                 {libraries.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -370,7 +432,11 @@ function InferNewInner() {
               <select
                 className="lt-select"
                 value={datasetId}
-                onChange={(e) => setDatasetId(e.target.value)}
+                onChange={(e) => {
+                  const id = e.target.value
+                  setDatasetId(id)
+                  syncInferNewUrl({ dataset: id, input: 'dataset' })
+                }}
               >
                 {datasets.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -400,7 +466,6 @@ function InferNewInner() {
 }
 
 export function InferNewPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <InferNewInner />

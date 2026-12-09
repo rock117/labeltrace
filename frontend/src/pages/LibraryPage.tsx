@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useProjectPath } from '../hooks/useProjectPath'
 import type { BrowseRootState } from '../layout/AppShell'
-import { api } from '../lib/api'
+import { ApiError, api } from '../lib/api'
 import { logWarn } from '../lib/log'
 import type {
   Asset,
@@ -37,6 +37,7 @@ import { appToast } from '../store/toastStore'
 import {
   getStoredBrowseKind,
   getStoredDatasetId,
+  getStoredLibrary,
   getStoredLibraryVideo,
   setStoredBrowseKind,
   setStoredDataset,
@@ -148,14 +149,23 @@ function VideoDetailMeta({ asset }: { asset: Asset }) {
 }
 
 function LibraryInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const location = useLocation()
   const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const libraryParam = params.get('library')
+  const videoParam = params.get('video')
+  const jobParam = params.get('job')
+  const kindParam = params.get('kind')
   const { canWrite, isOwner } = useProjectRoles(projectId)
   const [trail, setTrail] = useState<Library[]>([])
   const [childLibraries, setChildLibraries] = useState<Library[]>([])
   const [library, setLibrary] = useState<Library | null>(null)
-  const [browseKind, setBrowseKind] = useState<BrowseKind>(getStoredBrowseKind())
+  const [browseKind, setBrowseKind] = useState<BrowseKind>(() => {
+    if (kindParam === 'image' || kindParam === 'video') return kindParam
+    return getStoredBrowseKind()
+  })
   const [assets, setAssets] = useState<Asset[]>([])
   const [total, setTotal] = useState(0)
   const [videoCount, setVideoCount] = useState(0)
@@ -314,6 +324,74 @@ function LibraryInner() {
   const libraryRef = useRef<Library | null>(null)
   /** 已处理的侧栏「回顶层」token；避免 enterLibrary 引用变化时误重置当前库 */
   const lastBrowseRootRef = useRef<number | null>(null)
+  /** 防止 URL effect 与用户操作互相打断时写回过期详情 */
+  const urlHydrateSeqRef = useRef(0)
+
+  /** 素材库深链：`?library=&video=&job=&kind=`；换库清空 video/job */
+  const patchLibraryUrl = useCallback(
+    (patch: {
+      library?: string | null
+      video?: string | null
+      job?: string | null
+      kind?: BrowseKind | null
+    }) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if ('library' in patch) {
+            if (patch.library) next.set('library', patch.library)
+            else {
+              next.delete('library')
+              next.delete('video')
+              next.delete('job')
+            }
+          }
+          if ('video' in patch) {
+            if (patch.video) next.set('video', patch.video)
+            else {
+              next.delete('video')
+              next.delete('job')
+            }
+          }
+          if ('job' in patch) {
+            if (patch.job) next.set('job', patch.job)
+            else next.delete('job')
+          }
+          if ('kind' in patch) {
+            if (patch.kind) next.set('kind', patch.kind)
+            else next.delete('kind')
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+
+  const resolveLibraryTrail = useCallback(
+    async (libraryId: string): Promise<{ library: Library; trail: Library[] } | null> => {
+      const chain: Library[] = []
+      let id: string | null = libraryId
+      const seen = new Set<string>()
+      while (id) {
+        if (seen.has(id)) return null
+        seen.add(id)
+        try {
+          const lib = await api<Library>(`/v1/libraries/${id}`)
+          if (lib.project_id !== projectId) return null
+          chain.unshift(lib)
+          id = lib.parent_id
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) return null
+          throw err
+        }
+      }
+      if (chain.length === 0) return null
+      return { library: chain[chain.length - 1], trail: chain }
+    },
+    [projectId],
+  )
 
   const loadChildren = useCallback(
     async (parentId: string | null) => {
@@ -376,44 +454,70 @@ function LibraryInner() {
     [],
   )
 
-  const openExtractJob = useCallback(async (job: ExtractJob, videoId?: string) => {
-    if (job.project_id && job.project_id !== projectId) {
-      setStoredExtractJobId(null, { projectId, videoId })
-      setExtractJob(null)
-      setFrames([])
-      setFramesTotal(0)
-      setFramesPage(0)
-      return
-    }
-    setExtractJob(job)
-    setStoredExtractJobId(job.id, {
-      projectId,
-      videoId: videoId || selectedVideo?.id || undefined,
-    })
-    setSelected(new Set())
-    if (job.status === 'succeeded') {
-      await loadFramesPage(job.id, 0)
-    } else {
-      setFrames([])
-      setFramesTotal(0)
-      setFramesPage(0)
-    }
-  }, [loadFramesPage, projectId, selectedVideo?.id])
+  const openExtractJob = useCallback(
+    async (
+      job: ExtractJob,
+      videoId?: string,
+      opts?: { syncUrl?: boolean },
+    ) => {
+      const syncUrl = opts?.syncUrl !== false
+      if (job.project_id && job.project_id !== projectId) {
+        setStoredExtractJobId(null, { projectId, videoId })
+        setExtractJob(null)
+        setFrames([])
+        setFramesTotal(0)
+        setFramesPage(0)
+        if (syncUrl) patchLibraryUrl({ job: null })
+        return
+      }
+      setExtractJob(job)
+      setStoredExtractJobId(job.id, {
+        projectId,
+        videoId: videoId || selectedVideo?.id || undefined,
+      })
+      if (syncUrl) {
+        patchLibraryUrl({
+          video: videoId || selectedVideo?.id || null,
+          job: job.id,
+        })
+      }
+      setSelected(new Set())
+      if (job.status === 'succeeded') {
+        await loadFramesPage(job.id, 0)
+      } else {
+        setFrames([])
+        setFramesTotal(0)
+        setFramesPage(0)
+      }
+    },
+    [loadFramesPage, patchLibraryUrl, projectId, selectedVideo?.id],
+  )
 
   const selectVideo = useCallback(
-    async (video: Asset) => {
+    async (
+      video: Asset,
+      opts?: {
+        preferredJobId?: string | null
+        syncUrl?: boolean
+      },
+    ) => {
       if (video.project_id && video.project_id !== projectId) {
         appToast.error('该素材不属于当前项目')
         return
       }
+      const syncUrl = opts?.syncUrl !== false
       setSelectedVideo(video)
       setSelectedImage(null)
       setFrames([])
       setSelected(new Set())
       const prevVideo = getStoredLibraryVideo()
-      // 仅同一视频可复用上次任务；禁止空 id 把任务粘到别的视频上
+      // URL job 优先；否则仅同一视频可复用上次任务
       const savedJobId =
-        prevVideo && prevVideo.id === video.id ? prevVideo.extractJobId : null
+        opts?.preferredJobId !== undefined
+          ? opts.preferredJobId
+          : prevVideo && prevVideo.id === video.id
+            ? prevVideo.extractJobId
+            : null
       setStoredLibraryVideo(
         {
           id: video.id,
@@ -422,6 +526,7 @@ function LibraryInner() {
         },
         { projectId },
       )
+      if (syncUrl) patchLibraryUrl({ video: video.id, job: savedJobId })
       try {
         const jobs = await loadVideoJobs(video.id)
         const preferred =
@@ -434,17 +539,19 @@ function LibraryInner() {
             )) ||
           jobs[0] ||
           null
-        if (preferred) await openExtractJob(preferred, video.id)
-        else {
+        if (preferred) {
+          await openExtractJob(preferred, video.id, { syncUrl })
+        } else {
           setStoredExtractJobId(null, { projectId, videoId: video.id })
           setExtractJob(null)
           setVideoJobs(jobs)
+          if (syncUrl) patchLibraryUrl({ video: video.id, job: null })
         }
       } catch (e) {
         appToast.error(formatError(e))
       }
     },
-    [loadVideoJobs, openExtractJob, projectId],
+    [loadVideoJobs, openExtractJob, patchLibraryUrl, projectId],
   )
 
   const openExtractWorkspace = useCallback(
@@ -506,13 +613,20 @@ function LibraryInner() {
     async (
       next: Library | null,
       nextTrail: Library[],
-      opts?: { restoreVideo?: boolean },
+      opts?: {
+        /** 进入后按 URL/storage 恢复视频（由 hydrate 传入） */
+        restoreVideoId?: string | null
+        restoreJobId?: string | null
+        openExtract?: boolean
+        syncUrl?: boolean
+      },
     ) => {
       if (next && next.project_id !== projectId) {
         setStoredLibrary(null, { projectId })
         appToast.error('该素材库不属于当前项目')
         return
       }
+      const syncUrl = opts?.syncUrl !== false
       const seq = ++navSeqRef.current
       // 先同步提交导航态，避免异步加载返回后仍停留在旧面包屑
       flushSync(() => {
@@ -530,8 +644,17 @@ function LibraryInner() {
         setFrames([])
         setVideoJobs([])
         setIngestRoots([])
+        setExtractOpen(false)
         if (!next) setChildLibraries([])
       })
+      if (syncUrl) {
+        patchLibraryUrl({
+          library: next?.id ?? null,
+          video: null,
+          job: null,
+          kind: browseKind,
+        })
+      }
       try {
         if (next) {
           setStoredLibrary({ id: next.id, name: next.name }, { projectId })
@@ -553,38 +676,42 @@ function LibraryInner() {
           if (seq !== navSeqRef.current) return
           setChildLibraries(kids)
           setIngestRoots(roots)
-          if (opts?.restoreVideo) {
-            const hint = getStoredLibraryVideo()
-            if (hint?.id) {
-              // 以本库当前列表挂载为准，不把主归属 library_id 当成「在本库」
-              const mounted =
-                browseKind === 'video' &&
-                assetsPage?.items.some((a) => a.id === hint.id)
-              if (mounted) {
-                try {
-                  const video = await api<Asset>(`/v1/assets/${hint.id}`)
-                  if (seq !== navSeqRef.current) return
-                  if (
-                    video.project_id === projectId &&
-                    video.media_kind === 'video'
-                  ) {
-                    await selectVideo(video)
-                    return
-                  }
-                } catch (err) {
-                  // 缓存的视频归属/类型失效：清空本地选中，不阻塞进入素材库
-                  logWarn('library_restore_video_failed', err, {
-                    assetId: hint.id,
-                    projectId,
+          const restoreVideoId = opts?.restoreVideoId
+          if (restoreVideoId) {
+            // 以本库当前列表挂载为准，不把主归属 library_id 当成「在本库」
+            const mounted =
+              browseKind === 'video' &&
+              assetsPage?.items.some((a) => a.id === restoreVideoId)
+            if (mounted) {
+              try {
+                const video = await api<Asset>(`/v1/assets/${restoreVideoId}`)
+                if (seq !== navSeqRef.current) return
+                if (
+                  video.project_id === projectId &&
+                  video.media_kind === 'video'
+                ) {
+                  await selectVideo(video, {
+                    preferredJobId: opts?.restoreJobId ?? null,
+                    syncUrl,
                   })
+                  if (opts?.openExtract) setExtractOpen(true)
+                  return
                 }
+              } catch (err) {
+                // 链接/缓存的视频失效：清空本地选中，不阻塞进入素材库
+                logWarn('library_restore_video_failed', err, {
+                  assetId: restoreVideoId,
+                  projectId,
+                })
               }
-              if (seq !== navSeqRef.current) return
-              setStoredLibraryVideo(null, { projectId })
             }
+            if (seq !== navSeqRef.current) return
+            setStoredLibraryVideo(null, { projectId })
+            if (syncUrl) patchLibraryUrl({ video: null, job: null })
           }
         } else {
           setStoredLibrary(null, { projectId })
+          setStoredLibraryVideo(null, { projectId })
           const kids = await loadChildren(null)
           if (seq !== navSeqRef.current) return
           setChildLibraries(kids)
@@ -594,7 +721,14 @@ function LibraryInner() {
         appToast.error(formatError(e))
       }
     },
-    [browseKind, loadAssetsPage, loadChildren, projectId, selectVideo],
+    [
+      browseKind,
+      loadAssetsPage,
+      loadChildren,
+      patchLibraryUrl,
+      projectId,
+      selectVideo,
+    ],
   )
 
   useEffect(() => {
@@ -614,9 +748,6 @@ function LibraryInner() {
         const roots = await loadChildren(null)
         if (cancelled) return
         setChildLibraries(roots)
-        setLibrary(null)
-        setTrail([])
-        setAssets([])
 
         try {
           const [dsList, tagList] = await Promise.all([
@@ -647,6 +778,91 @@ function LibraryInner() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
+
+  /** URL / storage 恢复当前库（URL 优先） */
+  useEffect(() => {
+    if (loading) return
+    const targetId = libraryParam || getStoredLibrary()?.id || null
+    if (!targetId) {
+      if (library) return
+      return
+    }
+    if (library?.id === targetId) {
+      // 已在目标库：仅补视频深链
+      if (
+        videoParam &&
+        selectedVideo?.id !== videoParam &&
+        browseKind === 'video'
+      ) {
+        const seq = ++urlHydrateSeqRef.current
+        void (async () => {
+          try {
+            const video = await api<Asset>(`/v1/assets/${videoParam}`)
+            if (seq !== urlHydrateSeqRef.current) return
+            if (
+              video.project_id === projectId &&
+              video.media_kind === 'video'
+            ) {
+              await selectVideo(video, {
+                preferredJobId: jobParam,
+                syncUrl: false,
+              })
+              setExtractOpen(true)
+            } else {
+              patchLibraryUrl({ video: null, job: null })
+            }
+          } catch (err) {
+            if (seq !== urlHydrateSeqRef.current) return
+            logWarn('library_url_video_failed', err, { videoParam, projectId })
+            patchLibraryUrl({ video: null, job: null })
+          }
+        })()
+      } else if (
+        jobParam &&
+        selectedVideo &&
+        extractJob?.id !== jobParam &&
+        videoJobs.some((j) => j.id === jobParam)
+      ) {
+        const job = videoJobs.find((j) => j.id === jobParam)
+        if (job) void openExtractJob(job, selectedVideo.id, { syncUrl: false })
+      }
+      return
+    }
+    const seq = ++urlHydrateSeqRef.current
+    void (async () => {
+      try {
+        const resolved = await resolveLibraryTrail(targetId)
+        if (seq !== urlHydrateSeqRef.current) return
+        if (!resolved) {
+          setStoredLibrary(null, { projectId })
+          if (libraryParam) {
+            patchLibraryUrl({ library: null })
+            appToast.error('链接中的素材库不存在或不属于当前项目')
+          }
+          return
+        }
+        // 无 URL 仅有 storage 时，把库写入可分享地址
+        const syncUrl = !libraryParam
+        await enterLibrary(resolved.library, resolved.trail, {
+          restoreVideoId:
+            videoParam ||
+            (libraryParam ? null : getStoredLibraryVideo()?.id) ||
+            null,
+          restoreJobId:
+            jobParam ||
+            (libraryParam ? null : getStoredLibraryVideo()?.extractJobId) ||
+            null,
+          openExtract: Boolean(videoParam || jobParam),
+          syncUrl,
+        })
+      } catch (e) {
+        if (seq !== urlHydrateSeqRef.current) return
+        appToast.error(formatError(e))
+      }
+    })()
+    // library / selectedVideo 由本 effect 写入，不列入 deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- URL + 首屏就绪驱动
+  }, [loading, libraryParam, videoParam, jobParam, projectId, browseKind])
 
   const refreshAfterIngest = useCallback(async () => {
     const at = libraryRef.current
@@ -684,9 +900,14 @@ function LibraryInner() {
   }, [browseKind, loadAssetsPage, loadChildren, page])
 
   const switchBrowseKind = async (kind: BrowseKind) => {
+    if (kind === browseKind) return
     setBrowseKind(kind)
     setStoredBrowseKind(kind, { projectId })
-    if (kind === browseKind || !library) return
+    patchLibraryUrl({
+      kind,
+      ...(kind !== 'video' ? { video: null, job: null } : {}),
+    })
+    if (!library) return
     setSelectedVideo(null)
     setSelectedImage(null)
     setLibraryPicked(new Set())
@@ -1809,6 +2030,7 @@ function LibraryInner() {
                               setFrames([])
                               setVideoJobs([])
                               setStoredLibraryVideo(null, { projectId })
+                              patchLibraryUrl({ video: null, job: null })
                               openLibraryLightbox(a.id)
                             }
                           }}
@@ -2566,7 +2788,6 @@ function LibraryInner() {
 }
 
 export function LibraryPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <LibraryInner />

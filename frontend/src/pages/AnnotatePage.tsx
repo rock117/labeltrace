@@ -139,6 +139,7 @@ function bumpStatusCount(
 }
 
 function AnnotateInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)
   const me = useAppStore((s) => s.user)
   const { isOwner, canWrite, isViewerOnly, loading: rolesLoading } =
@@ -972,7 +973,11 @@ function AnnotateInner() {
             }}
           >
             <Link
-              to={pp("/datasets")}
+              to={
+                datasetParam
+                  ? pp(`/datasets?dataset=${datasetParam}`)
+                  : pp('/datasets')
+              }
               className="lt-btn"
               onClick={() => setDatasetPickerOpen(false)}
             >
@@ -1930,7 +1935,14 @@ function AnnotateInner() {
                 {datasetOptions.length > 0
                   ? renderDatasetTrigger('选择数据集…')
                   : null}
-                <Link to={pp("/datasets")} className="lt-btn lt-btn-primary">
+                <Link
+                  to={
+                    datasetParam
+                      ? pp(`/datasets?dataset=${datasetParam}`)
+                      : pp('/datasets')
+                  }
+                  className="lt-btn lt-btn-primary"
+                >
                   前往数据集
                 </Link>
               </div>
@@ -1963,7 +1975,14 @@ function AnnotateInner() {
           title="加载失败"
           description="请返回数据集页重新打开，或刷新重试。"
           action={
-            <Link to={pp("/datasets")} className="lt-btn lt-btn-primary">
+            <Link
+              to={
+                datasetParam
+                  ? pp(`/datasets?dataset=${datasetParam}`)
+                  : pp('/datasets')
+              }
+              className="lt-btn lt-btn-primary"
+            >
               前往数据集
             </Link>
           }
@@ -2994,7 +3013,6 @@ function AnnotateInner() {
 }
 
 export function AnnotatePage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <AnnotateInner />

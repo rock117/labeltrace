@@ -19,6 +19,7 @@ function formatCreatedAt(iso?: string | null): string {
 }
 
 function ClassesInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const { canWrite } = useProjectRoles(projectId)
   const [classes, setClasses] = useState<ProjectClass[]>([])
@@ -303,7 +304,6 @@ function ClassesInner() {
 }
 
 export function ClassesPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <ClassesInner />

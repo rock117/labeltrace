@@ -30,6 +30,7 @@ function sourceLabel(s: string): string {
 }
 
 function ModelsInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const { isOwner } = useProjectRoles(projectId)
   const { is, run } = useActionPending()
@@ -349,7 +350,6 @@ function ModelsInner() {
 }
 
 export function ModelsPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <ModelsInner />

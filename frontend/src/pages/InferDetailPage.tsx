@@ -203,6 +203,7 @@ function PredInspect({
 }
 
 function InferDetailInner() {
+  const pp = useProjectPath()
   const { runId } = useParams<{ runId: string }>()
   const { is, run: runAction } = useActionPending()
   const [run, setRun] = useState<InferenceRun | null>(null)
@@ -584,7 +585,6 @@ function InferDetailInner() {
 }
 
 export function InferDetailPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <InferDetailInner />

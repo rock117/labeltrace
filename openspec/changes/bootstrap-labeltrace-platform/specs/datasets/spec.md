@@ -74,6 +74,21 @@
 - **WHEN** 用户将数据集名称改为新名称
 - **THEN** 工作区数据集名称更新；已发版本记录保持发版时快照不变
 
+### Requirement: 数据集页深链可分享
+产品 UI MUST 在打开某一数据集详情时将 `dataset` 写入可分享 URL（如 `/p/:projectId/datasets?dataset=<id>`）。打开带该 query 的地址 MUST 进入对应数据集详情（经 API 校验归属）；无效或不属于当前项目则清空该 query 并回到列表。从详情返回列表 MUST 去掉 `dataset` query。localStorage 仅作辅助，不得压过 URL。
+
+#### Scenario: 点进数据集写入 URL
+- **WHEN** 用户在数据集列表点进数据集 A
+- **THEN** 地址栏含 `?dataset=` 为 A 的 id，并展示 A 的详情
+
+#### Scenario: 拷贝 URL 复现同一数据集
+- **WHEN** 已登录用户打开 `/p/:projectId/datasets?dataset=A`（A 属于该项目）
+- **THEN** 进入数据集 A 的详情而非仅列表
+
+#### Scenario: 返回列表去掉 query
+- **WHEN** 用户从数据集详情返回「全部」列表
+- **THEN** URL 不再含 `dataset` query
+
 ### Requirement: 引用素材不拷贝
 系统 SHALL 允许将已有项目素材以引用方式加入数据集，加入时 MUST NOT 复制素材二进制。成员可为上传的图片（`image`）或视频抽帧（`frame`），同一数据集允许混合来源。
 

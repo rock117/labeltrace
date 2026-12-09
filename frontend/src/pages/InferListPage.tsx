@@ -56,6 +56,7 @@ function settingText(v: unknown): string {
 }
 
 function InferListInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const navigate = useNavigate()
 
@@ -305,7 +306,6 @@ function InferSettingsBody({
 }
 
 export function InferListPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <InferListInner />

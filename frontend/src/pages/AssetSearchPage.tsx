@@ -53,6 +53,7 @@ function truncateName(name: string, max = 42): string {
 }
 
 function AssetSearchInner() {
+  const pp = useProjectPath()
   const projectId = useAppStore((s) => s.projectId)!
   const { canWrite } = useProjectRoles(projectId)
   const { is, run } = useActionPending()
@@ -246,10 +247,16 @@ function AssetSearchInner() {
       },
       { projectId },
     )
-    if (row.media_kind === 'image' || row.media_kind === 'video') {
-      setStoredBrowseKind(row.media_kind, { projectId })
-    }
-    navigate(pp('/library'))
+    const kind =
+      row.media_kind === 'image' || row.media_kind === 'video'
+        ? row.media_kind
+        : null
+    if (kind) setStoredBrowseKind(kind, { projectId })
+    const qs = new URLSearchParams()
+    qs.set('library', row.library_id)
+    if (kind) qs.set('kind', kind)
+    if (row.media_kind === 'video') qs.set('video', row.id)
+    navigate(pp(`/library?${qs}`))
   }
 
   const items = result?.items ?? []
@@ -1043,7 +1050,6 @@ function AssetSearchInner() {
 }
 
 export function AssetSearchPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <AssetSearchInner />

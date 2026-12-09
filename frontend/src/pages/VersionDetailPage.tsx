@@ -47,6 +47,7 @@ function formatSourceLine(raw: unknown): string | null {
 }
 
 function VersionDetailInner() {
+  const pp = useProjectPath()
   const { versionId } = useParams<{ versionId: string }>()
   const projectId = useAppStore((s) => s.projectId)!
   const navigate = useNavigate()
@@ -443,7 +444,6 @@ function VersionDetailInner() {
 }
 
 export function VersionDetailPage() {
-  const pp = useProjectPath()
   return (
     <RequireProject>
       <VersionDetailInner />
