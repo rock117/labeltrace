@@ -105,18 +105,19 @@ function normalizeClasses(raw: unknown): DatasetClass[] {
     .filter((c): c is DatasetClass => c !== null)
 }
 
-/** 本地增减 status_counts；ready 与 submitted 保持同步。 */
+/** 本地增减 status_counts；ready 与 submitted 保持同步。to 可为 none（纠偏）。 */
 function bumpStatusCount(
   c: DatasetMemberStatusCounts,
   from: string | null | undefined,
-  to: AnnStatus,
+  to: MemberAnnStatus,
 ): DatasetMemberStatusCounts {
+  const prev: MemberAnnStatus = normalizeAnnStatus(from) ?? 'none'
+  if (prev === to) return c
   const next: DatasetMemberStatusCounts = {
     ...c,
     in_review: c.in_review ?? 0,
     ready: c.ready ?? c.submitted ?? 0,
   }
-  const prev = normalizeAnnStatus(from)
   if (prev === 'ready') {
     next.ready = Math.max(0, (next.ready ?? 0) - 1)
     next.submitted = Math.max(0, next.submitted - 1)
@@ -132,10 +133,26 @@ function bumpStatusCount(
     next.submitted += 1
   } else if (to === 'in_review') {
     next.in_review = (next.in_review ?? 0) + 1
-  } else {
+  } else if (to === 'draft') {
     next.draft += 1
+  } else {
+    next.none += 1
   }
   return next
+}
+
+/** 当前胶片按状态筛时，成员离开/进入该桶则调整分页总数。 */
+function membersTotalDeltaForFilter(
+  filter: MemberFilter,
+  from: MemberAnnStatus,
+  to: MemberAnnStatus,
+): number {
+  if (filter === 'all' || from === to) return 0
+  const wasIn = from === filter
+  const nowIn = to === filter
+  if (wasIn && !nowIn) return -1
+  if (!wasIn && nowIn) return 1
+  return 0
 }
 
 function AnnotateInner() {
@@ -217,6 +234,7 @@ function AnnotateInner() {
   const datasetRef = useRef<Dataset | null>(null)
   const assetRef = useRef<Asset | null>(null)
   const editLockedRef = useRef(editLocked)
+  const memberFilterRef = useRef<MemberFilter>(memberFilter)
   const undoStackRef = useRef<AnnotationShape[][]>([])
   const redoStackRef = useRef<AnnotationShape[][]>([])
   const clipboardRef = useRef<AnnotationShape | null>(null)
@@ -240,6 +258,42 @@ function AnnotateInner() {
   useEffect(() => {
     editLockedRef.current = editLocked
   }, [editLocked])
+  useEffect(() => {
+    memberFilterRef.current = memberFilter
+  }, [memberFilter])
+
+  /** 同步胶片角标、进度计数，以及当前状态筛选下的分页总数。 */
+  const applyLocalMemberStatus = useCallback(
+    (
+      assetId: string,
+      nextStatus: MemberAnnStatus,
+      prevRaw: string | null | undefined,
+    ) => {
+      const from: MemberAnnStatus = normalizeAnnStatus(prevRaw) ?? 'none'
+      const to = nextStatus
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.asset_id === assetId
+            ? {
+                ...m,
+                annotation_status: to === 'none' ? null : to,
+              }
+            : m,
+        ),
+      )
+      if (from === to) return
+      setStatusCounts((c) => bumpStatusCount(c, prevRaw, to))
+      const delta = membersTotalDeltaForFilter(
+        memberFilterRef.current,
+        from,
+        to,
+      )
+      if (delta !== 0) {
+        setMembersTotal((t) => Math.max(0, t + delta))
+      }
+    },
+    [],
+  )
 
   // 胶片容器高度 ≈ 当前图在画布上的显示高度（与 AnnotatorCanvas fit 公式一致）
   useEffect(() => {
@@ -664,17 +718,16 @@ function AnnotateInner() {
         }),
       ])
       const loaded = parseAnnotationItems(ann.shapes?.items)
-      // 与库中真实标注对齐：列表状态可能滞后；有记录/有框时同步到 members
-      const syncedStatus: AnnStatus | null =
+      // 与库中真实标注对齐：列表状态可能滞后；有记录/有框时同步到 members + 进度
+      // GET 无记录时 status 占位为 draft 且 updated_at=null → 仍视为未处理
+      const syncedStatus: MemberAnnStatus =
         ann.updated_at != null || loaded.length > 0
           ? normalizeAnnStatus(ann.status) ?? 'draft'
-          : null
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.asset_id === member.asset_id
-            ? { ...m, annotation_status: syncedStatus }
-            : m,
-        ),
+          : 'none'
+      applyLocalMemberStatus(
+        member.asset_id,
+        syncedStatus,
+        member.annotation_status,
       )
       setAsset(a)
       setLineage(lin)
@@ -691,7 +744,13 @@ function AnnotateInner() {
       resetShapeHistory()
       await loadContent(member.asset_id)
     },
-    [setParams, loadContent, projectId, resetShapeHistory],
+    [
+      setParams,
+      loadContent,
+      projectId,
+      resetShapeHistory,
+      applyLocalMemberStatus,
+    ],
   )
 
   useEffect(() => {
@@ -861,12 +920,7 @@ function AnnotateInner() {
       dirtyRef.current = false
       const aid = asset.id
       const prevStatus = members.find((m) => m.asset_id === aid)?.annotation_status
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.asset_id === aid ? { ...m, annotation_status: status } : m,
-        ),
-      )
-      setStatusCounts((c) => bumpStatusCount(c, prevStatus, status))
+      applyLocalMemberStatus(aid, status, prevStatus)
       const doneLabel =
         status === 'ready'
           ? '已就绪'
@@ -1290,18 +1344,53 @@ function AnnotateInner() {
       appToast.info('没有未标注的图片了')
       return
     }
-    // 本页先找
+    const focusUnlabeled = async (targetId: string) => {
+      setLoading(true)
+      try {
+        const ok = await flushOnNavigate()
+        if (!ok) return
+        setMemberFilter('none')
+        const page = await fetchMembersPage(0, {
+          focusAssetId: targetId,
+          annStatus: 'none',
+        })
+        if (!page || page.mem.length === 0) {
+          appToast.info('没有未标注的图片了')
+          return
+        }
+        const idx = page.mem.findIndex((m) => m.asset_id === targetId)
+        await showMember({
+          dsId: dataset.id,
+          verId: null,
+          mem: page.mem,
+          entries: [],
+          idx: idx >= 0 ? idx : 0,
+        })
+      } catch (e) {
+        appToast.error(formatError(e))
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    // 本页先找；切到「未处理」筛选时必须重拉，避免 membersTotal 仍是「全部」
     for (let i = index + 1; i < members.length; i++) {
       if (memberStatusAt(i) === 'none') {
-        setMemberFilter('none')
-        await goTo(i)
+        if (memberFilter === 'none') {
+          await goTo(i)
+        } else {
+          await focusUnlabeled(members[i].asset_id)
+        }
         return
       }
     }
     for (let i = 0; i < index; i++) {
       if (memberStatusAt(i) === 'none') {
-        setMemberFilter('none')
-        await goTo(i)
+        if (memberFilter === 'none') {
+          await goTo(i)
+        } else {
+          await focusUnlabeled(members[i].asset_id)
+        }
         return
       }
     }
@@ -1417,9 +1506,11 @@ function AnnotateInner() {
             : m,
         ),
       )
+      let promoted = 0
       setStatusCounts((c) => {
         // save() 可能已推进当前张；用 updater 里剩余 draft，避免重复计入
         const remaining = c.draft
+        promoted = remaining
         const next: DatasetMemberStatusCounts = {
           ...c,
           draft: 0,
@@ -1434,6 +1525,13 @@ function AnnotateInner() {
         }
         return next
       })
+      // 批量推进后按当前筛选修正分页总数
+      const filter = memberFilterRef.current
+      if (filter === 'draft') {
+        setMembersTotal(0)
+      } else if (filter === target && promoted > 0) {
+        setMembersTotal((t) => t + promoted)
+      }
       appToast.success(
         r.updated > 0
           ? `已推进 ${r.updated} 张草稿为${targetLabel}` +
@@ -1471,12 +1569,7 @@ function AnnotateInner() {
         )
         const aid = asset.id
         const prev = members.find((m) => m.asset_id === aid)?.annotation_status
-        setMembers((ms) =>
-          ms.map((m) =>
-            m.asset_id === aid ? { ...m, annotation_status: 'ready' } : m,
-          ),
-        )
-        setStatusCounts((c) => bumpStatusCount(c, prev, 'ready'))
+        applyLocalMemberStatus(aid, 'ready', prev)
         appToast.success('已通过')
       } catch (e) {
         logError('annotate_approve_failed', e, {
@@ -1498,12 +1591,7 @@ function AnnotateInner() {
         )
         const aid = asset.id
         const prev = members.find((m) => m.asset_id === aid)?.annotation_status
-        setMembers((ms) =>
-          ms.map((m) =>
-            m.asset_id === aid ? { ...m, annotation_status: 'draft' } : m,
-          ),
-        )
-        setStatusCounts((c) => bumpStatusCount(c, prev, 'draft'))
+        applyLocalMemberStatus(aid, 'draft', prev)
         appToast.success('已驳回')
       } catch (e) {
         logError('annotate_reject_failed', e, {
@@ -1635,6 +1723,9 @@ function AnnotateInner() {
     // 无 classId 的建议交给后端按当前词表解析 labelHint（本页 classes 可能未刷新）
     void run('assist-accept', async () => {
       try {
+        const aid = asset.id
+        const prevStatus = members.find((m) => m.asset_id === aid)
+          ?.annotation_status
         await acceptAssist(dataset.id, asset.id, {
           indices: pick,
         })
@@ -1649,6 +1740,16 @@ function AnnotateInner() {
         dirtyRef.current = false
         resetShapeHistory()
         setSidePanelTab('annotate')
+        // 采纳后后端写入 draft；同步胶片角标、进度计数与 AI 旗标
+        const nextStatus: MemberAnnStatus =
+          normalizeAnnStatus(ann.status) ??
+          (loaded.length > 0 ? 'draft' : 'none')
+        applyLocalMemberStatus(aid, nextStatus, prevStatus)
+        setAssistFlags((f) => {
+          const next = { ...f }
+          delete next[aid]
+          return next
+        })
         await reloadAssist()
         appToast.success('已采纳建议')
       } catch (e) {
@@ -2590,6 +2691,7 @@ function AnnotateInner() {
                             <button
                               type="button"
                               className="lt-btn"
+                              title={shapeSummary(s)}
                               style={{
                                 flex: 1,
                                 justifyContent: 'flex-start',
@@ -2614,8 +2716,7 @@ function AnnotateInner() {
                                 }}
                               />
                               <span style={{ textAlign: 'left' }}>
-                                {cls?.name ?? s.classId.slice(0, 8)} ·{' '}
-                                {shapeSummary(s)}
+                                {cls?.name ?? s.classId.slice(0, 8)}
                               </span>
                             </button>
                             {!editLocked ? (

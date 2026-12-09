@@ -40,6 +40,8 @@ def _backend_kind(xal_type: str | None, suffix: str) -> str:
             return "yolo_pt_obb"
         if xt in _YOLO_CLS_TYPES or xt.endswith("_cls"):
             return "yolo_pt_cls"
+        if xt in _YOLO_SEG_TYPES or (xt.endswith("_seg") and "track" not in xt):
+            return "yolo_pt_seg"
         return "yolo_pt"
     if xt in _RTDETR_TYPES or xt.startswith("rtdetr"):
         return "rtdetr"
@@ -61,7 +63,7 @@ def _load_detector(
         logger.error("assist_detect_weight_missing path=%s model_id=%s", path, model_id)
         raise ValidationAppError(f"AI 辅助检测权重不存在：{path}")
     xt = xal_type or None
-    if kind in ("yolo_pt", "yolo_pt_obb", "yolo_pt_cls"):
+    if kind in ("yolo_pt", "yolo_pt_obb", "yolo_pt_cls", "yolo_pt_seg"):
         return YoloPtDetector(path, model_id=model_id, task_hint=kind)
     if kind == "rtdetr":
         return RtDetrOnnxDetector(path, model_id=model_id, xal_type=xt)

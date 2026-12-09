@@ -1,4 +1,4 @@
-"""Ultralytics YOLO .pt：detect / obb / classify（标注台 AI 辅助）。"""
+"""Ultralytics YOLO .pt：detect / seg / obb / classify（标注台 AI 辅助）。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from app.assist.base import DetectBox
 from app.assist.coco80 import COCO80
 from app.assist.yolo_cls_onnx import ClsPred
 from app.assist.yolo_obb_onnx import ObbBox
+from app.assist.yolo_seg_onnx import YoloSegInstance, _mask_to_polygon
 from app.core.config import get_settings
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
@@ -76,6 +77,13 @@ class YoloPtDetector:
     ) -> list[DetectBox]:
         if self.task_hint in ("yolo_pt_obb", "yolo_pt_cls"):
             return []
+        if self.task_hint == "yolo_pt_seg":
+            return [
+                inst.box
+                for inst in self.predict_instances(
+                    image_bgr, conf=conf, iou=iou, want_polygon=False
+                )
+            ]
         if image_bgr is None or image_bgr.size == 0:
             return []
         try:
@@ -110,6 +118,77 @@ class YoloPtDetector:
                     class_index=ci,
                 )
             )
+        return out
+
+    def predict_instances(
+        self,
+        image_bgr: np.ndarray,
+        *,
+        conf: float = 0.25,
+        iou: float = 0.45,
+        want_polygon: bool = False,
+    ) -> list[YoloSegInstance]:
+        """YOLO-seg .pt：框 + 可选 mask→多边形。"""
+        if image_bgr is None or image_bgr.size == 0:
+            return []
+        try:
+            results = self._model.predict(
+                source=image_bgr,
+                conf=conf,
+                iou=iou,
+                device=self._device,
+                verbose=False,
+            )
+        except Exception as e:
+            logger.exception("yolo_pt_seg_failed model_id=%s", self.model_id)
+            raise ValidationAppError(f"YOLO-seg .pt 推理失败：{e}") from e
+        out: list[YoloSegInstance] = []
+        if not results:
+            return out
+        r0 = results[0]
+        boxes = getattr(r0, "boxes", None)
+        if boxes is None or len(boxes) == 0:
+            return out
+        xyxy = boxes.xyxy.cpu().numpy()
+        scores = boxes.conf.cpu().numpy()
+        cls_ids = boxes.cls.cpu().numpy().astype(int)
+        masks = getattr(r0, "masks", None)
+        polygons: list[list[list[float]] | None] = [None] * len(xyxy)
+        if want_polygon and masks is not None:
+            try:
+                # ultralytics: masks.data 为 (n,h,w)，已对齐原图或需 xy
+                data = getattr(masks, "data", None)
+                if data is not None:
+                    arr = data.cpu().numpy()
+                    for i in range(min(len(arr), len(xyxy))):
+                        polygons[i] = _mask_to_polygon(arr[i])
+                else:
+                    xy = getattr(masks, "xy", None)
+                    if xy is not None:
+                        for i, pts in enumerate(xy):
+                            if i >= len(polygons):
+                                break
+                            if pts is None or len(pts) < 3:
+                                continue
+                            polygons[i] = [
+                                [float(p[0]), float(p[1])] for p in pts
+                            ]
+            except Exception:
+                logger.exception(
+                    "yolo_pt_seg_mask_failed model_id=%s；回退外接框",
+                    self.model_id,
+                )
+                polygons = [None] * len(xyxy)
+        for i in range(len(xyxy)):
+            ci = int(cls_ids[i])
+            b = xyxy[i]
+            box = DetectBox(
+                xyxy=(float(b[0]), float(b[1]), float(b[2]), float(b[3])),
+                score=float(scores[i]),
+                class_name=self._name(ci),
+                class_index=ci,
+            )
+            out.append(YoloSegInstance(box, polygons[i]))
         return out
 
     def predict_obb(

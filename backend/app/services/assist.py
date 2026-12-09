@@ -276,7 +276,10 @@ def run_suggest_image(
 
     prefer_polygon = "polygon" in enabled_types
     prefer_obb = "obb" in enabled_types
-    if isinstance(detector, YoloSegOnnxDetector):
+    if isinstance(detector, YoloSegOnnxDetector) or (
+        isinstance(detector, YoloPtDetector)
+        and detector.task_hint == "yolo_pt_seg"
+    ):
         instances = detector.predict_instances(
             img, conf=conf, iou=iou, want_polygon=prefer_polygon
         )
@@ -550,8 +553,8 @@ def accept_suggestions(
     else:
         ann.shapes = shapes
         ann.updated_by = user_id
-        if not ann.status:
-            ann.status = "draft"
+        # 采纳即进入编辑态；已就绪/待审须降为 draft，与人工改框一致
+        ann.status = "draft"
 
     # 移除已接受的建议项；若全接受则软删行
     if indices is None:

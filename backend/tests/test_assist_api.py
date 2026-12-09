@@ -135,6 +135,7 @@ def test_accept_reject_suggestions() -> None:
             headers=_h(user),
         ).json()
         assert len(ann["shapes"]["items"]) >= 1
+        assert ann["status"] == "draft"
 
         # 再插入建议后拒绝
         db = SessionLocal()
@@ -173,3 +174,68 @@ def test_accept_reject_suggestions() -> None:
         )
         assert got.status_code == 200
         assert got.json() is None
+
+
+def test_accept_demotes_ready_to_draft() -> None:
+    """已就绪成员采纳建议后须降为 draft，避免仍显示就绪却改了框。"""
+    user = "assist-demote"
+    with TestClient(app) as client:
+        ds, asset, cid = _seed_dataset(client, user)
+        put = client.put(
+            f"/api/v1/datasets/{ds}/assets/{asset}/annotation",
+            headers=_h(user),
+            json={
+                "shapes": {
+                    "format": "xyxy_abs",
+                    "items": [
+                        {
+                            "type": "rect",
+                            "bbox": [0, 0, 10, 10],
+                            "classId": cid,
+                        }
+                    ],
+                },
+                "status": "ready",
+            },
+        )
+        assert put.status_code == 200, put.text
+        assert put.json()["status"] == "ready"
+
+        from uuid import UUID
+
+        db = SessionLocal()
+        try:
+            db.add(
+                AssistSuggestion(
+                    dataset_id=UUID(ds),
+                    asset_id=UUID(asset),
+                    source="image",
+                    items=[
+                        {
+                            "type": "rect",
+                            "bbox": [20, 20, 40, 40],
+                            "score": 0.8,
+                            "labelHint": "person",
+                            "classId": cid,
+                        }
+                    ],
+                    model_id="test",
+                    created_by=user,
+                )
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        acc = client.post(
+            f"/api/v1/datasets/{ds}/assets/{asset}/assist-suggestions/accept",
+            headers=_h(user),
+            json={"indices": [0]},
+        )
+        assert acc.status_code == 200, acc.text
+        ann = client.get(
+            f"/api/v1/datasets/{ds}/assets/{asset}/annotation",
+            headers=_h(user),
+        ).json()
+        assert ann["status"] == "draft"
+        assert len(ann["shapes"]["items"]) >= 2
