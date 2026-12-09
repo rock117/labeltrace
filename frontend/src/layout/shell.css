@@ -5,6 +5,19 @@
   min-height: 100vh;
 }
 
+/* 仅标注台：锁视口高度，胶片在列内滚，不影响素材库等其它页 */
+.lt-shell-annotate {
+  grid-template-rows: minmax(0, 1fr);
+  height: 100dvh;
+  max-height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lt-shell-annotate .lt-main {
+  overflow: hidden;
+}
+
 .lt-sidebar {
   display: flex;
   flex-direction: column;
@@ -224,6 +237,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
 .lt-topbar {

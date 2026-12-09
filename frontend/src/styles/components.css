@@ -1112,7 +1112,15 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 148px minmax(0, 1fr) 268px;
+  /* 单行锁在剩余可视高度内，避免胶片内容把整页撑出视口 */
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
+  overflow: hidden;
+}
+
+.lt-annotate-body > * {
+  min-height: 0;
+  max-height: 100%;
 }
 
 .lt-annotate-layout {
@@ -1406,12 +1414,12 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  /* 高度由 JS 按当前图画布显示高度设置；未就绪时先拉满 */
+  /* 占满 grid 行；禁止按缩略图内容撑高（否则整页被顶出视口） */
   height: 100%;
   max-height: 100%;
   min-height: 0;
-  align-self: start;
-  position: static;
+  align-self: stretch;
+  position: relative;
   min-width: 0;
   border-bottom: 1px solid var(--lt-border);
 }
@@ -1489,8 +1497,9 @@
   overflow-y: auto;
   scroll-behavior: smooth;
   overscroll-behavior-y: contain;
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
+  max-height: 100%;
 }
 
 .lt-filmstrip-item {
@@ -1523,6 +1532,7 @@
   .lt-filmstrip-wrap {
     position: static;
     max-height: 160px;
+    min-height: 0;
     height: auto;
     border-bottom: 1px solid var(--lt-border);
   }

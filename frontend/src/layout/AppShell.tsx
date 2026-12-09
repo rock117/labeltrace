@@ -260,7 +260,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="lt-shell">
+    <div className={onAnnotate ? 'lt-shell lt-shell-annotate' : 'lt-shell'}>
       <aside className="lt-sidebar">
         <div className="lt-brand">
           <span className="lt-brand-mark">LT</span>
