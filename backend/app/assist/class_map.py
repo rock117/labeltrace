@@ -1,4 +1,4 @@
-"""检测类名 → 数据集 classId。"""
+"""检测/分类类名 → 数据集 classId。"""
 
 from __future__ import annotations
 
@@ -31,8 +31,22 @@ def map_detection_class(
     class_name: str,
     name_to_id: dict[str, UUID],
 ) -> tuple[UUID | None, str]:
+    """精确匹配；失败时若唯一后缀/包含命中则采用（兼容 chameleon ↔ African chameleon）。"""
     hint = (class_name or "").strip()
     if not hint:
         return None, ""
-    cid = name_to_id.get(hint.lower())
-    return cid, hint
+    key = hint.lower()
+    cid = name_to_id.get(key)
+    if cid is not None:
+        return cid, hint
+
+    hits: list[UUID] = []
+    seen: set[UUID] = set()
+    for name, nid in name_to_id.items():
+        if name == key or name.endswith(key) or key.endswith(name):
+            if nid not in seen:
+                seen.add(nid)
+                hits.append(nid)
+    if len(hits) == 1:
+        return hits[0], hint
+    return None, hint

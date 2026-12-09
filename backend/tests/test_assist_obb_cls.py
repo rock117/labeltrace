@@ -69,6 +69,40 @@ def test_yolo_cls_decode(tmp_path: Path, monkeypatch) -> None:
     assert preds[0].score > 0.5
 
 
+def test_yolo_cls_imagenet_fallback(tmp_path: Path, monkeypatch) -> None:
+    from app.assist.imagenet1000 import IMAGENET1000
+    from app.assist.yolo_cls_onnx import resolve_cls_class_names
+
+    assert resolve_cls_class_names([], 1000)[949] == "strawberry"
+    assert resolve_cls_class_names([], 1000)[47] == "African chameleon"
+    assert resolve_cls_class_names([f"class_{i}" for i in range(1000)], 1000)[
+        949
+    ] == "strawberry"
+    assert resolve_cls_class_names(["a"], 3) == ["class_0", "class_1", "class_2"]
+    assert resolve_cls_class_names(["a", "b", "c"], 3) == ["a", "b", "c"]
+
+    fake = tmp_path / "cls1000.onnx"
+    fake.write_bytes(b"onnx")
+    sess = MagicMock()
+    inp = MagicMock()
+    inp.name = "images"
+    inp.shape = [1, 3, 224, 224]
+    sess.get_inputs.return_value = [inp]
+    meta = MagicMock()
+    meta.custom_metadata_map = {}
+    sess.get_modelmeta.return_value = meta
+    logits = np.zeros((1, 1000), dtype=np.float32)
+    logits[0, 949] = 8.0
+    sess.run.return_value = [logits]
+    monkeypatch.setattr("app.assist.yolo_cls_onnx._ort_session", lambda _p: sess)
+    det = YoloClsOnnxDetector(fake, model_id="cls", xal_type="yolo11_cls")
+    img = np.zeros((224, 224, 3), dtype=np.uint8)
+    preds = det.predict_cls(img, top_k=1)
+    assert preds[0].class_name == IMAGENET1000[949]
+    assert preds[0].class_index == 949
+    assert preds[0].score > 0.5
+
+
 def test_obb_cls_item_helpers() -> None:
     from app.assist.yolo_obb_onnx import ObbBox
     from app.assist.yolo_cls_onnx import ClsPred

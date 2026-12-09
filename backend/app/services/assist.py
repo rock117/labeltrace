@@ -496,9 +496,27 @@ def accept_suggestions(
         else {"format": "xyxy_abs", "items": []}
     )
     existing = list(base.get("items") or [])
-    # 整图分类：接受后替换已有 classification，避免叠多条
-    if any(s.get("type") == "classification" for s in new_shapes):
+    # 整图分类：接受后替换已有 classification；同次只保留一条（取所选中分数最高）
+    cls_shapes = [s for s in new_shapes if s.get("type") == "classification"]
+    other_shapes = [s for s in new_shapes if s.get("type") != "classification"]
+    if cls_shapes:
         existing = [s for s in existing if s.get("type") != "classification"]
+        best_i = None
+        best_score = float("-inf")
+        for i, it in chosen:
+            if (it.get("type") or "") != "classification":
+                continue
+            try:
+                sc = float(it.get("score") if it.get("score") is not None else -1)
+            except (TypeError, ValueError):
+                sc = -1.0
+            if best_i is None or sc > best_score:
+                best_i = i
+                best_score = sc
+        if best_i is not None:
+            cid = overrides.get(best_i) or items[best_i].get("classId")
+            cls_shapes = [{"type": "classification", "classId": str(cid)}]
+        new_shapes = other_shapes + cls_shapes
     merged_items = existing + new_shapes
     shapes = get_registry().validate_shapes(
         {"format": "xyxy_abs", "items": merged_items},

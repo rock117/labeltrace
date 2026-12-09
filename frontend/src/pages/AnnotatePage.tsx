@@ -1628,13 +1628,17 @@ function AnnotateInner() {
     if (!dataset?.id || !asset?.id || editLocked) return
     const items = assistSuggestion?.items ?? []
     const overrides: Record<number, string> = {}
-    const pick = indices ?? items.map((_, i) => i)
+    // 整图分类：全部接受只取 Top-1，避免 5 条相同/错类叠在一起
+    let pick = indices ?? items.map((_, i) => i)
+    if (indices == null && items.every((it) => it.type === 'classification')) {
+      pick = items.length > 0 ? [0] : []
+    }
     for (const i of pick) {
       const it = items[i]
       if (!it) continue
       if (!it.classId) {
         if (!activeClassId) {
-          appToast.error(`建议 #${i + 1} 无类别，请先选中类别或拒绝`)
+          appToast.error(`建议 #${i + 1} 无匹配类别，请先在右侧选中目标类再接受`)
           return
         }
         overrides[i] = activeClassId
@@ -2728,7 +2732,7 @@ function AnnotateInner() {
                         color: 'var(--lt-fg-subtle)',
                       }}
                     >
-                      画布虚线为建议；Space 全接受 · Esc 全拒绝；无类别时用当前类
+                      画布虚线为建议；Space 全接受 · Esc 全拒绝；分类建议全接受仅取 Top-1；无匹配类时用当前选中类
                     </p>
                     <div
                       style={{ display: 'flex', gap: 6, marginBottom: 8 }}
@@ -2777,7 +2781,11 @@ function AnnotateInner() {
                                 : it.type}
                             {it.labelHint ? ` · ${it.labelHint}` : ''}
                             {it.score != null
-                              ? ` · ${Number(it.score).toFixed(2)}`
+                              ? ` · ${
+                                  Number(it.score) >= 0.01
+                                    ? Number(it.score).toFixed(2)
+                                    : Number(it.score).toFixed(3)
+                                }`
                               : ''}
                             {!it.classId ? ' · 待选类' : ''}
                           </span>
