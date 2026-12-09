@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import { logError } from '../lib/log'
 import { formatError } from '../hooks/useAsync'
@@ -29,6 +30,7 @@ function formatWhen(iso: string): string {
 }
 
 export function NotificationBell() {
+  const pp = useProjectPath()
   const { is, run } = useActionPending()
   const [open, setOpen] = useState(false)
   const [unread, setUnread] = useState(0)
@@ -174,7 +176,7 @@ export function NotificationBell() {
                       <span className="lt-notify-item-actions">
                         {projectId ? (
                           <Link
-                            to="/jobs"
+                            to={pp("/jobs")}
                             onClick={() => setOpen(false)}
                             className="lt-btn lt-btn-ghost"
                           >

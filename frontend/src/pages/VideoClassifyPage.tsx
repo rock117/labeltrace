@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { classColorCss } from '../annotation/AnnotatorCanvas'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
 import { ListPager } from '../components/ListPager'
@@ -664,7 +665,7 @@ function VideoClassifyInner() {
         title="未选择数据集"
         description="请从素材库对视频右键选择「视频分类」，并选定已启用整图分类的数据集。"
         action={
-          <Link to="/library" className="lt-btn lt-btn-primary">
+          <Link to={pp("/library")} className="lt-btn lt-btn-primary">
             去素材库
           </Link>
         }
@@ -682,7 +683,7 @@ function VideoClassifyInner() {
         title="数据集不可用"
         description="无法加载该数据集，请返回重试。"
         action={
-          <Link to="/datasets" className="lt-btn">
+          <Link to={pp("/datasets")} className="lt-btn">
             返回数据集
           </Link>
         }
@@ -696,7 +697,7 @@ function VideoClassifyInner() {
         title="未启用整图分类"
         description="请先在该数据集详情启用「整图分类」，再从素材库对视频右键进入视频分类。"
         action={
-          <Link to="/datasets" className="lt-btn lt-btn-primary">
+          <Link to={pp("/datasets")} className="lt-btn lt-btn-primary">
             去数据集
           </Link>
         }
@@ -716,12 +717,12 @@ function VideoClassifyInner() {
         </span>
         <div className="lt-annotate-topbar-actions">
           <Link
-            to={`/annotate?dataset=${dataset.id}`}
+            to={pp(`/annotate?dataset=${dataset.id}`)}
             className="lt-btn"
           >
             检测标注台
           </Link>
-          <Link to="/datasets" className="lt-btn">
+          <Link to={pp("/datasets")} className="lt-btn">
             数据集
           </Link>
         </div>
@@ -1412,6 +1413,7 @@ function VideoClassifyInner() {
 }
 
 export function VideoClassifyPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <VideoClassifyInner />

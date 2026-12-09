@@ -127,6 +127,22 @@ def list_projects(
     return list(db.scalars(stmt).all())
 
 
+@router.get("/projects/{project_id}", response_model=ProjectOut)
+def get_project(
+    project_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Project:
+    """成员可读；供前端 `/p/:projectId` 深链校验与展示名。"""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise NotFoundError("项目不存在")
+    m = get_membership(db, project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+    return project
+
+
 class ProjectRename(BaseModel):
     name: str = Field(..., min_length=1, max_length=256)
 

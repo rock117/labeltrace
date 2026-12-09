@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type { ProjectClass } from '../lib/types'
 import { useAppStore } from '../store/appStore'
@@ -170,7 +171,7 @@ function ClassesInner() {
             >
               {is('add') ? '添加中…' : '添加类别'}
             </button>
-            <Link to="/datasets" className="lt-btn">
+            <Link to={pp("/datasets")} className="lt-btn">
               去数据集
             </Link>
           </div>
@@ -183,7 +184,7 @@ function ClassesInner() {
             }}
           >
             当前角色只能查看。负责人和标注员可以添加、改名和删除。
-            <Link to="/datasets" style={{ marginLeft: 8 }}>
+            <Link to={pp("/datasets")} style={{ marginLeft: 8 }}>
               去数据集
             </Link>
           </p>
@@ -302,6 +303,7 @@ function ClassesInner() {
 }
 
 export function ClassesPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <ClassesInner />

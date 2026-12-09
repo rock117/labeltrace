@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { api, getToken } from '../lib/api'
 import { logError } from '../lib/log'
 import { useAppStore } from '../store/appStore'
+import { projectPath, stripProjectPrefix } from '../lib/projectRoutes'
 import { NotificationBell } from '../components/NotificationBell'
 import './shell.css'
 
@@ -14,36 +15,40 @@ function isGroup(entry: NavEntry): entry is NavGroup {
   return 'children' in entry
 }
 
-const nav: NavEntry[] = [
-  {
-    label: '素材',
-    children: [
-      { to: '/library', label: '素材库' },
-      { to: '/extract-frames', label: '素材(抽帧)' },
-      { to: '/assets', label: '素材搜索' },
-    ],
-  },
-  { to: '/classes', label: 'YOLO类别' },
-  { to: '/tags', label: '标签' },
-  { to: '/datasets', label: '数据集' },
-  { to: '/annotate', label: '标注台' },
-  {
-    label: '版本',
-    children: [
-      { to: '/versions', label: '版本列表' },
-      { to: '/versions/publish', label: '发布版本' },
-    ],
-  },
-  { to: '/models', label: '模型' },
-  {
-    label: '推测',
-    children: [
-      { to: '/infer', label: '推测列表' },
-      { to: '/infer/new', label: '新建推测' },
-    ],
-  },
-  { to: '/jobs', label: '任务' },
-]
+function buildNav(projectId: string | null): NavEntry[] {
+  const p = (sub: string) =>
+    projectId ? projectPath(projectId, sub) : '/projects'
+  return [
+    {
+      label: '素材',
+      children: [
+        { to: p('/library'), label: '素材库' },
+        { to: p('/extract-frames'), label: '素材(抽帧)' },
+        { to: p('/assets'), label: '素材搜索' },
+      ],
+    },
+    { to: p('/classes'), label: 'YOLO类别' },
+    { to: p('/tags'), label: '标签' },
+    { to: p('/datasets'), label: '数据集' },
+    { to: p('/annotate'), label: '标注台' },
+    {
+      label: '版本',
+      children: [
+        { to: p('/versions'), label: '版本列表' },
+        { to: p('/versions/publish'), label: '发布版本' },
+      ],
+    },
+    { to: p('/models'), label: '模型' },
+    {
+      label: '推测',
+      children: [
+        { to: p('/infer'), label: '推测列表' },
+        { to: p('/infer/new'), label: '新建推测' },
+      ],
+    },
+    { to: p('/jobs'), label: '任务' },
+  ]
+}
 
 /** 设备级侧栏分组展开偏好（与项目/会话无关） */
 const NAV_OPEN_KEY = 'labeltrace.navOpen'
@@ -176,8 +181,10 @@ export function AppShell() {
   const user = useAppStore((s) => s.user)
   const setAuth = useAppStore((s) => s.setAuth)
   const logout = useAppStore((s) => s.logout)
+  const projectId = useAppStore((s) => s.projectId)
   const projectName = useAppStore((s) => s.projectName)
   const location = useLocation()
+  const nav = useMemo(() => buildNav(projectId), [projectId])
   useEffect(() => {
     const token = getToken()
     if (!token) return
@@ -202,7 +209,7 @@ export function AppShell() {
   }, [setAuth])
 
   const onProjects = location.pathname === '/projects'
-  const onAnnotate = location.pathname.startsWith('/annotate')
+  const onAnnotate = stripProjectPrefix(location.pathname).startsWith('/annotate')
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const stored = readNavOpen()
@@ -231,7 +238,7 @@ export function AppShell() {
       writeNavOpen(next)
       return next
     })
-  }, [location.pathname])
+  }, [location.pathname, nav])
 
   const toggleGroup = (label: string) => {
     setOpenGroups((prev) => {
@@ -241,13 +248,15 @@ export function AppShell() {
     })
   }
 
-  const browseRootNav = (to: string) =>
-    to === '/library' || to === '/datasets'
+  const browseRootNav = (to: string) => {
+    const rel = stripProjectPrefix((to.split('?')[0] || to))
+    return rel === '/library' || rel === '/datasets'
       ? ({ browseRoot: Date.now() } satisfies BrowseRootState)
       : undefined
+  }
 
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />
   }
 
   return (

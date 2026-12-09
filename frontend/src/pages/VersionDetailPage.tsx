@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type { TrainingRun, Version } from '../lib/types'
 import {
@@ -161,7 +162,7 @@ function VersionDetailInner() {
           <button
             type="button"
             className="lt-btn lt-btn-primary"
-            onClick={() => navigate('/versions')}
+            onClick={() => navigate(pp('/versions'))}
           >
             返回版本列表
           </button>
@@ -180,7 +181,7 @@ function VersionDetailInner() {
     .filter((x): x is string => Boolean(x))
 
   const listHref = version.dataset_id
-    ? `/versions?dataset=${version.dataset_id}`
+    ? pp(`/versions?dataset=${version.dataset_id}`)
     : '/versions'
 
   const splitSummary =
@@ -221,13 +222,13 @@ function VersionDetailInner() {
           }}
         >
           <Link
-            to={`/annotate?version=${version.id}`}
+            to={pp(`/annotate?version=${version.id}`)}
             className="lt-btn lt-btn-primary"
           >
             查看快照
           </Link>
           <Link
-            to={`/annotate?dataset=${version.dataset_id}`}
+            to={pp(`/annotate?dataset=${version.dataset_id}`)}
             className="lt-btn"
           >
             打开工作区
@@ -259,7 +260,7 @@ function VersionDetailInner() {
           </dd>
           <dt style={{ color: 'var(--lt-fg-muted)' }}>数据集</dt>
           <dd style={{ margin: 0 }}>
-            <Link to="/datasets">
+            <Link to={pp("/datasets")}>
               {version.dataset_name || version.dataset_id}
             </Link>
           </dd>
@@ -339,7 +340,7 @@ function VersionDetailInner() {
                   appToast.success(
                     `已开始 mock 训练（${tr.status}），完成后见「模型」`,
                   )
-                  navigate('/models')
+                  navigate(pp('/models'))
                 } catch (e) {
                   appToast.error(formatError(e))
                 }
@@ -442,6 +443,7 @@ function VersionDetailInner() {
 }
 
 export function VersionDetailPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <VersionDetailInner />

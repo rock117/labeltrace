@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
 import { logWarn } from '../lib/log'
@@ -264,8 +265,7 @@ function LibraryInner() {
     const videoId = videoClassifyPick.video.id
     const datasetId = ds.id
     setVideoClassifyPick(null)
-    navigate(
-      `/annotate/video?dataset=${encodeURIComponent(datasetId)}&video=${encodeURIComponent(videoId)}`,
+    navigate(pp(`/annotate/video?dataset=${encodeURIComponent(datasetId)}&video=${encodeURIComponent(videoId)}`),
     )
   }
 
@@ -2089,7 +2089,7 @@ function LibraryInner() {
                           删除所选
                         </button>
                       ) : null}
-                      <Link to="/datasets" className="lt-btn">
+                      <Link to={pp("/datasets")} className="lt-btn">
                         多任务加入数据集
                       </Link>
                     </div>
@@ -2172,7 +2172,7 @@ function LibraryInner() {
                       }}
                     >
                       {datasets.length === 0 ? (
-                        <Link to="/datasets" className="lt-btn lt-btn-primary">
+                        <Link to={pp("/datasets")} className="lt-btn lt-btn-primary">
                           先创建数据集再加入
                         </Link>
                       ) : (
@@ -2274,7 +2274,7 @@ function LibraryInner() {
               </button>
             ) : (
               <Link
-                to="/datasets"
+                to={pp("/datasets")}
                 className="lt-btn lt-btn-primary"
                 onClick={() => setVideoClassifyPick(null)}
               >
@@ -2419,7 +2419,7 @@ function LibraryInner() {
           {projectTags.length === 0 ? (
             <p style={{ margin: '0 0 0.75rem', fontSize: 13 }}>
               还没有标签。请先到{' '}
-              <Link to="/tags">标签</Link> 页创建。
+              <Link to={pp("/tags")}>标签</Link> 页创建。
             </p>
           ) : (
             <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
@@ -2566,6 +2566,7 @@ function LibraryInner() {
 }
 
 export function LibraryPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <LibraryInner />

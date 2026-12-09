@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
+import { projectPath } from '../lib/projectRoutes'
 import { api } from '../lib/api'
 import { logWarn } from '../lib/log'
 import type { Project } from '../lib/types'
@@ -44,6 +46,7 @@ function toggleRole(roles: ProjectRole[], role: ProjectRole): ProjectRole[] {
 }
 
 export function ProjectsPage() {
+  const pp = useProjectPath()
   const navigate = useNavigate()
   const setProject = useAppStore((s) => s.setProject)
   const projectId = useAppStore((s) => s.projectId)
@@ -71,7 +74,7 @@ export function ProjectsPage() {
 
   const enterProject = (id: string, projectName: string) => {
     setProject(id, projectName)
-    navigate('/library')
+    navigate(projectPath(id, '/library'))
   }
 
   const rename = async (p: Project) => {

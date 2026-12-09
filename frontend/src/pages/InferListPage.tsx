@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type {
   Dataset,
@@ -191,7 +192,7 @@ function InferListInner() {
                   {items.map((r) => (
                     <tr
                       key={r.id}
-                      onClick={() => navigate(`/infer/${r.id}`)}
+                      onClick={() => navigate(pp(`/infer/${r.id}`))}
                       style={{ cursor: 'pointer' }}
                     >
                       <td style={{ fontWeight: 600 }}>{r.name || '未命名推测'}</td>
@@ -304,6 +305,7 @@ function InferSettingsBody({
 }
 
 export function InferListPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <InferListInner />

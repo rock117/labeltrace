@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type { Dataset, Version, VersionsPage } from '../lib/types'
 import { formatError } from '../hooks/useAsync'
@@ -139,7 +140,7 @@ function VersionsInner() {
         title="尚无数据集"
         description="先创建数据集并完成标注，再来发版与导出。"
         action={
-          <Link to="/datasets" className="lt-btn lt-btn-primary">
+          <Link to={pp("/datasets")} className="lt-btn lt-btn-primary">
             前往数据集
           </Link>
         }
@@ -194,7 +195,7 @@ function VersionsInner() {
         >
           {filterDatasetId ? (
             <Link
-              to={`/annotate?dataset=${filterDatasetId}`}
+              to={pp(`/annotate?dataset=${filterDatasetId}`)}
               className="lt-btn"
             >
               工作区标注
@@ -259,7 +260,7 @@ function VersionsInner() {
                   return (
                     <tr
                       key={v.id}
-                      onClick={() => navigate(`/versions/${v.id}`)}
+                      onClick={() => navigate(pp(`/versions/${v.id}`))}
                       style={{ cursor: 'pointer' }}
                     >
                       <td>
@@ -323,6 +324,7 @@ function VersionsInner() {
 }
 
 export function VersionsPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <VersionsInner />

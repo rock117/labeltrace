@@ -40,7 +40,7 @@ labeltrace.project = {
 1. **子随父**：换父级 id（如换项目 / 换素材库 / 换数据集）MUST 清空或替换其整棵子树。
 2. **勿平铺兄弟**：`libraryId`、`extractJobId`、`datasetId` 等不得作为互不相关的根级 key 并列；应挂在归属父对象下。
 3. **跨域分离**：Project 工作区、Session、Theme 分 key；禁止把 token 塞进 project，或把 dataset 塞进 session。
-4. **提示非真相**：localStorage 仅「上次选中」提示；打开页面 MUST 用 API 校验归属，不符则清空对应字段。
+4. **提示非真相**：localStorage 仅「上次选中」提示；打开页面 MUST 用 API 校验归属，不符则清空对应字段。项目域深链 MUST 含 `/p/:projectId`（见 rule `url-shareable-context`）；URL 优先于 storage。
 5. **实现入口**：项目工作区读写走 `frontend/src/lib/workspaceStorage.ts`；会话走 `api.ts` 的 session helpers；新增偏好先问归属再决定挂哪一层。
 
 ## 允许不嵌套的例外（须说明原因）

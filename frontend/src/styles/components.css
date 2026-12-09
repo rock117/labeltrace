@@ -1239,10 +1239,49 @@
   color: var(--lt-fg-subtle);
 }
 
+.lt-annotate-class-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.lt-annotate-class-filter {
+  width: 100%;
+  font-size: 12px;
+  min-height: 1.9rem;
+  padding: 0.25rem 0.45rem;
+}
+
+.lt-annotate-class-filter-meta {
+  margin: 0;
+  font-size: 11px;
+  color: var(--lt-fg-subtle);
+}
+
+.lt-annotate-class-list {
+  position: relative;
+  max-height: min(48vh, 28rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+  min-height: 8rem;
+}
+
+.lt-annotate-class-virtual {
+  position: relative;
+  width: 100%;
+}
+
 .lt-annotate-class {
   justify-content: flex-start !important;
   width: 100%;
   font-size: 13px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 30px;
+  box-sizing: border-box;
 }
 
 .lt-annotate-class.active {

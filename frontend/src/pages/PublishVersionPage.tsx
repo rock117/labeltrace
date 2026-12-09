@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type { Dataset, Version, VersionsPage } from '../lib/types'
 import { formatError } from '../hooks/useAsync'
@@ -132,7 +133,7 @@ function PublishVersionInner() {
                 `）`
             : `已发版 ${ver.name}（${ver.entry_count} 条）· 按 ${splitTrain}/${splitVal}/${splitTest} 随机划分`,
         )
-        navigate(`/versions?dataset=${publishDatasetId}`)
+        navigate(pp(`/versions?dataset=${publishDatasetId}`))
       } catch (e) {
         appToast.error(formatError(e))
       }
@@ -147,7 +148,7 @@ function PublishVersionInner() {
         title="仅负责人可发版"
         description="标注员与只读成员可在版本列表浏览并导出。"
         action={
-          <Link to="/versions" className="lt-btn lt-btn-primary">
+          <Link to={pp("/versions")} className="lt-btn lt-btn-primary">
             返回版本列表
           </Link>
         }
@@ -161,7 +162,7 @@ function PublishVersionInner() {
         title="尚无数据集"
         description="先创建数据集并完成标注，再来发版。"
         action={
-          <Link to="/datasets" className="lt-btn lt-btn-primary">
+          <Link to={pp("/datasets")} className="lt-btn lt-btn-primary">
             前往数据集
           </Link>
         }
@@ -176,7 +177,7 @@ function PublishVersionInner() {
           <h1>发布版本</h1>
           <p>
             将所选数据集当前工作区冻结为只读版本。浏览已发版本请用{' '}
-            <Link to="/versions">版本列表</Link>。
+            <Link to={pp("/versions")}>版本列表</Link>。
           </p>
         </div>
       </div>
@@ -400,7 +401,7 @@ function PublishVersionInner() {
             >
               {is('publish') ? '发版中…' : '发布'}
             </button>
-            <Link to="/versions" className="lt-btn">
+            <Link to={pp("/versions")} className="lt-btn">
               取消
             </Link>
           </div>
@@ -411,6 +412,7 @@ function PublishVersionInner() {
 }
 
 export function PublishVersionPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <PublishVersionInner />

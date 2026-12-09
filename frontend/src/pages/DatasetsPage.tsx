@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import type { BrowseRootState } from '../layout/AppShell'
 import { api } from '../lib/api'
 import type {
@@ -1001,16 +1002,16 @@ function DatasetsInner() {
                   导入
                 </button>
               ) : null}
-              <Link to="/library" className="lt-btn">
+              <Link to={pp("/library")} className="lt-btn">
                 去素材库
               </Link>
               <Link
-                to={`/annotate?dataset=${active.id}`}
+                to={pp(`/annotate?dataset=${active.id}`)}
                 className="lt-btn lt-btn-primary"
               >
                 打开标注台
               </Link>
-              <Link to={`/versions?dataset=${active.id}`} className="lt-btn">
+              <Link to={pp(`/versions?dataset=${active.id}`)} className="lt-btn">
                 版本
               </Link>
             </div>
@@ -1534,7 +1535,7 @@ function DatasetsInner() {
                       )
                     })}
                     <div>
-                      <Link to="/classes" className="lt-btn">
+                      <Link to={pp("/classes")} className="lt-btn">
                         去 YOLO类别
                       </Link>
                     </div>
@@ -1743,7 +1744,7 @@ function DatasetsInner() {
                   <h3 style={{ margin: 0, fontSize: '0.95rem' }}>从素材库加入图片</h3>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     {libraries.length === 0 ? (
-                      <Link to="/library" className="lt-btn">
+                      <Link to={pp("/library")} className="lt-btn">
                         先去素材库创建并上传
                       </Link>
                     ) : (
@@ -1910,8 +1911,8 @@ function DatasetsInner() {
                   <Link
                     to={
                       pickedMembers.size === 1
-                        ? `/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}`
-                        : `/annotate?dataset=${active.id}`
+                        ? pp(`/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}`)
+                        : pp(`/annotate?dataset=${active.id}`)
                     }
                     className="lt-btn lt-btn-primary"
                   >
@@ -2252,6 +2253,7 @@ function DatasetsInner() {
 }
 
 export function DatasetsPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <DatasetsInner />

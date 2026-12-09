@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import { logError } from '../lib/log'
 import { formatError } from '../hooks/useAsync'
@@ -30,6 +31,7 @@ function roleLabel(r: string): string {
 }
 
 export function AccountPage() {
+  const pp = useProjectPath()
   const setProject = useAppStore((s) => s.setProject)
   const { is, run } = useActionPending()
   const [account, setAccount] = useState<Account | null>(null)
@@ -193,7 +195,7 @@ export function AccountPage() {
                     <td>{p.roles.map(roleLabel).join('、')}</td>
                     <td>
                       <Link
-                        to="/library"
+                        to={pp("/library")}
                         className="lt-btn lt-btn-ghost"
                         onClick={() => setProject(p.id, p.name)}
                       >

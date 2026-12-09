@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api, assetContentUrl, getToken } from '../lib/api'
 import type {
   InferenceRun,
@@ -268,7 +269,7 @@ function InferDetailInner() {
       <StateBlock
         title="推测不存在"
         action={
-          <Link to="/infer" className="lt-btn lt-btn-primary">
+          <Link to={pp("/infer")} className="lt-btn lt-btn-primary">
             返回列表
           </Link>
         }
@@ -293,7 +294,7 @@ function InferDetailInner() {
               marginBottom: 8,
             }}
           >
-            <Link to="/infer" className="lt-btn lt-btn-ghost">
+            <Link to={pp("/infer")} className="lt-btn lt-btn-ghost">
               推测列表
             </Link>
             <span className="lt-muted">/</span>
@@ -583,6 +584,7 @@ function InferDetailInner() {
 }
 
 export function InferDetailPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <InferDetailInner />

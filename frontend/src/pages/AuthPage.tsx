@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { api, type AuthUser } from '../lib/api'
 import { logError } from '../lib/log'
 import { useAppStore } from '../store/appStore'
@@ -21,6 +21,7 @@ type RegisterOut = {
 
 export function AuthPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const user = useAppStore((s) => s.user)
   const setAuth = useAppStore((s) => s.setAuth)
   const [mode, setMode] = useState<Mode>('login')
@@ -45,7 +46,9 @@ export function AuthPage() {
     }
   }, [])
 
-  if (user) return <Navigate to="/projects" replace />
+  const from =
+    (location.state as { from?: string } | null)?.from || '/projects'
+  if (user) return <Navigate to={from} replace />
 
   const passwordsMatch = mode === 'login' || password === password2
   const canSubmit =
@@ -83,7 +86,7 @@ export function AuthPage() {
         return
       }
       setAuth(out.access_token, out.user)
-      navigate('/projects', { replace: true })
+      navigate(from, { replace: true })
     } catch (e) {
       appToast.error(formatError(e))
     } finally {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type {
   Dataset,
@@ -248,7 +249,7 @@ function AssetSearchInner() {
     if (row.media_kind === 'image' || row.media_kind === 'video') {
       setStoredBrowseKind(row.media_kind, { projectId })
     }
-    navigate('/library')
+    navigate(pp('/library'))
   }
 
   const items = result?.items ?? []
@@ -408,7 +409,7 @@ function AssetSearchInner() {
           <h1>素材搜索</h1>
           <p>
             按名称、类型、标签、上传人、时间与主归属库检索；可多选后打标签或将图片加入数据集。
-            归档浏览请用 <Link to="/library">素材库</Link>。
+            归档浏览请用 <Link to={pp("/library")}>素材库</Link>。
           </p>
         </div>
       </div>
@@ -643,7 +644,7 @@ function AssetSearchInner() {
                   </button>
                 ) : null}
                 {datasets.length === 0 ? (
-                  <Link to="/datasets" className="lt-btn">
+                  <Link to={pp("/datasets")} className="lt-btn">
                     去创建数据集
                   </Link>
                 ) : null}
@@ -839,7 +840,7 @@ function AssetSearchInner() {
         </p>
         {tags.length === 0 ? (
           <p style={{ margin: 0, fontSize: 13 }}>
-            还没有标签。请先到 <Link to="/tags">标签</Link> 页创建。
+            还没有标签。请先到 <Link to={pp("/tags")}>标签</Link> 页创建。
           </p>
         ) : (
           <div style={{ display: 'grid', gap: 6 }}>
@@ -931,7 +932,7 @@ function AssetSearchInner() {
         </label>
         {datasets.length === 0 ? (
           <p style={{ marginTop: 12, fontSize: 13 }}>
-            <Link to="/datasets">去创建数据集</Link>
+            <Link to={pp("/datasets")}>去创建数据集</Link>
           </p>
         ) : null}
       </Modal>
@@ -1042,6 +1043,7 @@ function AssetSearchInner() {
 }
 
 export function AssetSearchPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <AssetSearchInner />

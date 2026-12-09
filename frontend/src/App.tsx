@@ -1,7 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './layout/AppShell'
+import { ProjectScope } from './layout/ProjectScope'
 import { DialogHost } from './components/DialogHost'
 import { ToastHost } from './components/ToastHost'
+import { LegacyProjectRedirect } from './components/LegacyProjectRedirect'
 import { AuthPage } from './pages/AuthPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { LibraryPage } from './pages/LibraryPage'
@@ -29,14 +31,34 @@ import {
   UsersPanel,
 } from './admin'
 import { useAppStore } from './store/appStore'
+import { projectPath } from './lib/projectRoutes'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/components.css'
 
 function HomeRedirect() {
   const projectId = useAppStore((s) => s.projectId)
-  return <Navigate to={projectId ? '/library' : '/projects'} replace />
+  return (
+    <Navigate
+      to={projectId ? projectPath(projectId, '/library') : '/projects'}
+      replace
+    />
+  )
 }
+
+const LEGACY_PREFIXES = [
+  'library',
+  'extract-frames',
+  'assets',
+  'classes',
+  'tags',
+  'datasets',
+  'annotate',
+  'versions',
+  'models',
+  'infer',
+  'jobs',
+] as const
 
 export default function App() {
   return (
@@ -54,23 +76,34 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route index element={<HomeRedirect />} />
           <Route path="projects" element={<ProjectsPage />} />
-          <Route path="library" element={<LibraryPage />} />
-          <Route path="extract-frames" element={<ExtractFramesPage />} />
-          <Route path="assets" element={<AssetSearchPage />} />
-          <Route path="classes" element={<ClassesPage />} />
-          <Route path="tags" element={<TagsPage />} />
-          <Route path="datasets" element={<DatasetsPage />} />
-          <Route path="annotate/video" element={<VideoClassifyPage />} />
-          <Route path="annotate" element={<AnnotatePage />} />
-          <Route path="versions/publish" element={<PublishVersionPage />} />
-          <Route path="versions/:versionId" element={<VersionDetailPage />} />
-          <Route path="versions" element={<VersionsPage />} />
-          <Route path="models" element={<ModelsPage />} />
-          <Route path="infer/new" element={<InferNewPage />} />
-          <Route path="infer/:runId" element={<InferDetailPage />} />
-          <Route path="infer" element={<InferListPage />} />
-          <Route path="jobs" element={<JobsPage />} />
           <Route path="account" element={<AccountPage />} />
+          <Route path="p/:projectId" element={<ProjectScope />}>
+            <Route index element={<Navigate to="library" replace />} />
+            <Route path="library" element={<LibraryPage />} />
+            <Route path="extract-frames" element={<ExtractFramesPage />} />
+            <Route path="assets" element={<AssetSearchPage />} />
+            <Route path="classes" element={<ClassesPage />} />
+            <Route path="tags" element={<TagsPage />} />
+            <Route path="datasets" element={<DatasetsPage />} />
+            <Route path="annotate/video" element={<VideoClassifyPage />} />
+            <Route path="annotate" element={<AnnotatePage />} />
+            <Route path="versions/publish" element={<PublishVersionPage />} />
+            <Route path="versions/:versionId" element={<VersionDetailPage />} />
+            <Route path="versions" element={<VersionsPage />} />
+            <Route path="models" element={<ModelsPage />} />
+            <Route path="infer/new" element={<InferNewPage />} />
+            <Route path="infer/:runId" element={<InferDetailPage />} />
+            <Route path="infer" element={<InferListPage />} />
+            <Route path="jobs" element={<JobsPage />} />
+            <Route path="*" element={<Navigate to="library" replace />} />
+          </Route>
+          {LEGACY_PREFIXES.map((prefix) => (
+            <Route
+              key={prefix}
+              path={`${prefix}/*`}
+              element={<LegacyProjectRedirect />}
+            />
+          ))}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

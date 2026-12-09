@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api, assetContentUrl, getToken } from '../lib/api'
 import type {
   Annotation,
@@ -36,6 +37,7 @@ import {
   type AnnotationToolType,
 } from '../annotation/toolRegistry'
 import { AnnotatorCanvas, classColorCss } from '../annotation/AnnotatorCanvas'
+import { ClassPickerList } from '../annotation/ClassPickerList'
 import {
   acceptAssist,
   assistSuggestionFlags,
@@ -970,7 +972,7 @@ function AnnotateInner() {
             }}
           >
             <Link
-              to="/datasets"
+              to={pp("/datasets")}
               className="lt-btn"
               onClick={() => setDatasetPickerOpen(false)}
             >
@@ -1928,7 +1930,7 @@ function AnnotateInner() {
                 {datasetOptions.length > 0
                   ? renderDatasetTrigger('选择数据集…')
                   : null}
-                <Link to="/datasets" className="lt-btn lt-btn-primary">
+                <Link to={pp("/datasets")} className="lt-btn lt-btn-primary">
                   前往数据集
                 </Link>
               </div>
@@ -1961,7 +1963,7 @@ function AnnotateInner() {
           title="加载失败"
           description="请返回数据集页重新打开，或刷新重试。"
           action={
-            <Link to="/datasets" className="lt-btn lt-btn-primary">
+            <Link to={pp("/datasets")} className="lt-btn lt-btn-primary">
               前往数据集
             </Link>
           }
@@ -2017,7 +2019,7 @@ function AnnotateInner() {
                   to={
                     readOnly
                       ? version?.id
-                        ? `/versions/${version.id}`
+                        ? pp(`/versions/${version.id}`)
                         : '/versions'
                       : '/datasets'
                   }
@@ -2094,7 +2096,7 @@ function AnnotateInner() {
             <>
               <Link
                 to={
-                  version?.id ? `/versions/${version.id}` : '/versions'
+                  version?.id ? pp(`/versions/${version.id}`) : '/versions'
                 }
                 className="lt-btn"
               >
@@ -2111,7 +2113,7 @@ function AnnotateInner() {
                 </button>
               ) : null}
               <Link
-                to={`/annotate?dataset=${version?.dataset_id ?? ''}`}
+                to={pp(`/annotate?dataset=${version?.dataset_id ?? ''}`)}
                 className="lt-btn lt-btn-primary"
               >
                 打开工作区
@@ -2524,50 +2526,15 @@ function AnnotateInner() {
                       本集未启用类别。请到 YOLO类别 / 数据集页配置。
                     </p>
                   ) : (
-                    <div style={{ display: 'grid', gap: 4 }}>
-                      {classes.map((c, i) => {
-                        const tagged = shapes.some(
-                          (s) =>
-                            s.type === 'classification' && s.classId === c.id,
-                        )
-                        const selectedCls =
-                          selectedShape != null
-                            ? shapes[selectedShape]?.classId === c.id
-                            : false
-                        const active =
-                          activeTool === 'classification'
-                            ? tagged
-                            : selectedShape != null
-                              ? selectedCls
-                              : activeClassId === c.id
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            className={`lt-btn lt-annotate-class${active ? ' active' : ''}`}
-                            disabled={editLocked}
-                            style={{
-                              borderLeft: `3px solid ${classColorCss(c, i)}`,
-                            }}
-                            onClick={() =>
-                              !editLocked && toggleClassification(c.id)
-                            }
-                          >
-                            <span className="mono" style={{ opacity: 0.7 }}>
-                              {i + 1}
-                            </span>{' '}
-                            {c.name}
-                            {activeTool === 'classification' && tagged ? (
-                              <span
-                                style={{ marginLeft: 'auto', fontSize: 12 }}
-                              >
-                                ✓
-                              </span>
-                            ) : null}
-                          </button>
-                        )
-                      })}
-                    </div>
+                    <ClassPickerList
+                      classes={classes}
+                      shapes={shapes}
+                      activeTool={activeTool}
+                      selectedShape={selectedShape}
+                      activeClassId={activeClassId}
+                      editLocked={editLocked}
+                      onPick={toggleClassification}
+                    />
                   )}
                 </div>
 
@@ -3027,6 +2994,7 @@ function AnnotateInner() {
 }
 
 export function AnnotatePage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <AnnotateInner />

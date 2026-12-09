@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type {
   Dataset,
@@ -135,7 +136,7 @@ function InferNewInner() {
           },
         )
         appToast.success('已创建推测任务')
-        navigate(`/infer/${created.id}`)
+        navigate(pp(`/infer/${created.id}`))
       } catch (e) {
         logError('infer_create_failed', e)
         appToast.error(formatError(e))
@@ -151,7 +152,7 @@ function InferNewInner() {
         title="无权新建推测"
         description="标注员与负责人可新建。只读成员可在推测列表查看已有结果。"
         action={
-          <Link to="/infer" className="lt-btn lt-btn-primary">
+          <Link to={pp("/infer")} className="lt-btn lt-btn-primary">
             返回推测列表
           </Link>
         }
@@ -165,7 +166,7 @@ function InferNewInner() {
         title="尚无可用模型"
         description="先导入权重，或在版本详情用 mock 训练登记模型。"
         action={
-          <Link to="/models" className="lt-btn lt-btn-primary">
+          <Link to={pp("/models")} className="lt-btn lt-btn-primary">
             前往模型
           </Link>
         }
@@ -180,7 +181,7 @@ function InferNewInner() {
           <h1>新建推测</h1>
           <p>
             选择模型与输入。完成后进入结果页。浏览已有任务请用{' '}
-            <Link to="/infer">推测列表</Link>。
+            <Link to={pp("/infer")}>推测列表</Link>。
           </p>
         </div>
       </div>
@@ -388,7 +389,7 @@ function InferNewInner() {
             >
               {is('create') ? '创建中…' : '开始推测'}
             </button>
-            <Link to="/infer" className="lt-btn">
+            <Link to={pp("/infer")} className="lt-btn">
               取消
             </Link>
           </div>
@@ -399,6 +400,7 @@ function InferNewInner() {
 }
 
 export function InferNewPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <InferNewInner />

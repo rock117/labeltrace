@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type { Tag } from '../lib/types'
 import { useAppStore } from '../store/appStore'
@@ -145,10 +146,10 @@ function TagsInner() {
             >
               {is('create') ? '添加中…' : '添加标签'}
             </button>
-            <Link to="/library" className="lt-btn">
+            <Link to={pp("/library")} className="lt-btn">
               去素材库打标签
             </Link>
-            <Link to="/assets" className="lt-btn">
+            <Link to={pp("/assets")} className="lt-btn">
               素材搜索
             </Link>
           </div>
@@ -161,7 +162,7 @@ function TagsInner() {
             }}
           >
             当前角色只能查看。负责人和标注员可以添加、改名和删除。
-            <Link to="/library" style={{ marginLeft: 8 }}>
+            <Link to={pp("/library")} style={{ marginLeft: 8 }}>
               去素材库
             </Link>
           </p>
@@ -235,6 +236,7 @@ function TagsInner() {
 }
 
 export function TagsPage() {
+  const pp = useProjectPath()
   return (
     <RequireProject>
       <TagsInner />

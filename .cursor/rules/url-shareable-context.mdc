@@ -1,0 +1,34 @@
+---
+description: 地址栏 URL 必须可拷贝复现当前业务上下文（跨浏览器/机器）
+alwaysApply: true
+---
+
+# URL 可拷贝复现（分享即真相）
+
+原则：**任意业务页拷贝地址栏 URL，在另一已登录浏览器打开，必须落到同一项目及同一业务对象（数据集/版本/素材等），不得依赖本机 localStorage「当前项目」碰巧一致。**
+
+## 必须
+
+- **项目在路径里**：项目域页面形如 `/p/:projectId/...`（素材库、数据集、标注台、版本、类别、标签、模型、推测、任务、抽帧等）。无 `projectId` 的路径不得作为这些页的主入口。
+- **子资源优先 URL**：数据集 / 版本 / 素材 / 推测 run 等用 path 或已有 query（如 `?dataset=`、`?version=`、`?asset=`）；打开时以 URL 为准，再用 API 校验归属。
+- **localStorage 仅提示**：`labeltrace.project` 等只能辅助恢复；**若 URL 带了 projectId / 子资源 id，MUST 覆盖 storage**；API 校验失败则清空并导向可选项目页或 404/无权限说明。
+- **站内跳转写完整可分享地址**：`Link` / `navigate` 生成带 `/p/:projectId`（及必要 query）的路径；禁止只跳 `/library`、`/datasets` 等裸路径当主链（兼容重定向除外）。
+- **全局页除外**：登录、项目列表、账号、管理端（`/admin`）不强制项目前缀。
+
+## 禁止
+
+- 靠「本机上次选中的项目」决定打开哪套数据，而 URL 看不出项目。
+- 新页面只读 `useAppStore().projectId` 却不把项目写入可分享 URL。
+- 为省事把跨项目状态塞进无项目前缀的短链。
+
+## 实现入口
+
+- 路径拼装：`frontend/src/lib/projectRoutes.ts`（`projectPath` / `useProjectPath`）
+- 路由挂载：`App.tsx` 下 `/p/:projectId/*` + `ProjectScope` 同步 URL→store 并 API 校验
+- 与 `ownership-nested-structure` / design **D12** 一致：深链以 URL 为准
+
+## 自检
+
+1. 拷贝当前地址栏，无痕/另一浏览器登录后打开 → 是否同一项目与同一对象？否 = 未完成。  
+2. 清空 localStorage 后再打开该 URL → 是否仍正确？否 = 未完成。  
+3. 站内点导航后地址栏是否仍含 `projectId`？否 = 未完成。

@@ -701,7 +701,7 @@ Project
 
 **级联：** 更换父级 id 时清空/替换其子树（换项目清 library+dataset+assist；换素材库清 video；换数据集清 assetId/versionId）。
 
-**提示非真相：** localStorage 仅恢复提示；页面加载 MUST 经 API 校验 `project_id`（及必要的父子归属），不符则清空对应字段。深链以 URL 为准（如版本只读 `?version=`），storage 不强制自动进入只读态。
+**提示非真相：** localStorage 仅恢复提示；页面加载 MUST 经 API 校验 `project_id`（及必要的父子归属），不符则清空对应字段。深链以 URL 为准：项目域页面 MUST 为 `/p/:projectId/...`，子资源用 path/query（如 `?version=`、`?dataset=`）；拷贝地址栏在另一已登录浏览器打开 MUST 复现同一项目与对象；storage 不得压过 URL。
 
 **实现：** `frontend/src/lib/workspaceStorage.ts`、`api.ts` session helpers；Cursor rule `ownership-nested-structure`。
 
