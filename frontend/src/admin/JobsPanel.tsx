@@ -152,8 +152,8 @@ export function JobsPanel() {
     <div>
       <div className="lt-page-head">
         <div>
-          <h1>任务</h1>
-          <p>全站后台任务（含无项目归属的历史行）。可查看参数、取消或重试。</p>
+          <h1>后台任务</h1>
+          <p>全站异步作业（含无项目归属的历史行）。可查看参数、取消或重试。</p>
         </div>
       </div>
 
@@ -219,7 +219,7 @@ export function JobsPanel() {
         {loading && total === 0 ? (
           <LoadingBlock />
         ) : total === 0 ? (
-          <StateBlock title="暂无任务" description="调整筛选后再试。" />
+          <StateBlock title="暂无后台任务" description="调整筛选后再试。" />
         ) : (
           <>
             <ListPager

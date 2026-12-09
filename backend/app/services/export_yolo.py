@@ -1,4 +1,4 @@
-"""按版本快照导出 YOLO zip（按任务剖面：detect/segment/obb/pose/classify）。"""
+"""按版本快照导出 YOLO zip（按任务类型：detect/segment/obb/pose/classify）。"""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def normalize_export_profile(raw: Any) -> ExportProfile:
     p = str(raw or "detect").strip().lower()
     if p not in VALID_PROFILES:
         raise ValidationAppError(
-            f"未知导出剖面: {raw}（可选: {', '.join(sorted(VALID_PROFILES))}）"
+            f"未知导出任务类型: {raw}（可选: {', '.join(sorted(VALID_PROFILES))}）"
         )
     return p  # type: ignore[return-value]
 

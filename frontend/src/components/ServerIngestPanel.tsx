@@ -81,6 +81,10 @@ export function ServerIngestPanel({
   const [yoloRoot, setYoloRoot] = useState('')
   const [datasetName, setDatasetName] = useState('')
   const [datasetId, setDatasetId] = useState(defaultDatasetId || '')
+  /** 空=未选；YOLO 加载必选，避免默认 detect 误解析其它任务类型 */
+  const [profile, setProfile] = useState<
+    '' | 'detect' | 'segment' | 'obb' | 'pose' | 'classify'
+  >('')
   const [runs, setRuns] = useState<IngestRun[]>([])
   const [runsTotal, setRunsTotal] = useState(0)
   const [runsPage, setRunsPage] = useState(0)
@@ -140,7 +144,8 @@ export function ServerIngestPanel({
   const canSubmit = isLibrary
     ? Boolean(mediaRoot.trim())
     : Boolean(yoloRoot.trim()) &&
-      Boolean(datasetName.trim() || datasetId.trim())
+      Boolean(datasetName.trim() || datasetId.trim()) &&
+      Boolean(profile)
 
   const start = async () => {
     await run('ingest', async () => {
@@ -149,10 +154,14 @@ export function ServerIngestPanel({
         if (isLibrary) {
           body.media_root = mediaRoot.trim()
         } else {
+          if (!profile) {
+            appToast.error('请先选择任务类型')
+            return
+          }
           body.yolo_root = yoloRoot.trim()
           if (datasetId.trim()) body.dataset_id = datasetId.trim()
           else if (datasetName.trim()) body.dataset_name = datasetName.trim()
-          body.profile = 'detect'
+          body.profile = profile
         }
         const row = await api<IngestRun>(`/v1/projects/${projectId}/ingests`, {
           method: 'POST',
@@ -187,12 +196,17 @@ export function ServerIngestPanel({
       >
         {isLibrary
           ? '填写 API 能访问的素材根目录（不上传）。源目录只读；同盘硬链接进库。更新后用同一路径再跑一次。关闭页面后再打开仍可看进度。'
-          : '填写含 data.yaml 的 YOLO 根目录，写入数据集工作区标注。源目录只读。关页后再开仍可看进度。'}
+          : '填写含 data.yaml 的 YOLO 根目录，写入数据集工作区标注。源目录只读。关页后再开仍可看进度。须先选任务类型（与 label 格式一致）；任一行解析失败会中止整次加载。'}
       </p>
-      <div
-        style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
-      >
-        {isLibrary ? (
+      {isLibrary ? (
+        <div
+          style={{
+            display: 'flex',
+            gap: 8,
+            flexWrap: 'wrap',
+            alignItems: 'center',
+          }}
+        >
           <input
             className="lt-input"
             placeholder="素材根目录，如 /data/ingest/media"
@@ -200,33 +214,87 @@ export function ServerIngestPanel({
             onChange={(e) => setMediaRoot(e.target.value)}
             style={{ minWidth: 280, flex: 1 }}
           />
-        ) : (
-          <>
-            <input
+          <button
+            type="button"
+            className="lt-btn lt-btn-primary"
+            disabled={is('ingest') || !canSubmit}
+            onClick={() => void start()}
+          >
+            {is('ingest') ? '提交中…' : '开始加载 / 更新'}
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gap: 10 }}>
+          <label
+            style={{
+              display: 'flex',
+              gap: 8,
+              alignItems: 'center',
+              fontSize: 13,
+              color: 'var(--lt-fg-muted)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            任务类型
+            <select
               className="lt-input"
-              placeholder="YOLO 根目录（含 data.yaml）"
-              value={yoloRoot}
-              onChange={(e) => setYoloRoot(e.target.value)}
-              style={{ minWidth: 280, flex: 1 }}
-            />
+              value={profile}
+              disabled={is('ingest')}
+              aria-label="YOLO 加载任务类型"
+              onChange={(e) =>
+                setProfile(
+                  e.target.value as
+                    | ''
+                    | 'detect'
+                    | 'segment'
+                    | 'obb'
+                    | 'pose'
+                    | 'classify',
+                )
+              }
+              style={{ width: 160 }}
+            >
+              <option value="">请选择…</option>
+              <option value="detect">检测框</option>
+              <option value="segment">多边形分割</option>
+              <option value="obb">旋转框</option>
+              <option value="pose">关键点</option>
+              <option value="classify">整图分类</option>
+            </select>
+          </label>
+          <input
+            className="lt-input"
+            placeholder="YOLO 根目录（含 data.yaml）"
+            value={yoloRoot}
+            onChange={(e) => setYoloRoot(e.target.value)}
+            style={{ width: '100%' }}
+          />
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+            }}
+          >
             <input
               className="lt-input"
               placeholder="新建数据集名"
               value={datasetName}
               onChange={(e) => setDatasetName(e.target.value)}
-              style={{ maxWidth: 180 }}
+              style={{ flex: '1 1 180px', minWidth: 140, maxWidth: 280 }}
             />
-          </>
-        )}
-        <button
-          type="button"
-          className="lt-btn lt-btn-primary"
-          disabled={is('ingest') || !canSubmit}
-          onClick={() => void start()}
-        >
-          {is('ingest') ? '提交中…' : '开始加载 / 更新'}
-        </button>
-      </div>
+            <button
+              type="button"
+              className="lt-btn lt-btn-primary"
+              disabled={is('ingest') || !canSubmit}
+              onClick={() => void start()}
+            >
+              {is('ingest') ? '提交中…' : '开始加载 / 更新'}
+            </button>
+          </div>
+        </div>
+      )}
       {runsTotal > 0 ? (
         <div style={{ marginTop: '0.85rem' }}>
           <ListPager
@@ -266,6 +334,7 @@ export function ServerIngestPanel({
                   {r.media_root ? `素材 ${r.media_root}` : ''}
                   {r.media_root && r.yolo_root ? ' · ' : ''}
                   {r.yolo_root ? `YOLO ${r.yolo_root}` : ''}
+                  {r.profile ? ` · 任务类型 ${r.profile}` : ''}
                 </div>
                 {statsLine(r.stats) ? (
                   <div style={{ marginTop: 2 }}>{statsLine(r.stats)}</div>

@@ -189,7 +189,7 @@ function PresetCatalog({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <p style={{ fontSize: 13, color: 'var(--lt-fg-muted)', margin: 0 }}>
-        与 X-AnyLabeling 同源模型动物园，按厂商分组。下载走后台任务（可在「任务」查看进度/取消）；标记「可启用」的可入队「下载并启用」，其余可复制地址或入队「下载权重」。
+        与 X-AnyLabeling 同源模型动物园，按厂商分组。下载走后台任务（可在「后台任务」查看进度/取消）；标记「可启用」的可入队「下载并启用」，其余可复制地址或入队「下载权重」。
       </p>
       <div
         style={{
@@ -723,7 +723,7 @@ export function AssistModelsPanel() {
           { method: 'POST' },
         )
         appToast.success(
-          `已入队「下载并启用」任务（${data.display_name || slug}）。请到后台「任务」查看进度；完成后标注台可选用。`,
+          `已入队「下载并启用」任务（${data.display_name || slug}）。请到「后台任务」查看进度；完成后标注台可选用。`,
         )
         await reloadPresets(true)
       } catch (err) {
@@ -746,7 +746,7 @@ export function AssistModelsPanel() {
           { method: 'POST' },
         )
         appToast.success(
-          `已入队「下载权重」任务（${data.display_name || slug}）。请到后台「任务」查看进度。`,
+          `已入队「下载权重」任务（${data.display_name || slug}）。请到「后台任务」查看进度。`,
         )
         await reloadPresets(true)
       } catch (err) {

@@ -164,9 +164,9 @@ function JobsInner() {
     <div>
       <div className="lt-page-head">
         <div>
-          <h1>任务</h1>
+          <h1>后台任务</h1>
           <p>
-            本项目后台任务。负责人可管理全部；标注员仅可取消/重试自己发起的；访客只读。
+            本项目异步作业（导入、导出、抽帧、服务器加载等）。负责人可管理全部；标注员仅可取消/重试自己发起的；访客只读。
           </p>
         </div>
       </div>
@@ -223,7 +223,7 @@ function JobsInner() {
           <LoadingBlock />
         ) : total === 0 ? (
           <StateBlock
-            title="暂无任务"
+            title="暂无后台任务"
             description="抽帧、入库、训练、推测等会显示在这里。"
           />
         ) : (

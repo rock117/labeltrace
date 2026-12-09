@@ -10,7 +10,7 @@ const NAV = [
   { to: '/admin/users', label: '用户管理', end: false },
   { to: '/admin/assets', label: '素材管理', end: false },
   { to: '/admin/assist-models', label: '模型管理', end: false },
-  { to: '/admin/jobs', label: '任务', end: false },
+  { to: '/admin/jobs', label: '后台任务', end: false },
 ] as const
 
 export function AdminShell() {

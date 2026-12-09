@@ -46,7 +46,7 @@ function buildNav(projectId: string | null): NavEntry[] {
         { to: p('/infer/new'), label: '新建推测' },
       ],
     },
-    { to: p('/jobs'), label: '任务' },
+    { to: p('/jobs'), label: '后台任务' },
   ]
 }
 

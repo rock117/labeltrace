@@ -69,10 +69,14 @@ def start_dataset_import(
     datasetId: UUID | None = Form(None),
     profile: str | None = Form(None),
 ) -> ImportOut:
-    """multipart：YOLO zip + datasetName（新建）或 datasetId（空集）+ 可选 profile。仅 owner。
+    """multipart：YOLO zip + datasetName（新建）或 datasetId（空集）+ 必填任务类型 profile（Ultralytics task）。仅 owner。
 
     同步路由：整包读入 + 落盘勿放在 async def 内同步执行。
     """
+    if profile is None or not str(profile).strip():
+        raise ValidationAppError(
+            "须指定任务类型（detect/segment/obb/pose/classify）"
+        )
     raw = file.file.read()
     name = file.filename or "package.zip"
     if not name.lower().endswith(".zip"):

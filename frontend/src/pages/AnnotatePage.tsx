@@ -1837,7 +1837,7 @@ function AnnotateInner() {
             } else {
               await appAlert({
                 title: '批量预标失败',
-                description: job.error_message || '任务失败或超时，请到「任务」页查看详情。',
+                description: job.error_message || '任务失败或超时，请到「后台任务」页查看详情。',
                 confirmLabel: '知道了',
               })
             }

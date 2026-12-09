@@ -71,7 +71,7 @@ def normalize_import_profile(raw: Any) -> ImportProfile:
     p = str(raw or "detect").strip().lower()
     if p not in VALID_IMPORT_PROFILES:
         raise ValidationAppError(
-            f"未知导入剖面: {raw}（可选: {', '.join(sorted(VALID_IMPORT_PROFILES))}）"
+            f"未知导入任务类型: {raw}（可选: {', '.join(sorted(VALID_IMPORT_PROFILES))}）"
         )
     return p  # type: ignore[return-value]
 
@@ -202,7 +202,8 @@ def yolo_line_to_xyxy(
     *,
     class_ids: list[str],
 ) -> dict[str, Any] | None:
-    if len(parts) < 5 or width <= 0 or height <= 0:
+    # 严格 5 列：多出的字段视为任务类型不符（如 segment/pose），不得截断冒充框
+    if len(parts) != 5 or width <= 0 or height <= 0:
         return None
     try:
         cls_idx = int(float(parts[0]))
@@ -279,8 +280,8 @@ def yolo_line_to_obb(
     *,
     class_ids: list[str],
 ) -> dict[str, Any] | None:
-    # cls + 8 normalized corner coords
-    if len(parts) < 9 or width <= 0 or height <= 0:
+    # 严格 cls + 8 归一化角点
+    if len(parts) != 9 or width <= 0 or height <= 0:
         return None
     try:
         cls_idx = int(float(parts[0]))
@@ -330,11 +331,18 @@ def yolo_line_to_keypoint(
     class_ids: list[str],
     kpt_count: int | None,
 ) -> dict[str, Any] | None:
-    # cls cx cy w h + (x y v)*N
-    if len(parts) < 8 or width <= 0 or height <= 0:
+    # cls cx cy w h + (x y v)*N；有 kpt_shape 时列数必须精确匹配
+    if width <= 0 or height <= 0:
+        return None
+    if len(parts) < 8:
         return None
     try:
         cls_idx = int(float(parts[0]))
+        # bbox 头 4 个数须可解析（即使最终不写入 keypoint shape 的 bbox）
+        float(parts[1])
+        float(parts[2])
+        float(parts[3])
+        float(parts[4])
     except ValueError:
         return None
     if cls_idx < 0 or cls_idx >= len(class_ids):
@@ -343,28 +351,29 @@ def yolo_line_to_keypoint(
     if len(rest) % 3 != 0:
         return None
     inferred = len(rest) // 3
-    n = kpt_count if kpt_count and kpt_count > 0 else inferred
+    if kpt_count and kpt_count > 0:
+        if inferred != kpt_count:
+            return None
+        n = kpt_count
+    else:
+        n = inferred
     if n <= 0:
         return None
     points: list[dict[str, Any]] = []
     try:
         for i in range(n):
-            if i >= inferred:
-                break
             base = i * 3
             x = float(rest[base]) * width
             y = float(rest[base + 1]) * height
             v = int(float(rest[base + 2]))
             if v not in (0, 1, 2):
-                v = 2
+                return None
             x = max(0.0, min(float(width), x))
             y = max(0.0, min(float(height), y))
             if v == 0:
                 continue
             points.append({"x": x, "y": y, "v": v})
     except (ValueError, IndexError):
-        return None
-    if not points:
         return None
     return {
         "type": "keypoint",
@@ -381,18 +390,30 @@ def decode_yolo_line(
     *,
     class_ids: list[str],
     kpt_count: int | None = None,
-) -> dict[str, Any] | None:
+    source: str | None = None,
+) -> dict[str, Any]:
+    """按任务类型解析一行 label；失败则抛 ValidationAppError（导入/加载须停）。"""
     if profile == "detect":
-        return yolo_line_to_xyxy(parts, width, height, class_ids=class_ids)
-    if profile == "segment":
-        return yolo_line_to_polygon(parts, width, height, class_ids=class_ids)
-    if profile == "obb":
-        return yolo_line_to_obb(parts, width, height, class_ids=class_ids)
-    if profile == "pose":
-        return yolo_line_to_keypoint(
+        shape = yolo_line_to_xyxy(parts, width, height, class_ids=class_ids)
+    elif profile == "segment":
+        shape = yolo_line_to_polygon(parts, width, height, class_ids=class_ids)
+    elif profile == "obb":
+        shape = yolo_line_to_obb(parts, width, height, class_ids=class_ids)
+    elif profile == "pose":
+        shape = yolo_line_to_keypoint(
             parts, width, height, class_ids=class_ids, kpt_count=kpt_count
         )
-    return None
+    else:
+        shape = None
+    if shape is not None:
+        return shape
+    preview = " ".join(parts)
+    if len(preview) > 120:
+        preview = preview[:117] + "..."
+    where = f"（{source}）" if source else ""
+    raise ValidationAppError(
+        f"任务类型 {profile} 无法解析标签行{where}: {preview}"
+    )
 
 
 def _find_data_yaml(names: list[str]) -> str | None:
@@ -652,7 +673,7 @@ def _ensure_profile_annotation_type(ds: Dataset, profile: ImportProfile) -> str:
     shape_type = PROFILE_SHAPE_TYPE.get(profile, "rect")
     enabled = list(ds.enabled_annotation_types or [])
     if shape_type not in enabled:
-        # 导入剖面定义主类型：空集/新建用单类型；已有启用集则并入
+        # 导入任务类型定义主类型：空集/新建用单类型；已有启用集则并入
         if not enabled:
             enabled = [shape_type]
         else:
@@ -782,27 +803,37 @@ def run_dataset_import(import_id: UUID) -> dict[str, Any]:
             if profile == "classify":
                 for cname in img.class_names:
                     cid = id_by_name.get(cname)
-                    if cid is not None:
-                        items.append({"type": "classification", "classId": cid})
+                    if cid is None:
+                        raise ValidationAppError(
+                            f"分类目录「{cname}」不在 data.yaml names 中"
+                            f"（{img.source_path}）"
+                        )
+                    items.append({"type": "classification", "classId": cid})
             else:
                 iw = asset.width or w
                 ih = asset.height or h
-                if img.label_text and iw and ih:
-                    for line in img.label_text.splitlines():
-                        line = line.strip()
+                if img.label_text:
+                    if not iw or not ih:
+                        raise ValidationAppError(
+                            f"无法读取图像尺寸以解析标签: {img.source_path}"
+                        )
+                    for line_no, raw_line in enumerate(
+                        img.label_text.splitlines(), start=1
+                    ):
+                        line = raw_line.strip()
                         if not line or line.startswith("#"):
                             continue
-                        parts = line.split()
-                        shape = decode_yolo_line(
-                            profile,
-                            parts,
-                            int(iw),
-                            int(ih),
-                            class_ids=class_ids,
-                            kpt_count=pkg.kpt_count,
+                        items.append(
+                            decode_yolo_line(
+                                profile,
+                                line.split(),
+                                int(iw),
+                                int(ih),
+                                class_ids=class_ids,
+                                kpt_count=pkg.kpt_count,
+                                source=f"{img.source_path}:{line_no}",
+                            )
                         )
-                        if shape is not None:
-                            items.append(shape)
 
             shapes = {"format": "xyxy_abs", "items": items}
             ann = db.scalar(
@@ -892,6 +923,8 @@ def create_dataset_import(
 
     if not zip_bytes:
         raise ValidationAppError("上传文件为空")
+    if profile is None or not str(profile).strip():
+        raise ValidationAppError("须指定任务类型（detect/segment/obb/pose/classify）")
     peek = parse_yolo_zip(zip_bytes)
     if not peek.images:
         raise ValidationAppError("包内无图像")

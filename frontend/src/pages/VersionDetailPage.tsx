@@ -374,8 +374,15 @@ function VersionDetailInner() {
             alignItems: 'center',
           }}
         >
-          <span style={{ fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-            导出剖面
+          <span
+            style={{
+              fontSize: 13,
+              color: 'var(--lt-fg-muted)',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            导出任务类型
           </span>
           <select
             className="lt-select"
@@ -384,7 +391,7 @@ function VersionDetailInner() {
               setExportProfile(e.target.value as ExportProfile)
             }
             style={{ minWidth: 120 }}
-            aria-label="导出剖面"
+            aria-label="导出任务类型"
           >
             <option value="detect">检测框</option>
             <option value="segment">多边形分割</option>
@@ -410,7 +417,7 @@ function VersionDetailInner() {
             color: 'var(--lt-fg-subtle)',
           }}
         >
-          一次只导出一种任务；笔刷 mask 暂不支持 YOLO 导出。导出不会改工作区。
+          一次只导出一种任务类型；笔刷 mask 暂不支持 YOLO 导出。导出不会改工作区。
         </p>
 
         {canWrite ? (

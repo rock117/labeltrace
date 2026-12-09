@@ -145,8 +145,8 @@
 - **THEN** 系统创建只读版本 `v1.1`，其快照包含新增成员与最新标注，且 `v1.0` 快照内容保持不变
 - **AND** `v1.1` 相对 `v1.0` 的变更摘要能反映成员新增（或等价信息）
 
-### Requirement: 按版本导出 YOLO（选剖面）
-系统 SHALL 支持按指定版本导出 YOLO 训练包；导出前 MUST 选择任务剖面之一：`detect`（`rect`）、`segment`（`polygon`）、`obb`、`pose`（`keypoint`）、`classify`（`classification`）。每次导出只序列化该剖面对应的 shape 类型；其它类型忽略。笔刷 `mask` 本阶段不进入 YOLO 剖面。导出内容 MUST 与该版本快照一致。导出为异步任务（经 JobBackend），产物按剖面分 key 写入 BlobStore，完成后可下载 zip。产品 UI SHALL 提供剖面选择（默认 `detect`）。
+### Requirement: 按版本导出 YOLO（选任务类型）
+系统 SHALL 支持按指定版本导出 YOLO 训练包；导出前 MUST 选择任务类型之一：`detect`（`rect`）、`segment`（`polygon`）、`obb`、`pose`（`keypoint`）、`classify`（`classification`）。每次导出只序列化该任务类型对应的 shape 类型；其它类型忽略。笔刷 `mask` 本阶段不进入 YOLO 任务类型。导出内容 MUST 与该版本快照一致。导出为异步任务（经 JobBackend），产物按任务类型分 key 写入 BlobStore，完成后可下载 zip。产品 UI SHALL 提供任务类型选择（默认 `detect`）。
 
 包结构：
 - **detect / segment / obb / pose**：`train|val|test/{images,labels}/` + 根目录 `data.yaml`；无对应标注时仍写空 `.txt`（负样本，classify 除外）。
@@ -154,16 +154,16 @@
 - 包内文件名 MUST **重新生成**：stem = `{asset_id 去横线前 8 位}_{原文件名安全化}`（仅 `[A-Za-z0-9._-]`，过长截断；冲突再追加 asset_id 片段）。
 
 #### Scenario: 导出与快照一致
-- **WHEN** 用户以 detect 剖面导出版本 `v1.3`
+- **WHEN** 用户以 detect 任务类型导出版本 `v1.3`
 - **THEN** 导出包中的类别名、划分与检测框标注与 `v1.3` 快照一致，且不依赖之后的工作区变更
 
-#### Scenario: 分割剖面只含多边形
+#### Scenario: 分割任务类型只含多边形
 - **WHEN** 快照中同图既有 rect 又有 polygon，用户选择 segment 导出
 - **THEN** labels 仅含多边形归一化点列，不含检测框
 
 #### Scenario: 包内文件名唯一且可配对
 - **WHEN** 版本中存在多张同名帧（如均叫 `frame_000054.jpg`）
-- **THEN** 包内 images 与 labels 使用上述规则生成的不同 stem，且每张图有同 stem 的 label 文件（classify 剖面除外）
+- **THEN** 包内 images 与 labels 使用上述规则生成的不同 stem，且每张图有同 stem 的 label 文件（classify 任务类型除外）
 
 #### Scenario: 非库可见成员仍可导出
 - **WHEN** 版本快照含 `library_visible=false` 的成员（如未来导入图）

@@ -126,10 +126,14 @@ function DatasetsInner() {
     'choose',
   )
   const [importName, setImportName] = useState('')
+  /** 空=未选；导入必选，避免默认 detect 误解析其它任务类型 */
   const [importProfile, setImportProfile] = useState<
-    'detect' | 'segment' | 'obb' | 'pose' | 'classify'
-  >('detect')
-  const importProfileLabel: Record<typeof importProfile, string> = {
+    '' | 'detect' | 'segment' | 'obb' | 'pose' | 'classify'
+  >('')
+  const importProfileLabel: Record<
+    Exclude<typeof importProfile, ''>,
+    string
+  > = {
     detect: '检测框',
     segment: '多边形分割',
     obb: '旋转框',
@@ -617,12 +621,14 @@ function DatasetsInner() {
 
   const openImportModal = () => {
     setImportView('choose')
+    setImportProfile('')
     setImportOpen(true)
   }
 
   const closeImportModal = () => {
     setImportOpen(false)
     setImportView('choose')
+    setImportProfile('')
   }
 
   const create = async () => {
@@ -653,6 +659,10 @@ function DatasetsInner() {
   }
 
   const importYoloZip = async (file: File) => {
+    if (!importProfile) {
+      appToast.error('请先选择任务类型')
+      return
+    }
     const dsName = importName.trim() || file.name.replace(/\.zip$/i, '') || 'imported'
     const profile = importProfile
     const profileName = importProfileLabel[profile]
@@ -1264,23 +1274,25 @@ function DatasetsInner() {
           <div style={{ display: 'grid', gap: 12 }}>
             <label
               style={{
-                display: 'flex',
-                flexWrap: 'wrap',
+                display: 'inline-flex',
+                flexWrap: 'nowrap',
                 gap: 8,
                 alignItems: 'center',
                 fontSize: 13,
                 color: 'var(--lt-fg-muted)',
+                whiteSpace: 'nowrap',
               }}
             >
-              剖面
+              任务类型（必选）
               <select
                 className="lt-input"
                 value={importProfile}
                 disabled={is('import')}
-                aria-label="导入剖面"
+                aria-label="导入任务类型"
                 onChange={(e) =>
                   setImportProfile(
                     e.target.value as
+                      | ''
                       | 'detect'
                       | 'segment'
                       | 'obb'
@@ -1290,6 +1302,7 @@ function DatasetsInner() {
                 }
                 style={{ maxWidth: 160 }}
               >
+                <option value="">请选择…</option>
                 <option value="detect">检测框</option>
                 <option value="segment">多边形分割</option>
                 <option value="obb">旋转框</option>
@@ -1307,15 +1320,17 @@ function DatasetsInner() {
             <label
               className="lt-btn lt-btn-primary"
               style={{
-                cursor: is('import') ? 'not-allowed' : 'pointer',
+                cursor:
+                  is('import') || !importProfile ? 'not-allowed' : 'pointer',
                 justifySelf: 'start',
+                opacity: !importProfile ? 0.55 : 1,
               }}
             >
               {is('import') ? '处理中…' : '选择 zip'}
               <input
                 type="file"
                 accept=".zip,application/zip"
-                disabled={is('import')}
+                disabled={is('import') || !importProfile}
                 style={{ display: 'none' }}
                 onChange={(e) => {
                   const f = e.target.files?.[0]
@@ -1325,7 +1340,8 @@ function DatasetsInner() {
               />
             </label>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
-              需含 data.yaml + train|val|test/images|labels；与导出同剖面
+              需含 data.yaml + train|val|test/images|labels；任务类型须与 label
+              格式一致。任一行解析失败会中止整次导入。
             </p>
           </div>
         ) : null}

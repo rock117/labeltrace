@@ -7,8 +7,10 @@ import struct
 import time
 import zipfile
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.core.errors import ValidationAppError
 from app.main import app
 from app.services.export_yolo import xyxy_to_yolo
 from app.services.import_yolo import (
@@ -143,7 +145,17 @@ def test_decode_segment_obb_pose_lines() -> None:
         100,
         class_ids=cids,
     )
-    assert seg is not None and seg["type"] == "polygon"
+    assert seg["type"] == "polygon"
+
+    # detect 不得截断多列冒充框；失败须抛错
+    with pytest.raises(ValidationAppError):
+        decode_yolo_line(
+            "detect",
+            "0 0.1 0.1 0.9 0.1 0.9 0.9".split(),
+            100,
+            100,
+            class_ids=cids,
+        )
 
 
 def test_import_creates_hidden_assets_and_dedup() -> None:
@@ -153,12 +165,21 @@ def test_import_creates_hidden_assets_and_dedup() -> None:
             "/api/v1/projects", json={"name": "导入测"}, headers=_h("imp-owner")
         ).json()["id"]
 
+        # 未选剖面
+        no_prof = client.post(
+            f"/api/v1/projects/{pid}/dataset-imports",
+            headers=_h("imp-owner"),
+            files={"file": ("demo.zip", z1, "application/zip")},
+            data={"datasetName": "无剖面"},
+        )
+        assert no_prof.status_code == 422, no_prof.text
+
         # 非法包
         bad = client.post(
             f"/api/v1/projects/{pid}/dataset-imports",
             headers=_h("imp-owner"),
             files={"file": ("bad.zip", b"not-a-zip", "application/zip")},
-            data={"datasetName": "坏包"},
+            data={"datasetName": "坏包", "profile": "detect"},
         )
         assert bad.status_code == 422, bad.text
 
@@ -166,7 +187,7 @@ def test_import_creates_hidden_assets_and_dedup() -> None:
             f"/api/v1/projects/{pid}/dataset-imports",
             headers=_h("imp-owner"),
             files={"file": ("demo.zip", z1, "application/zip")},
-            data={"datasetName": "导加入数据集"},
+            data={"datasetName": "导加入数据集", "profile": "detect"},
         )
         assert r.status_code == 202, r.text
         import_id = r.json()["id"]
@@ -240,7 +261,7 @@ def test_import_creates_hidden_assets_and_dedup() -> None:
             f"/api/v1/projects/{pid}/dataset-imports",
             headers=_h("imp-owner"),
             files={"file": ("demo2.zip", z1, "application/zip")},
-            data={"datasetId": empty},
+            data={"datasetId": empty, "profile": "detect"},
         )
         assert r2.status_code == 202, r2.text
         iid2 = r2.json()["id"]
@@ -290,6 +311,28 @@ def _wait_import(client: TestClient, import_id: str, user: str = "imp-owner") ->
         time.sleep(0.15)
     assert row is not None
     return row
+
+
+def test_import_wrong_profile_fails_fast() -> None:
+    """剖面与 label 列数不符时任务失败，不得静默空标注。"""
+    z = _profile_zip(
+        "segment",
+        "0 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9",
+    )
+    with TestClient(app) as client:
+        pid = client.post(
+            "/api/v1/projects", json={"name": "错剖面"}, headers=_h("imp-bad")
+        ).json()["id"]
+        r = client.post(
+            f"/api/v1/projects/{pid}/dataset-imports",
+            headers=_h("imp-bad"),
+            files={"file": ("seg.zip", z, "application/zip")},
+            data={"datasetName": "错用检测", "profile": "detect"},
+        )
+        assert r.status_code == 202, r.text
+        row = _wait_import(client, r.json()["id"], "imp-bad")
+        assert row["status"] == "failed", row
+        assert "无法解析" in (row.get("error_message") or "")
 
 
 def test_import_segment_profile() -> None:

@@ -468,6 +468,10 @@ def create_ingest_run(
     yolo = (yolo_root or "").strip() or None
     if not media and not yolo:
         raise ValidationAppError("请填写素材根目录或 YOLO 根目录")
+    if yolo and (profile is None or not str(profile).strip()):
+        raise ValidationAppError(
+            "加载 YOLO 须指定任务类型（detect/segment/obb/pose/classify）"
+        )
 
     busy = db.scalar(
         select(IngestRun).where(
@@ -696,21 +700,28 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                             asset.width = iw
                             asset.height = ih
                 label_text = row.get("label_text") or ""
-                if label_text and iw and ih:
-                    for line in label_text.splitlines():
-                        line = line.strip()
+                if label_text:
+                    if not iw or not ih:
+                        raise ValidationAppError(
+                            f"无法读取图像尺寸以解析标签: {rel}"
+                        )
+                    for line_no, raw_line in enumerate(
+                        label_text.splitlines(), start=1
+                    ):
+                        line = raw_line.strip()
                         if not line or line.startswith("#"):
                             continue
-                        shape = decode_yolo_line(
-                            profile,
-                            line.split(),
-                            int(iw),
-                            int(ih),
-                            class_ids=class_ids,
-                            kpt_count=kpt_count,
+                        items.append(
+                            decode_yolo_line(
+                                profile,
+                                line.split(),
+                                int(iw),
+                                int(ih),
+                                class_ids=class_ids,
+                                kpt_count=kpt_count,
+                                source=f"{rel}:{line_no}",
+                            )
                         )
-                        if shape is not None:
-                            items.append(shape)
                 shapes = {"format": "xyxy_abs", "items": items}
                 ann = db.scalar(
                     select(Annotation).where(

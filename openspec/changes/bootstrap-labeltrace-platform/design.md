@@ -76,7 +76,7 @@ DatasetVersion.manifest 原样冻结 shapes（含 type）
 | **类型判别** | 每条 shape 必有 `type`；整图分类可用 `type=classification` 或文档级 `classification` 字段（二选一，实现时固定并写进 API） |
 | **数据集启用集** | `Dataset.enabled_annotation_types: string[]`，P0 默认 `["rect"]`；保存标注时只允许启用集内类型 |
 | **校验** | 按 type 分派 validator（已注册 rect/polygon/mask/keypoint/obb/classification）；未知/未启用 → 422 |
-| **导入/导出** | 按**剖面**选 codec：导出/导入 `detect`/`segment`/`obb`/`pose`/`classify`；不改 Asset/Version 主流程 |
+| **导入/导出** | 按**任务类型**选 codec：导出/导入 `detect`/`segment`/`obb`/`pose`/`classify`；不改 Asset/Version 主流程 |
 | **版本快照** | 不解析业务语义，整份 JSON 冻结；旧版含新 type 的数据仍可只读导出（若 codec 已注册） |
 | **前端工具** | 工具栏只渲染 `enabled_annotation_types ∩ 已实现工具`；未实现类型不展示，避免半成品入口 |
 | **mask 二进制** | 若 mask 过大不宜进 JSONB，用 `storage_backend`+`storage_key` 挂附件，shape 内只存引用——表结构预留，P0 不实现 |
@@ -115,7 +115,7 @@ FastAPI（鉴权、领域用例）
 | DatasetAsset | 引用 + `split` + 可选 `assignee_user_id`（任务分配；薄版无任务包实体） |
 | Annotation | `(dataset_id, asset_id)`；`shapes` 为带 `type` 的异构列表 |
 | DatasetVersion | 不可变快照（含当时 `enabled_annotation_types` + shapes） |
-| DatasetImport | 导入记录；按剖面绑定 codec（detect/segment/obb/pose） |
+| DatasetImport | 导入记录；按任务类型绑定 codec（detect/segment/obb/pose） |
 | FrameExtractJob | 一次抽帧任务及设置（mode/stride 等）；产出若干 frame |
 
 **不变式：**
@@ -369,16 +369,16 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 
 ### D5. 导入流程（YOLO 包）
 
-约定包内至少能解析：`data.yaml`（或等价 names）、按 split 的 images 与 labels（或可推断的平面结构）；`classify` 为 ImageFolder（`split/{className}/` 或 `split/{className}/images/`，`_unlabeled` 无标签）。导入剖面：`detect` / `segment` / `obb` / `pose` / `classify`。请求可带 `profile`；缺省时可读 `data.yaml` 的 `task:`，再回落 `detect`。
+约定包内至少能解析：`data.yaml`（或等价 names）、按 split 的 images 与 labels（或可推断的平面结构）；`classify` 为 ImageFolder（`split/{className}/` 或 `split/{className}/images/`，`_unlabeled` 无标签）。导入任务类型：`detect` / `segment` / `obb` / `pose` / `classify`。请求可带 `profile`；缺省时可读 `data.yaml` 的 `task:`，再回落 `detect`。
 
 ```text
 上传 zip + profile
   → 校验结构 / 预解析
   → 创建 DatasetImport(pending)；stats 记 profile
   → 解析 names → 项目词表按名字复用或新建，并按该顺序启用到目标数据集（不删除词表中其它类别）
-  → 确保 enabled_annotation_types 含剖面对应 type
+  → 确保 enabled_annotation_types 含任务类型对应 type
   → 对每张图：hash → 复用或新建 Asset(origin=import, library_visible=false, library_id=null, import_id=...)
-  → DatasetAsset + Annotation（按剖面 codec 将 txt 转内部 shapes）+ split
+  → DatasetAsset + Annotation（按任务类型 codec 将 txt 转内部 shapes）+ split
   → Import succeeded + stats（含 profile）
 ```
 
@@ -448,7 +448,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/versions/{versionId}/export` | body 可选 `{ profile }`（detect\|segment\|obb\|pose\|classify，默认 detect）；入队 `yolo_export`；产物 key=`…/exports/{version_id}_{profile}.zip` |
-| GET | `/versions/{versionId}/export/download?profile=` | 下载对应剖面 zip；尚未导出则 404 |
+| GET | `/versions/{versionId}/export/download?profile=` | 下载对应任务类型 zip；尚未导出则 404 |
 
 项目成员（含 viewer）可导出/下载。
 

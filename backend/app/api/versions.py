@@ -484,7 +484,7 @@ def download_yolo_export(
     backend = get_default_write_backend()
     download_name = f"{ds.name}_{v.name}_{prof}.zip"
 
-    # 优先用本版本 + 剖面最近一次成功导出的 backend/key/文件名
+    # 优先用本版本 + 任务类型最近一次成功导出的 backend/key/文件名
     for j in db.scalars(
         select(Job)
         .where(Job.job_type == "yolo_export", Job.status == "succeeded")
