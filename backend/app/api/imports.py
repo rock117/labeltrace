@@ -69,21 +69,57 @@ def start_dataset_import(
     datasetId: UUID | None = Form(None),
     profile: str | None = Form(None),
 ) -> ImportOut:
-    """multipart：YOLO zip + datasetName（新建）或 datasetId（空集）+ 必填任务类型 profile（Ultralytics task）。仅 owner。
+    """multipart：YOLO zip（须 profile）或 Ultralytics NDJSON（task 从文件解析）。
 
     同步路由：整包读入 + 落盘勿放在 async def 内同步执行。
     """
+    raw = file.file.read()
+    name = file.filename or "package"
+    lower = name.lower()
+
+    def enqueue(session: Session, job_type: str, payload: dict, **kwargs: Any) -> Any:
+        return jobs.enqueue(session, job_type, payload, **kwargs)
+
+    if lower.endswith(".ndjson") or lower.endswith(".jsonl"):
+        from app.services.import_ndjson import create_ndjson_import
+
+        imp = create_ndjson_import(
+            db,
+            project_id=project_id,
+            package_name=name,
+            ndjson_bytes=raw,
+            user_id=user.id,
+            dataset_name=datasetName,
+            dataset_id=datasetId,
+            enqueue_job=enqueue,
+            profile=profile,
+        )
+        from app.services.system_events import record_audit
+
+        record_audit(
+            action="dataset.import.start",
+            summary=f"启动 NDJSON 导入「{name}」",
+            project_id=project_id,
+            actor_user_id=user.id,
+            resource_type="dataset_import",
+            resource_id=imp.id,
+            detail={
+                "package_name": name,
+                "format": "ndjson",
+                "dataset_id": str(imp.dataset_id) if imp.dataset_id else None,
+                "profile": (imp.stats or {}).get("profile"),
+            },
+        )
+        return _out(imp)
+
     if profile is None or not str(profile).strip():
         raise ValidationAppError(
             "须指定任务类型（detect/segment/obb/pose/classify）"
         )
-    raw = file.file.read()
-    name = file.filename or "package.zip"
-    if not name.lower().endswith(".zip"):
-        raise ValidationAppError("请上传 .zip 格式的 YOLO 数据包")
-
-    def enqueue(session: Session, job_type: str, payload: dict, **kwargs: Any) -> Any:
-        return jobs.enqueue(session, job_type, payload, **kwargs)
+    if not lower.endswith(".zip"):
+        raise ValidationAppError(
+            "请上传 .zip（YOLO）或 .ndjson / .jsonl（Ultralytics Platform）"
+        )
 
     imp = create_dataset_import(
         db,

@@ -5,6 +5,7 @@ const JOB_TYPE_LABELS: Record<string, string> = {
   frame_extract: '抽帧',
   server_ingest: '服务器入库',
   yolo_import: 'YOLO 导入',
+  ndjson_import: 'NDJSON 导入',
   yolo_export: 'YOLO 导出',
   model_train: '模型训练',
   model_infer: '模型推测',

@@ -81,6 +81,9 @@ export function ServerIngestPanel({
   const [yoloRoot, setYoloRoot] = useState('')
   const [datasetName, setDatasetName] = useState('')
   const [datasetId, setDatasetId] = useState(defaultDatasetId || '')
+  const [target, setTarget] = useState<'new' | 'current'>(
+    defaultDatasetId ? 'current' : 'new',
+  )
   /** 空=未选；YOLO 加载必选，避免默认 detect 误解析其它任务类型 */
   const [profile, setProfile] = useState<
     '' | 'detect' | 'segment' | 'obb' | 'pose' | 'classify'
@@ -96,6 +99,7 @@ export function ServerIngestPanel({
 
   useEffect(() => {
     setDatasetId(defaultDatasetId || '')
+    if (defaultDatasetId) setTarget('current')
   }, [defaultDatasetId])
 
   const reload = useCallback(
@@ -144,8 +148,10 @@ export function ServerIngestPanel({
   const canSubmit = isLibrary
     ? Boolean(mediaRoot.trim())
     : Boolean(yoloRoot.trim()) &&
-      Boolean(datasetName.trim() || datasetId.trim()) &&
-      Boolean(profile)
+      Boolean(profile) &&
+      (target === 'current'
+        ? Boolean(datasetId.trim())
+        : Boolean(datasetName.trim()))
 
   const start = async () => {
     await run('ingest', async () => {
@@ -159,8 +165,18 @@ export function ServerIngestPanel({
             return
           }
           body.yolo_root = yoloRoot.trim()
-          if (datasetId.trim()) body.dataset_id = datasetId.trim()
-          else if (datasetName.trim()) body.dataset_name = datasetName.trim()
+          if (target === 'current') {
+            if (!datasetId.trim()) {
+              appToast.error('请先打开一个数据集，或改为新建')
+              return
+            }
+            body.dataset_id = datasetId.trim()
+          } else if (datasetName.trim()) {
+            body.dataset_name = datasetName.trim()
+          } else {
+            appToast.error('请填写新建数据集名')
+            return
+          }
           body.profile = profile
         }
         const row = await api<IngestRun>(`/v1/projects/${projectId}/ingests`, {
@@ -272,25 +288,69 @@ export function ServerIngestPanel({
           <div
             style={{
               display: 'flex',
+              flexWrap: 'wrap',
+              gap: 12,
+              fontSize: 13,
+              color: 'var(--lt-fg-muted)',
+            }}
+          >
+            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+              <input
+                type="radio"
+                name="ingest-target"
+                checked={target === 'new'}
+                disabled={is('ingest')}
+                onChange={() => setTarget('new')}
+              />
+              新建数据集
+            </label>
+            <label
+              style={{
+                display: 'inline-flex',
+                gap: 6,
+                alignItems: 'center',
+                opacity: datasetId ? 1 : 0.5,
+              }}
+              title={datasetId ? undefined : '请先打开一个数据集'}
+            >
+              <input
+                type="radio"
+                name="ingest-target"
+                checked={target === 'current'}
+                disabled={is('ingest') || !datasetId}
+                onChange={() => setTarget('current')}
+              />
+              加载到当前数据集（可非空，追加/更新）
+            </label>
+          </div>
+          <div
+            style={{
+              display: 'flex',
               gap: 8,
               flexWrap: 'wrap',
               alignItems: 'center',
             }}
           >
-            <input
-              className="lt-input"
-              placeholder="新建数据集名"
-              value={datasetName}
-              onChange={(e) => setDatasetName(e.target.value)}
-              style={{ flex: '1 1 180px', minWidth: 140, maxWidth: 280 }}
-            />
+            {target === 'new' ? (
+              <input
+                className="lt-input"
+                placeholder="新建数据集名"
+                value={datasetName}
+                onChange={(e) => setDatasetName(e.target.value)}
+                style={{ flex: '1 1 180px', minWidth: 140, maxWidth: 280 }}
+              />
+            ) : null}
             <button
               type="button"
               className="lt-btn lt-btn-primary"
               disabled={is('ingest') || !canSubmit}
               onClick={() => void start()}
             >
-              {is('ingest') ? '提交中…' : '开始加载 / 更新'}
+              {is('ingest')
+                ? '提交中…'
+                : target === 'current'
+                  ? '开始加载 / 更新'
+                  : '开始加载'}
             </button>
           </div>
         </div>

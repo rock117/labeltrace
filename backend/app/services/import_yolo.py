@@ -664,9 +664,17 @@ def parse_yolo_zip(
     )
 
 
-def _ensure_classes(db: Session, dataset_id: UUID, classes: list[str]) -> list[str]:
-    """按 data.yaml 名字复用或新建项目类别，并按该顺序启用。"""
-    return ensure_classes_from_names(db, dataset_id, classes)
+def _ensure_classes(
+    db: Session,
+    dataset_id: UUID,
+    classes: list[str],
+    *,
+    replace_enabled: bool = True,
+) -> list[str]:
+    """按 data.yaml 名字复用或新建项目类别，并启用。"""
+    return ensure_classes_from_names(
+        db, dataset_id, classes, replace_enabled=replace_enabled
+    )
 
 
 def _ensure_profile_annotation_type(ds: Dataset, profile: ImportProfile) -> str:
@@ -718,15 +726,21 @@ def run_dataset_import(import_id: UUID) -> dict[str, Any]:
         if ds is None:
             raise ValidationAppError("目标数据集不存在")
 
-        member_count = db.scalar(
-            select(func.count())
-            .select_from(DatasetAsset)
-            .where(DatasetAsset.dataset_id == ds.id)
+        member_count = int(
+            db.scalar(
+                select(func.count())
+                .select_from(DatasetAsset)
+                .where(DatasetAsset.dataset_id == ds.id)
+            )
+            or 0
         )
-        if member_count and member_count > 0:
-            raise ValidationAppError("目标数据集非空，P0 仅支持导入到新建或空数据集")
-
-        class_ids = _ensure_classes(db, ds.id, pkg.classes)
+        # 非空：合并启用类别；空集：按包内顺序替换启用列表
+        class_ids = ensure_classes_from_names(
+            db,
+            ds.id,
+            pkg.classes,
+            replace_enabled=member_count == 0,
+        )
         id_by_name = {
             name: cid for name, cid in zip(pkg.classes, class_ids, strict=True)
         }
@@ -948,14 +962,18 @@ def create_dataset_import(
         ds = db.get(Dataset, dataset_id)
         if ds is None or ds.project_id != project_id:
             raise NotFoundError("数据集不存在")
-        cnt = db.scalar(
-            select(func.count())
-            .select_from(DatasetAsset)
-            .where(DatasetAsset.dataset_id == ds.id)
+        cnt = int(
+            db.scalar(
+                select(func.count())
+                .select_from(DatasetAsset)
+                .where(DatasetAsset.dataset_id == ds.id)
+            )
+            or 0
         )
-        if cnt and cnt > 0:
-            raise ValidationAppError("目标数据集非空，请新建数据集或清空后再导入")
         _ensure_profile_annotation_type(ds, resolved)
+        # 类别在 Job 内按是否空集决定 replace/merge；此处仅预热空集词表
+        if cnt == 0:
+            ensure_classes_from_names(db, ds.id, pkg.classes, replace_enabled=True)
     elif dataset_name and dataset_name.strip():
         ds = Dataset(
             project_id=project_id,
@@ -965,7 +983,7 @@ def create_dataset_import(
         )
         db.add(ds)
         db.flush()
-        ensure_classes_from_names(db, ds.id, pkg.classes)
+        ensure_classes_from_names(db, ds.id, pkg.classes, replace_enabled=True)
     else:
         raise ValidationAppError("须提供 datasetName 或 datasetId")
 

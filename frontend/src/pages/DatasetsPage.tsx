@@ -122,11 +122,13 @@ function DatasetsInner() {
   const [loading, setLoading] = useState(true)
   const { is, run } = useActionPending()
   const [importOpen, setImportOpen] = useState(false)
-  const [importView, setImportView] = useState<'choose' | 'server' | 'zip'>(
-    'choose',
-  )
+  const [importView, setImportView] = useState<
+    'choose' | 'server' | 'zip' | 'ndjson'
+  >('choose')
   const [importName, setImportName] = useState('')
-  /** 空=未选；导入必选，避免默认 detect 误解析其它任务类型 */
+  /** 导入目标：新建 | 当前数据集（可非空，追加成员） */
+  const [importTarget, setImportTarget] = useState<'new' | 'current'>('new')
+  /** 空=未选；zip 导入必选，避免默认 detect 误解析其它任务类型 */
   const [importProfile, setImportProfile] = useState<
     '' | 'detect' | 'segment' | 'obb' | 'pose' | 'classify'
   >('')
@@ -622,6 +624,7 @@ function DatasetsInner() {
   const openImportModal = () => {
     setImportView('choose')
     setImportProfile('')
+    setImportTarget(activeId ? 'current' : 'new')
     setImportOpen(true)
   }
 
@@ -629,6 +632,7 @@ function DatasetsInner() {
     setImportOpen(false)
     setImportView('choose')
     setImportProfile('')
+    setImportTarget('new')
   }
 
   const create = async () => {
@@ -658,58 +662,113 @@ function DatasetsInner() {
     })
   }
 
-  const importYoloZip = async (file: File) => {
-    if (!importProfile) {
-      appToast.error('请先选择任务类型')
-      return
-    }
-    const dsName = importName.trim() || file.name.replace(/\.zip$/i, '') || 'imported'
-    const profile = importProfile
-    const profileName = importProfileLabel[profile]
-    appToast.info(`正在导入 ${file.name}（${profileName}）…`, { id: 'import', duration: 0 })
-    await run('import', async () => {
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      fd.append('datasetName', dsName)
-      fd.append('profile', profile)
-      const imp = await api<{
-        id: string
-        dataset_id: string | null
-        status: string
-        error_message: string | null
-        stats: Record<string, unknown>
-      }>(`/v1/projects/${projectId}/dataset-imports`, {
-        method: 'POST',
-        body: fd,
-      })
-      let row = imp
-      for (let i = 0; i < 120; i++) {
-        row = await api<typeof imp>(`/v1/dataset-imports/${imp.id}`)
-        if (row.status === 'succeeded' || row.status === 'failed') break
-        appToast.info(`导入进行中（${profileName}）… ${row.status}`, { id: 'import', duration: 0 })
-        await new Promise((r) => setTimeout(r, 500))
-      }
-      if (row.status !== 'succeeded') {
-        throw new Error(row.error_message || '导入失败或超时')
-      }
-      const n = (row.stats?.images as number | undefined) ?? null
-      const reused = (row.stats?.reused as number | undefined) ?? 0
-      setImportName('')
-      closeImportModal()
-      await reload()
-      if (row.dataset_id) openDataset(row.dataset_id)
-      appToast.success(
-        `导入完成（${profileName}）` +
-          `${n != null ? `：${n} 张` : ''}` +
-          (reused ? `（复用 ${reused}）` : '') +
-          ` · 数据集 ${dsName}`,
-        { id: 'import' },
-      )
-    } catch (e) {
-      appToast.error(formatError(e), { id: 'import' })
-    }
+  const pollImport = async (
+    file: File,
+    dsName: string,
+    fd: FormData,
+    label: string,
+  ) => {
+    appToast.info(`正在导入 ${file.name}（${label}）…`, {
+      id: 'import',
+      duration: 0,
     })
+    await run('import', async () => {
+      try {
+        const imp = await api<{
+          id: string
+          dataset_id: string | null
+          status: string
+          error_message: string | null
+          stats: Record<string, unknown>
+        }>(`/v1/projects/${projectId}/dataset-imports`, {
+          method: 'POST',
+          body: fd,
+        })
+        let row = imp
+        for (let i = 0; i < 180; i++) {
+          row = await api<typeof imp>(`/v1/dataset-imports/${imp.id}`)
+          if (row.status === 'succeeded' || row.status === 'failed') break
+          appToast.info(`导入进行中（${label}）… ${row.status}`, {
+            id: 'import',
+            duration: 0,
+          })
+          await new Promise((r) => setTimeout(r, 500))
+        }
+        if (row.status !== 'succeeded') {
+          throw new Error(row.error_message || '导入失败或超时')
+        }
+        const n = (row.stats?.images as number | undefined) ?? null
+        const reused = (row.stats?.reused as number | undefined) ?? 0
+        const task = (row.stats?.profile as string | undefined) || label
+        setImportName('')
+        closeImportModal()
+        await reload()
+        if (row.dataset_id) openDataset(row.dataset_id)
+        appToast.success(
+          `导入完成（${task}）` +
+            `${n != null ? `：${n} 张` : ''}` +
+            (reused ? `（复用 ${reused}）` : '') +
+            ` · 数据集 ${dsName}`,
+          { id: 'import' },
+        )
+      } catch (e) {
+        appToast.error(formatError(e), { id: 'import' })
+      }
+    })
+  }
+
+  const buildImportForm = async (
+    file: File,
+    opts: { needProfile: boolean },
+  ): Promise<{ fd: FormData; labelName: string } | null> => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (opts.needProfile) {
+      if (!importProfile) {
+        appToast.error('请先选择任务类型')
+        return null
+      }
+      fd.append('profile', importProfile)
+    }
+    if (importTarget === 'current') {
+      if (!activeId) {
+        appToast.error('请先打开一个数据集，或改为新建')
+        return null
+      }
+      const memberN = membersTotal
+      if (memberN > 0) {
+        const ok = await appConfirm({
+          title: '导入到当前数据集',
+          description: `当前集已有 ${memberN} 张图。将追加导入内容：同内容哈希复用素材；已是成员则更新划分与标注；类别与标注类型合并启用。`,
+          confirmLabel: '追加导入',
+          danger: false,
+        })
+        if (!ok) return null
+      }
+      fd.append('datasetId', activeId)
+      const name =
+        active?.name || importName.trim() || file.name || 'current-dataset'
+      return { fd, labelName: name }
+    }
+    const dsName =
+      importName.trim() ||
+      file.name.replace(/\.(zip|ndjson|jsonl)$/i, '') ||
+      'imported'
+    fd.append('datasetName', dsName)
+    return { fd, labelName: dsName }
+  }
+
+  const importYoloZip = async (file: File) => {
+    const built = await buildImportForm(file, { needProfile: true })
+    if (!built) return
+    const profileName = importProfileLabel[importProfile as Exclude<typeof importProfile, ''>]
+    await pollImport(file, built.labelName, built.fd, profileName)
+  }
+
+  const importNdjson = async (file: File) => {
+    const built = await buildImportForm(file, { needProfile: false })
+    if (!built) return
+    await pollImport(file, built.labelName, built.fd, 'NDJSON')
   }
 
   const typeLabel = (t: string) =>
@@ -1209,7 +1268,9 @@ function DatasetsInner() {
             ? '从服务器加载 YOLO'
             : importView === 'zip'
               ? '导入 YOLO zip'
-              : '导入数据集'
+              : importView === 'ndjson'
+                ? '导入 Ultralytics NDJSON'
+                : '导入数据集'
         }
         wide={importView === 'server'}
         onClose={closeImportModal}
@@ -1251,6 +1312,19 @@ function DatasetsInner() {
                 </span>
               </button>
             ) : null}
+            {isOwner ? (
+              <button
+                type="button"
+                className="lt-add-choice-btn"
+                onClick={() => setImportView('ndjson')}
+              >
+                <strong>导入 Ultralytics NDJSON</strong>
+                <span>
+                  Platform 导出的 .ndjson；任务类型从文件读取；按 URL
+                  拉图，走后台任务；仅负责人
+                </span>
+              </button>
+            ) : null}
             {!isOwner ? (
               <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
                 当前角色不可导入；可浏览与配置已有数据集。
@@ -1270,78 +1344,153 @@ function DatasetsInner() {
             }}
           />
         ) : null}
-        {importView === 'zip' ? (
+        {importView === 'zip' || importView === 'ndjson' ? (
           <div style={{ display: 'grid', gap: 12 }}>
-            <label
+            <div
               style={{
-                display: 'inline-flex',
-                flexWrap: 'nowrap',
-                gap: 8,
-                alignItems: 'center',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 12,
                 fontSize: 13,
                 color: 'var(--lt-fg-muted)',
-                whiteSpace: 'nowrap',
               }}
             >
-              任务类型（必选）
-              <select
-                className="lt-input"
-                value={importProfile}
-                disabled={is('import')}
-                aria-label="导入任务类型"
-                onChange={(e) =>
-                  setImportProfile(
-                    e.target.value as
-                      | ''
-                      | 'detect'
-                      | 'segment'
-                      | 'obb'
-                      | 'pose'
-                      | 'classify',
-                  )
-                }
-                style={{ maxWidth: 160 }}
-              >
-                <option value="">请选择…</option>
-                <option value="detect">检测框</option>
-                <option value="segment">多边形分割</option>
-                <option value="obb">旋转框</option>
-                <option value="pose">关键点</option>
-                <option value="classify">整图分类</option>
-              </select>
-            </label>
-            <input
-              className="lt-input"
-              placeholder="新建数据集名（可空，默认用文件名）"
-              value={importName}
-              onChange={(e) => setImportName(e.target.value)}
-              disabled={is('import')}
-            />
-            <label
-              className="lt-btn lt-btn-primary"
-              style={{
-                cursor:
-                  is('import') || !importProfile ? 'not-allowed' : 'pointer',
-                justifySelf: 'start',
-                opacity: !importProfile ? 0.55 : 1,
-              }}
-            >
-              {is('import') ? '处理中…' : '选择 zip'}
-              <input
-                type="file"
-                accept=".zip,application/zip"
-                disabled={is('import') || !importProfile}
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0]
-                  e.target.value = ''
-                  if (f) void importYoloZip(f)
+              <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="radio"
+                  name="import-target"
+                  checked={importTarget === 'new'}
+                  disabled={is('import')}
+                  onChange={() => setImportTarget('new')}
+                />
+                新建数据集
+              </label>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  gap: 6,
+                  alignItems: 'center',
+                  opacity: activeId ? 1 : 0.5,
                 }}
+                title={activeId ? undefined : '请先打开一个数据集'}
+              >
+                <input
+                  type="radio"
+                  name="import-target"
+                  checked={importTarget === 'current'}
+                  disabled={is('import') || !activeId}
+                  onChange={() => setImportTarget('current')}
+                />
+                导入到当前
+                {active ? `「${active.name}」` : '数据集'}
+                {activeId && membersTotal > 0 ? `（已有 ${membersTotal} 张，将追加）` : null}
+              </label>
+            </div>
+            {importView === 'zip' ? (
+              <label
+                style={{
+                  display: 'inline-flex',
+                  flexWrap: 'nowrap',
+                  gap: 8,
+                  alignItems: 'center',
+                  fontSize: 13,
+                  color: 'var(--lt-fg-muted)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                任务类型（必选）
+                <select
+                  className="lt-input"
+                  value={importProfile}
+                  disabled={is('import')}
+                  aria-label="导入任务类型"
+                  onChange={(e) =>
+                    setImportProfile(
+                      e.target.value as
+                        | ''
+                        | 'detect'
+                        | 'segment'
+                        | 'obb'
+                        | 'pose'
+                        | 'classify',
+                    )
+                  }
+                  style={{ maxWidth: 160 }}
+                >
+                  <option value="">请选择…</option>
+                  <option value="detect">检测框</option>
+                  <option value="segment">多边形分割</option>
+                  <option value="obb">旋转框</option>
+                  <option value="pose">关键点</option>
+                  <option value="classify">整图分类</option>
+                </select>
+              </label>
+            ) : null}
+            {importTarget === 'new' ? (
+              <input
+                className="lt-input"
+                placeholder={
+                  importView === 'ndjson'
+                    ? '新建数据集名（可空，默认用文件名 / 包内 name）'
+                    : '新建数据集名（可空，默认用文件名）'
+                }
+                value={importName}
+                onChange={(e) => setImportName(e.target.value)}
+                disabled={is('import')}
               />
-            </label>
+            ) : null}
+            {importView === 'zip' ? (
+              <label
+                className="lt-btn lt-btn-primary"
+                style={{
+                  cursor:
+                    is('import') || !importProfile ? 'not-allowed' : 'pointer',
+                  justifySelf: 'start',
+                  opacity: !importProfile ? 0.55 : 1,
+                }}
+              >
+                {is('import') ? '处理中…' : '选择 zip'}
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  disabled={is('import') || !importProfile}
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (f) void importYoloZip(f)
+                  }}
+                />
+              </label>
+            ) : (
+              <label
+                className="lt-btn lt-btn-primary"
+                style={{
+                  cursor: is('import') ? 'not-allowed' : 'pointer',
+                  justifySelf: 'start',
+                }}
+              >
+                {is('import') ? '处理中…' : '选择 NDJSON'}
+                <input
+                  type="file"
+                  accept=".ndjson,.jsonl,application/x-ndjson,application/jsonl"
+                  disabled={is('import')}
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (f) void importNdjson(f)
+                  }}
+                />
+              </label>
+            )}
             <p style={{ margin: 0, fontSize: 12, color: 'var(--lt-fg-subtle)' }}>
-              需含 data.yaml + train|val|test/images|labels；任务类型须与 label
-              格式一致。任一行解析失败会中止整次导入。
+              {importView === 'zip'
+                ? '需含 data.yaml + train|val|test/images|labels；任务类型须与 label 格式一致。任一行解析失败会中止整次导入。'
+                : '任务类型由文件首行 task 决定，无需再选。图片经签名 URL 下载（约 7 天有效）；导入为后台任务。'}
+              {importTarget === 'current'
+                ? ' 导入到当前集时追加成员；同图标注以本次导入为准。'
+                : null}
             </p>
           </div>
         ) : null}

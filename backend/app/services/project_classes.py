@@ -243,8 +243,15 @@ def ensure_classes_from_names(
     db: Session,
     dataset_id: UUID,
     names: list[str],
+    *,
+    replace_enabled: bool = True,
 ) -> list[str]:
-    """按名字复用或新建项目类别，并按该顺序启用到数据集。不删除词表里的其它类别。"""
+    """按名字复用或新建项目类别，并启用到数据集。
+
+    replace_enabled=True（默认，空集/新建）：启用列表改为本次顺序。
+    replace_enabled=False（追加进非空集）：保留已启用类别，仅把本次缺失的类追加启用。
+    不删除项目词表中的其它类别。返回值仍为本次 names 对应的 classId 列表（导入下标映射用）。
+    """
     ds = db.get(Dataset, dataset_id)
     if ds is None:
         raise NotFoundError("数据集不存在")
@@ -267,7 +274,15 @@ def ensure_classes_from_names(
             db.flush()
             _append_class_to_datasets(db, ds.project_id, row.id)
         ordered.append(row.id)
-    _replace_refs(db, dataset_id, ordered)
+    if replace_enabled:
+        _replace_refs(db, dataset_id, ordered)
+    else:
+        existing = [c.id for c in list_classes(db, dataset_id)]
+        merged = list(existing)
+        for cid in ordered:
+            if cid not in merged:
+                merged.append(cid)
+        _replace_refs(db, dataset_id, merged)
     return [str(cid) for cid in ordered]
 
 

@@ -56,6 +56,17 @@ def yolo_import_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]
     return run_dataset_import(_UUID(str(raw)))
 
 
+def ndjson_import_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
+    from uuid import UUID as _UUID
+
+    from app.services.import_ndjson import run_ndjson_import
+
+    raw = payload.get("import_id")
+    if not raw:
+        raise ValueError("ndjson_import 缺少 import_id")
+    return run_ndjson_import(_UUID(str(raw)))
+
+
 def server_ingest_handler(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
     from uuid import UUID as _UUID
 
@@ -120,6 +131,7 @@ register_handler("echo", echo_handler)
 register_handler("frame_extract", frame_extract_handler)
 register_handler("yolo_export", yolo_export_handler)
 register_handler("yolo_import", yolo_import_handler)
+register_handler("ndjson_import", ndjson_import_handler)
 register_handler("server_ingest", server_ingest_handler)
 register_handler("video_classify_sample", video_classify_sample_handler)
 register_handler("model_train", model_train_handler)

@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -656,7 +656,20 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
 
         if yolo_rows and ds is not None:
             profile = resolve_import_profile(explicit=run.profile, yaml_task=None)
-            class_ids = _ensure_classes(db, ds.id, classes)
+            member_count = int(
+                db.scalar(
+                    select(func.count())
+                    .select_from(DatasetAsset)
+                    .where(DatasetAsset.dataset_id == ds.id)
+                )
+                or 0
+            )
+            class_ids = _ensure_classes(
+                db,
+                ds.id,
+                classes,
+                replace_enabled=member_count == 0,
+            )
             _ensure_profile_annotation_type(ds, profile)
             assignee = default_owner_assignee_id(db, ds.project_id, run.created_by)
             yolo_root = Path(run.yolo_root) if run.yolo_root else None
