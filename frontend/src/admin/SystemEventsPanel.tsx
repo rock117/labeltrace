@@ -13,6 +13,7 @@ import { useActionPending } from '../hooks/useActionPending'
 import { appConfirm } from '../store/dialogStore'
 import { appToast } from '../store/toastStore'
 import { ListPager } from '../components/ListPager'
+import { Modal } from '../components/Modal'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 
 const PAGE = 40
@@ -552,48 +553,18 @@ export function SystemEventsPanel() {
         )}
       </section>
 
-      {detail ? (
-        <div
-          className="lt-modal-backdrop"
-          role="presentation"
-          onClick={() => setDetail(null)}
-        >
-          <div
-            className="lt-modal"
-            role="dialog"
-            aria-label="系统事件详情"
-            onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: 640, width: '92vw' }}
-          >
-            <header
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: '0.5rem',
-                marginBottom: '0.75rem',
-              }}
-            >
-              <strong>
-                {kindLabel(detail.kind)} · {detail.action}
-              </strong>
-              <div style={{ display: 'flex', gap: '0.35rem' }}>
-                <button
-                  type="button"
-                  className="lt-btn lt-btn-ghost"
-                  disabled={is(`del:${detail.id}`)}
-                  onClick={() => hardDeleteOne(detail)}
-                >
-                  {is(`del:${detail.id}`) ? '删除中…' : '物理删除'}
-                </button>
-                <button
-                  type="button"
-                  className="lt-btn lt-btn-ghost"
-                  onClick={() => setDetail(null)}
-                >
-                  关闭
-                </button>
-              </div>
-            </header>
+      <Modal
+        open={detail != null}
+        title={
+          detail
+            ? `${kindLabel(detail.kind)} · ${detail.action}`
+            : '系统事件详情'
+        }
+        wide
+        onClose={() => setDetail(null)}
+      >
+        {detail ? (
+          <>
             <p style={{ marginTop: 0 }}>{detail.summary}</p>
             <dl
               style={{
@@ -652,9 +623,9 @@ export function SystemEventsPanel() {
                 {JSON.stringify(detail.detail, null, 2)}
               </pre>
             ) : null}
-          </div>
-        </div>
-      ) : null}
+          </>
+        ) : null}
+      </Modal>
     </div>
   )
 }
