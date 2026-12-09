@@ -1627,29 +1627,16 @@ function AnnotateInner() {
   const acceptAssistItems = (indices: number[] | null) => {
     if (!dataset?.id || !asset?.id || editLocked) return
     const items = assistSuggestion?.items ?? []
-    const overrides: Record<number, string> = {}
     // 整图分类：全部接受只取 Top-1，避免 5 条相同/错类叠在一起
     let pick = indices ?? items.map((_, i) => i)
     if (indices == null && items.every((it) => it.type === 'classification')) {
       pick = items.length > 0 ? [0] : []
     }
-    for (const i of pick) {
-      const it = items[i]
-      if (!it) continue
-      if (!it.classId) {
-        if (!activeClassId) {
-          appToast.error(`建议 #${i + 1} 无匹配类别，请先在右侧选中目标类再接受`)
-          return
-        }
-        overrides[i] = activeClassId
-      }
-    }
+    // 无 classId 的建议交给后端按当前词表解析 labelHint（本页 classes 可能未刷新）
     void run('assist-accept', async () => {
       try {
         await acceptAssist(dataset.id, asset.id, {
-          indices,
-          classOverrides:
-            Object.keys(overrides).length > 0 ? overrides : undefined,
+          indices: pick,
         })
         const ann = await api<Annotation>(
           `/v1/datasets/${dataset.id}/assets/${asset.id}/annotation`,
@@ -2732,7 +2719,7 @@ function AnnotateInner() {
                         color: 'var(--lt-fg-subtle)',
                       }}
                     >
-                      画布虚线为建议；Space 全接受 · Esc 全拒绝；分类建议全接受仅取 Top-1；无匹配类时用当前选中类
+                      画布虚线为建议；Space 全接受 · Esc 全拒绝；分类全接受仅取 Top-1；类别须已在词表中，否则请先创建或拒绝
                     </p>
                     <div
                       style={{ display: 'flex', gap: 6, marginBottom: 8 }}

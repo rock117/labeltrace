@@ -436,14 +436,29 @@ def accept_suggestions(
 
     enabled = list(ds.enabled_annotation_types or ["rect"])
     allowed = class_id_set(db, dataset_id)
+    # 建议可能在加类之前生成（classId 为空）；采纳时按当前词表再解析 labelHint
+    name_to_id = build_name_to_class_id(_enabled_classes(db, dataset_id))
     overrides = class_overrides or {}
     new_shapes: list[dict[str, Any]] = []
     for i, it in chosen:
         cid = overrides.get(i) or it.get("classId")
         if not cid:
-            raise ValidationAppError(f"建议 #{i} 缺少类别，请先选择 classId")
+            hint = (it.get("labelHint") or "").strip()
+            mapped, _ = map_detection_class(hint, name_to_id)
+            if mapped is not None:
+                cid = str(mapped)
+        if not cid:
+            hint = (it.get("labelHint") or "").strip() or "（未知）"
+            raise ValidationAppError(
+                f"建议 #{i} 类别「{hint}」不在本数据集词表中，请先创建该类或拒绝该建议"
+            )
         if str(cid) not in allowed:
-            raise ValidationAppError(f"建议 #{i} 类别不属于本数据集")
+            hint = (it.get("labelHint") or "").strip()
+            raise ValidationAppError(
+                f"建议 #{i} 类别不属于本数据集"
+                + (f"（{hint}）" if hint else "")
+            )
+
         typ = it.get("type") or "rect"
         if typ not in enabled:
             if typ == "obb" and "rect" in enabled and it.get("bbox"):

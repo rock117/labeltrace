@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+# 过短的 hint 不做后缀模糊，避免 "yb"/"y" 误撞词表
+_MIN_FUZZY_LEN = 4
+
 
 def build_name_to_class_id(
     classes: list[dict[str, Any]] | list[Any],
@@ -31,7 +34,10 @@ def map_detection_class(
     class_name: str,
     name_to_id: dict[str, UUID],
 ) -> tuple[UUID | None, str]:
-    """精确匹配；失败时若唯一后缀/包含命中则采用（兼容 chameleon ↔ African chameleon）。"""
+    """精确匹配；较长名字允许唯一后缀命中（chameleon ↔ African chameleon）。
+
+    匹配失败返回 classId=None，由调用方拒绝采纳，不得静默改派其它类。
+    """
     hint = (class_name or "").strip()
     if not hint:
         return None, ""
@@ -40,10 +46,16 @@ def map_detection_class(
     if cid is not None:
         return cid, hint
 
+    if len(key) < _MIN_FUZZY_LEN:
+        return None, hint
+
     hits: list[UUID] = []
     seen: set[UUID] = set()
     for name, nid in name_to_id.items():
-        if name == key or name.endswith(key) or key.endswith(name):
+        # 仅允许「词表名以 hint 结尾」或「hint 以较长词表名结尾」且两侧都够长
+        if len(name) < _MIN_FUZZY_LEN:
+            continue
+        if name.endswith(key) or (len(key) >= len(name) and key.endswith(name)):
             if nid not in seen:
                 seen.add(nid)
                 hits.append(nid)
