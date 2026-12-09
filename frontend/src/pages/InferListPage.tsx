@@ -6,7 +6,7 @@ import type {
   Dataset,
   InferenceRun,
   InferenceRunsPage,
-  Library,
+  LibrariesPage,
   MlModelsPage,
 } from '../lib/types'
 import { useAppStore } from '../store/appStore'
@@ -77,14 +77,16 @@ function InferListInner() {
       try {
         const [mp, libs, ds] = await Promise.all([
           api<MlModelsPage>(`/v1/projects/${projectId}/models?limit=200&offset=0`),
-          api<Library[]>(`/v1/projects/${projectId}/libraries?flat=true`),
+          api<LibrariesPage>(
+            `/v1/projects/${projectId}/libraries?flat=true&limit=200&offset=0`,
+          ),
           api<Dataset[]>(`/v1/projects/${projectId}/datasets`),
         ])
         if (cancelled) return
         const mn: Record<string, string> = {}
         for (const m of mp.items) mn[m.id] = modelDisplayName(m)
         const ln: Record<string, string> = {}
-        for (const l of libs) ln[l.id] = l.name
+        for (const l of libs.items) ln[l.id] = l.name
         const dn: Record<string, string> = {}
         for (const d of ds) dn[d.id] = d.name
         setModelNames(mn)

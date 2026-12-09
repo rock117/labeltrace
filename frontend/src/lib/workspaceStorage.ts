@@ -21,6 +21,7 @@ import { logWarn } from './log'
  *   id, name,
  *   library: {
  *     browseKind: 'video' | 'image',
+ *     listMode: 'tree' | 'flat',
  *     current: {
  *       id, name,
  *       video: { id, name, extractJobId } | null
@@ -63,8 +64,12 @@ export type WorkspaceLibraryCurrent = {
   video: WorkspaceLibraryVideo | null
 }
 
+export type LibraryListMode = 'tree' | 'flat'
+
 export type WorkspaceLibrary = {
   browseKind: 'video' | 'image'
+  /** 素材库目录：层级浏览 / 全部打平 */
+  listMode: LibraryListMode
   current: WorkspaceLibraryCurrent | null
 }
 
@@ -92,7 +97,11 @@ export type WorkspaceProject = {
 }
 
 function emptyLibrary(): WorkspaceLibrary {
-  return { browseKind: 'video', current: null }
+  return { browseKind: 'video', listMode: 'tree', current: null }
+}
+
+function asListMode(v: unknown): LibraryListMode {
+  return v === 'flat' ? 'flat' : 'tree'
 }
 
 function emptyAssist(): WorkspaceAssist {
@@ -193,6 +202,7 @@ function normalizeFromAny(raw: unknown): WorkspaceProject | null {
   if (o.library && typeof o.library === 'object') {
     const lib = o.library as Record<string, unknown>
     library.browseKind = asBrowseKind(lib.browseKind)
+    library.listMode = asListMode(lib.listMode)
 
     const nestedCurrent =
       asLibraryCurrent(lib.current) || asLibraryCurrent(lib.folder)
@@ -241,6 +251,7 @@ function migrateLegacyFlat(): WorkspaceProject | null {
     name,
     library: {
       browseKind: 'video',
+      listMode: 'tree',
       current: folderId
         ? { id: folderId, name: '', video: null }
         : null,
@@ -526,6 +537,21 @@ export function setStoredBrowseKind(
   update((p) => ({
     ...p,
     library: { ...p.library, browseKind },
+  }))
+}
+
+export function getStoredLibraryListMode(): LibraryListMode {
+  return readWorkspaceProject()?.library.listMode ?? 'tree'
+}
+
+export function setStoredLibraryListMode(
+  listMode: LibraryListMode,
+  { projectId }: { projectId?: string | null } = {},
+): void {
+  if (!assertProject(projectId)) return
+  update((p) => ({
+    ...p,
+    library: { ...p.library, listMode },
   }))
 }
 

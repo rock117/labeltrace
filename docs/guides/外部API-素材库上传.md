@@ -118,11 +118,11 @@ Content-Type: application/json
 列出已有库（避免重复创建）：
 
 ```http
-GET /api/v1/projects/{project_id}/libraries?flat=true
+GET /api/v1/projects/{project_id}/libraries?flat=true&limit=60&offset=0
 Authorization: Bearer <jwt>
 ```
 
-`flat=true` 返回项目内全部素材库（按 `path`）；默认按 `parent_id` 一层列出。
+`flat=true` 返回分页对象 `{ items, total, limit, offset }`（可加 `q`、`sort=created_at_asc|created_at_desc`）。不带 `flat` 时按 `parent_id` 一层列出数组。
 
 冲突：同级重名 → **409**。
 

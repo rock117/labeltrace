@@ -5,6 +5,7 @@ import { api } from '../lib/api'
 import type {
   Dataset,
   InferenceRun,
+  LibrariesPage,
   Library,
   MlModel,
   MlModelsPage,
@@ -64,13 +65,15 @@ function InferNewInner() {
       try {
         const [mp, libs, ds] = await Promise.all([
           api<MlModelsPage>(`/v1/projects/${projectId}/models?limit=200&offset=0`),
-          api<Library[]>(`/v1/projects/${projectId}/libraries?flat=true`),
+          api<LibrariesPage>(
+            `/v1/projects/${projectId}/libraries?flat=true&limit=200&offset=0`,
+          ),
           api<Dataset[]>(`/v1/projects/${projectId}/datasets`),
         ])
         if (cancelled) return
         const ready = mp.items.filter((m) => m.status === 'ready')
         setModels(ready)
-        setLibraries(libs)
+        setLibraries(libs.items)
         setDatasets(ds)
         const fromUrl = params.get('model') || ''
         const initial =
@@ -81,9 +84,9 @@ function InferNewInner() {
         const urlLib = params.get('library') || ''
         const urlDs = params.get('dataset') || ''
         setLibraryId(
-          urlLib && libs.some((l) => l.id === urlLib)
+          urlLib && libs.items.some((l) => l.id === urlLib)
             ? urlLib
-            : libs[0]?.id || '',
+            : libs.items[0]?.id || '',
         )
         setDatasetId(
           urlDs && ds.some((d) => d.id === urlDs) ? urlDs : ds[0]?.id || '',

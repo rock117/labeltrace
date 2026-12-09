@@ -16,6 +16,14 @@ export type Library = {
   child_count?: number
 }
 
+/** GET /projects/{id}/libraries?flat=true 分页 */
+export type LibrariesPage = {
+  items: Library[]
+  total: number
+  limit: number
+  offset: number
+}
+
 export type Asset = {
   id: string
   project_id: string

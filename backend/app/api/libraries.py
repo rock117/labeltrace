@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -54,6 +54,13 @@ class LibraryOut(BaseModel):
     child_count: int = 0
 
     model_config = {"from_attributes": True}
+
+
+class LibraryPage(BaseModel):
+    items: list[LibraryOut]
+    total: int
+    limit: int
+    offset: int
 
 
 def _direct_media_counts(
@@ -184,7 +191,7 @@ def create_library(
     return _libraries_out(db, [library])[0]
 
 
-@router.get("/projects/{project_id}/libraries", response_model=list[LibraryOut])
+@router.get("/projects/{project_id}/libraries")
 def list_libraries(
     project_id: UUID,
     _: Annotated[Membership, Depends(require_project_role(*ALL_ROLES))],
@@ -192,18 +199,55 @@ def list_libraries(
     parent_id: UUID | None = Query(default=None),
     flat: Annotated[
         bool,
-        Query(description="True 时返回项目内全部素材库（按 path）；忽略 parent_id"),
+        Query(
+            description="True 时打平列出项目内素材库（分页）；忽略 parent_id",
+        ),
     ] = False,
-) -> list[LibraryOut]:
+    q: Annotated[
+        str | None,
+        Query(description="仅 flat=true：按名称或 path 模糊筛选（大小写不敏感）"),
+    ] = None,
+    sort: Annotated[
+        Literal["created_at_asc", "created_at_desc"],
+        Query(description="仅 flat=true：按创建时间排序"),
+    ] = "created_at_desc",
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[LibraryOut] | LibraryPage:
     stmt = select(Library).where(Library.project_id == project_id)
     if flat:
-        stmt = stmt.order_by(Library.path, Library.name)
+        term = (q or "").strip()
+        if term:
+            pattern = f"%{term}%"
+            stmt = stmt.where(
+                or_(Library.name.ilike(pattern), Library.path.ilike(pattern))
+            )
+        total = int(
+            db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        )
+        created_order = (
+            Library.created_at.asc().nulls_last()
+            if sort == "created_at_asc"
+            else Library.created_at.desc().nulls_last()
+        )
+        stmt = (
+            stmt.order_by(created_order, Library.path, Library.name)
+            .offset(offset)
+            .limit(limit)
+        )
+        libraries = list(db.scalars(stmt).all())
+        return LibraryPage(
+            items=_libraries_out(db, libraries),
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    if parent_id is None:
+        stmt = stmt.where(Library.parent_id.is_(None))
     else:
-        if parent_id is None:
-            stmt = stmt.where(Library.parent_id.is_(None))
-        else:
-            stmt = stmt.where(Library.parent_id == parent_id)
-        stmt = stmt.order_by(Library.created_at.desc(), Library.name)
+        stmt = stmt.where(Library.parent_id == parent_id)
+    stmt = stmt.order_by(Library.created_at.desc(), Library.name)
     libraries = list(db.scalars(stmt).all())
     return _libraries_out(db, libraries)
 

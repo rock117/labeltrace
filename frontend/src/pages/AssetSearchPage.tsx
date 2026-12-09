@@ -5,6 +5,7 @@ import { api } from '../lib/api'
 import type {
   Dataset,
   DatasetAsset,
+  LibrariesPage,
   Library,
   ProjectMember,
   Tag,
@@ -144,13 +145,15 @@ function AssetSearchInner() {
       try {
         const [tagList, libList, memberList, dsList] = await Promise.all([
           api<Tag[]>(`/v1/projects/${projectId}/tags`),
-          api<Library[]>(`/v1/projects/${projectId}/libraries?flat=true`),
+          api<LibrariesPage>(
+            `/v1/projects/${projectId}/libraries?flat=true&limit=200&offset=0`,
+          ),
           api<ProjectMember[]>(`/v1/projects/${projectId}/members`),
           api<Dataset[]>(`/v1/projects/${projectId}/datasets`),
         ])
         if (cancelled) return
         setTags(tagList)
-        setLibraries(libList)
+        setLibraries(libList.items)
         setMembers(memberList)
         setDatasets(dsList)
         setLastDatasetId((prev) =>

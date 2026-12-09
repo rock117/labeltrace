@@ -10,6 +10,7 @@ import type {
   AssetsPage,
   Dataset,
   ExtractJob,
+  LibrariesPage,
   Library,
   FrameCandidate,
   FrameCandidatesPage,
@@ -28,6 +29,7 @@ import {
   type LightboxItem,
 } from '../components/ImageLightbox'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
+import { ListPager } from '../components/ListPager'
 import { RequireProject } from '../components/RequireProject'
 import { Modal } from '../components/Modal'
 import { ServerIngestPanel } from '../components/ServerIngestPanel'
@@ -38,12 +40,15 @@ import {
   getStoredBrowseKind,
   getStoredDatasetId,
   getStoredLibrary,
+  getStoredLibraryListMode,
   getStoredLibraryVideo,
   setStoredBrowseKind,
   setStoredDataset,
   setStoredExtractJobId,
   setStoredLibrary,
+  setStoredLibraryListMode,
   setStoredLibraryVideo,
+  type LibraryListMode,
 } from '../lib/workspaceStorage'
 
 const PAGE_SIZE = 60
@@ -162,6 +167,14 @@ function LibraryInner() {
   const [trail, setTrail] = useState<Library[]>([])
   const [childLibraries, setChildLibraries] = useState<Library[]>([])
   const [library, setLibrary] = useState<Library | null>(null)
+  const [listMode, setListMode] = useState<LibraryListMode>(() =>
+    getStoredLibraryListMode(),
+  )
+  const [flatLibraries, setFlatLibraries] = useState<Library[]>([])
+  const [flatTotal, setFlatTotal] = useState(0)
+  const [flatPage, setFlatPage] = useState(0)
+  const [libQuery, setLibQuery] = useState('')
+  const [flatSortAsc, setFlatSortAsc] = useState(false) // false = created_at desc (newest first)
   const [browseKind, setBrowseKind] = useState<BrowseKind>(() => {
     if (kindParam === 'image' || kindParam === 'video') return kindParam
     return getStoredBrowseKind()
@@ -400,6 +413,72 @@ function LibraryInner() {
     },
     [projectId],
   )
+
+  const loadFlatLibraries = useCallback(
+    async (pageIndex: number, query: string, sortAsc: boolean) => {
+      const qs = new URLSearchParams({
+        flat: 'true',
+        limit: String(PAGE_SIZE),
+        offset: String(pageIndex * PAGE_SIZE),
+        sort: sortAsc ? 'created_at_asc' : 'created_at_desc',
+      })
+      const term = query.trim()
+      if (term) qs.set('q', term)
+      return api<LibrariesPage>(
+        `/v1/projects/${projectId}/libraries?${qs}`,
+      )
+    },
+    [projectId],
+  )
+
+  const applyListMode = useCallback(
+    async (next: LibraryListMode) => {
+      setListMode(next)
+      setStoredLibraryListMode(next, { projectId })
+      if (next === 'flat') {
+        setFlatPage(0)
+        try {
+          const data = await loadFlatLibraries(0, libQuery, flatSortAsc)
+          setFlatLibraries(data.items)
+          setFlatTotal(data.total)
+        } catch (e) {
+          appToast.error(formatError(e))
+        }
+        return
+      }
+      setLibQuery('')
+      setFlatPage(0)
+      setFlatTotal(0)
+      try {
+        setChildLibraries(await loadChildren(currentParentId))
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    },
+    [
+      currentParentId,
+      flatSortAsc,
+      libQuery,
+      loadChildren,
+      loadFlatLibraries,
+      projectId,
+    ],
+  )
+
+  const reloadFlatLibrariesIfNeeded = useCallback(async () => {
+    if (listMode !== 'flat') return
+    try {
+      const data = await loadFlatLibraries(flatPage, libQuery, flatSortAsc)
+      setFlatLibraries(data.items)
+      setFlatTotal(data.total)
+      const pageCount = Math.max(1, Math.ceil(data.total / PAGE_SIZE) || 1)
+      if (flatPage > 0 && flatPage >= pageCount) {
+        setFlatPage(pageCount - 1)
+      }
+    } catch (e) {
+      appToast.error(formatError(e))
+    }
+  }, [flatPage, flatSortAsc, libQuery, listMode, loadFlatLibraries])
 
   const loadAssetsPage = useCallback(
     async (
@@ -731,6 +810,47 @@ function LibraryInner() {
     ],
   )
 
+  const enterFromFlat = useCallback(
+    async (target: Library) => {
+      setListMode('tree')
+      setStoredLibraryListMode('tree', { projectId })
+      setLibQuery('')
+      try {
+        const resolved = await resolveLibraryTrail(target.id)
+        if (!resolved) {
+          appToast.error('无法打开该素材库')
+          return
+        }
+        await enterLibrary(resolved.library, resolved.trail)
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
+    },
+    [enterLibrary, projectId, resolveLibraryTrail],
+  )
+
+  useEffect(() => {
+    if (listMode !== 'flat') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const data = await loadFlatLibraries(flatPage, libQuery, flatSortAsc)
+        if (cancelled) return
+        setFlatLibraries(data.items)
+        setFlatTotal(data.total)
+        const pageCount = Math.max(1, Math.ceil(data.total / PAGE_SIZE) || 1)
+        if (flatPage > 0 && flatPage >= pageCount) {
+          setFlatPage(pageCount - 1)
+        }
+      } catch (e) {
+        if (!cancelled) appToast.error(formatError(e))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [flatPage, flatSortAsc, libQuery, listMode, loadFlatLibraries, projectId])
+
   useEffect(() => {
     const st = location.state as BrowseRootState | null
     const token = st?.browseRoot
@@ -981,6 +1101,7 @@ function LibraryInner() {
           },
         )
         appToast.success(`已创建素材库：${created.path}`)
+        await reloadFlatLibrariesIfNeeded()
         await enterLibrary(created, [...trail, created])
       } catch (e) {
         appToast.error(formatError(e))
@@ -1015,6 +1136,7 @@ function LibraryInner() {
       } else {
         setChildLibraries(await loadChildren(null))
       }
+      await reloadFlatLibrariesIfNeeded()
     } catch (e) {
       appToast.error(formatError(e))
     }
@@ -1051,6 +1173,7 @@ function LibraryInner() {
         } else {
           setChildLibraries(await loadChildren(null))
         }
+        await reloadFlatLibrariesIfNeeded()
         appToast.success(
           `已删除 ${result.deleted_libraries} 个素材库、${result.deleted_assets} 个素材`,
         )
@@ -1411,6 +1534,179 @@ function LibraryInner() {
     })
   }
 
+  const listModeControls = (
+    <>
+      <label
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          fontSize: 13,
+          color: 'var(--lt-fg-muted)',
+          whiteSpace: 'nowrap',
+          cursor: 'pointer',
+          userSelect: 'none',
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={listMode === 'flat'}
+          onChange={(e) => {
+            void applyListMode(e.target.checked ? 'flat' : 'tree')
+          }}
+        />
+        显示子素材库
+      </label>
+      <input
+        className="lt-input"
+        type="search"
+        placeholder="搜索名称或路径…"
+        value={libQuery}
+        onChange={(e) => {
+          const next = e.target.value
+          setLibQuery(next)
+          setFlatPage(0)
+          if (next.trim() && listMode === 'tree') {
+            void applyListMode('flat')
+          }
+        }}
+        style={{ minWidth: 160, flex: '1 1 160px', maxWidth: 320 }}
+      />
+    </>
+  )
+
+  const flatPageCount = Math.max(1, Math.ceil(flatTotal / PAGE_SIZE) || 1)
+
+  const renderFlatLibrariesTable = () => {
+    if (flatTotal === 0 && !libQuery.trim()) {
+      return (
+        <StateBlock
+          title="还没有素材库"
+          description="按规格须先创建素材库，再上传素材。点右上角「创建素材库」开始。"
+        />
+      )
+    }
+    if (flatTotal === 0) {
+      return (
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
+          没有匹配的素材库
+        </p>
+      )
+    }
+    return (
+      <>
+      <ListPager
+        page={flatPage}
+        pageCount={flatPageCount}
+        total={flatTotal}
+        unit="个素材库"
+        onPrev={() => setFlatPage((p) => Math.max(0, p - 1))}
+        onNext={() =>
+          setFlatPage((p) => Math.min(flatPageCount - 1, p + 1))
+        }
+      />
+      <div className="lt-table-wrap">
+        <table className="lt-table">
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th>路径</th>
+              <th>视频 / 图片 / 子库</th>
+              <th>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-ghost"
+                  style={{
+                    padding: 0,
+                    height: 'auto',
+                    font: 'inherit',
+                    fontWeight: 600,
+                  }}
+                  title={
+                    flatSortAsc
+                      ? '当前升序，点击改为降序'
+                      : '当前降序，点击改为升序'
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setFlatPage(0)
+                    setFlatSortAsc((v) => !v)
+                  }}
+                >
+                  创建时间 {flatSortAsc ? '↑' : '↓'}
+                </button>
+              </th>
+              <th>创建人</th>
+              {canWrite ? <th style={{ textAlign: 'right' }}>操作</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {flatLibraries.map((f) => (
+              <tr
+                key={f.id}
+                onClick={() => void enterFromFlat(f)}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  if (!canWrite) return
+                  setAssetMenu(null)
+                  setLibraryMenu({
+                    library: f,
+                    x: Math.max(
+                      8,
+                      Math.min(e.clientX, window.innerWidth - 148 - 8),
+                    ),
+                    y: Math.max(
+                      8,
+                      Math.min(e.clientY, window.innerHeight - 88 - 8),
+                    ),
+                  })
+                }}
+              >
+                <td style={{ fontWeight: 600 }}>{f.name}</td>
+                <td
+                  className="mono"
+                  style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}
+                >
+                  {f.path}
+                </td>
+                <td className="mono">
+                  {f.video_count ?? 0} / {f.image_count ?? 0} /{' '}
+                  {f.child_count ?? 0}
+                </td>
+                <td>{formatCreatedAt(f.created_at)}</td>
+                <td>{f.created_by_username || f.created_by || '—'}</td>
+                {canWrite ? (
+                  <td
+                    className="lt-table-actions"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className="lt-btn"
+                      disabled={is('rename-library')}
+                      onClick={() => void renameLibrary(f)}
+                    >
+                      重命名
+                    </button>
+                    <button
+                      type="button"
+                      className="lt-btn lt-btn-danger"
+                      disabled={is(`delete-library:${f.id}`)}
+                      onClick={() => void deleteLibrary(f)}
+                    >
+                      {is(`delete-library:${f.id}`) ? '删除中…' : '删除'}
+                    </button>
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      </>
+    )
+  }
+
   if (loading) return <LoadingBlock />
 
   return (
@@ -1653,7 +1949,20 @@ function LibraryInner() {
 
       {!library ? (
         <section className="lt-panel" style={{ padding: '0.85rem' }}>
-          {childLibraries.length === 0 ? (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 8,
+              alignItems: 'center',
+              marginBottom: '0.75rem',
+            }}
+          >
+            {listModeControls}
+          </div>
+          {listMode === 'flat' ? (
+            renderFlatLibrariesTable()
+          ) : childLibraries.length === 0 ? (
             <StateBlock
               title="还没有素材库"
               description="按规格须先创建素材库，再上传素材。点右上角「创建素材库」开始。"
@@ -1750,10 +2059,21 @@ function LibraryInner() {
           <div className="lt-library-layout">
             <div className="lt-library-main">
             <section className="lt-panel lt-library-dirs">
-              <h2 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>
-                子素材库
-              </h2>
-              {childLibraries.length === 0 ? (
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  alignItems: 'center',
+                  marginBottom: '0.75rem',
+                }}
+              >
+                <h2 style={{ margin: 0, fontSize: '0.95rem' }}>子素材库</h2>
+                {listModeControls}
+              </div>
+              {listMode === 'flat' ? (
+                renderFlatLibrariesTable()
+              ) : childLibraries.length === 0 ? (
                 <p
                   style={{
                     margin: 0,

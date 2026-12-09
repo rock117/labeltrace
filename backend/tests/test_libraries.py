@@ -301,3 +301,88 @@ def test_delete_library_hardlink_keeps_source(tmp_path: Path, monkeypatch) -> No
         assert store.exists(key)
     get_settings.cache_clear()
     clear_blob_store_cache()
+
+
+def test_flat_libraries_paginated_search_sort() -> None:
+    with TestClient(app) as client:
+        proj = client.post(
+            "/api/v1/projects", json={"name": "打平分页"}, headers=_h("flat1")
+        )
+        pid = proj.json()["id"]
+        root = client.post(
+            f"/api/v1/projects/{pid}/libraries",
+            json={"name": "根库"},
+            headers=_h("flat1"),
+        )
+        assert root.status_code == 201
+        root_id = root.json()["id"]
+        child = client.post(
+            f"/api/v1/projects/{pid}/libraries",
+            json={"name": "划痕样本", "parent_id": root_id},
+            headers=_h("flat1"),
+        )
+        assert child.status_code == 201
+        other = client.post(
+            f"/api/v1/projects/{pid}/libraries",
+            json={"name": "其它"},
+            headers=_h("flat1"),
+        )
+        assert other.status_code == 201
+
+        page = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={"flat": "true", "limit": 2, "offset": 0},
+            headers=_h("flat1"),
+        )
+        assert page.status_code == 200
+        body = page.json()
+        assert body["total"] == 3
+        assert body["limit"] == 2
+        assert body["offset"] == 0
+        assert len(body["items"]) == 2
+
+        page2 = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={"flat": "true", "limit": 2, "offset": 2},
+            headers=_h("flat1"),
+        )
+        assert page2.status_code == 200
+        assert page2.json()["total"] == 3
+        assert len(page2.json()["items"]) == 1
+
+        filtered = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={"flat": "true", "q": "划痕", "limit": 60, "offset": 0},
+            headers=_h("flat1"),
+        )
+        assert filtered.status_code == 200
+        fbody = filtered.json()
+        assert fbody["total"] == 1
+        assert fbody["items"][0]["name"] == "划痕样本"
+        assert "划痕样本" in fbody["items"][0]["path"]
+
+        asc = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={
+                "flat": "true",
+                "sort": "created_at_asc",
+                "limit": 60,
+                "offset": 0,
+            },
+            headers=_h("flat1"),
+        )
+        assert asc.status_code == 200
+        names_asc = [x["name"] for x in asc.json()["items"]]
+        desc = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={
+                "flat": "true",
+                "sort": "created_at_desc",
+                "limit": 60,
+                "offset": 0,
+            },
+            headers=_h("flat1"),
+        )
+        assert desc.status_code == 200
+        names_desc = [x["name"] for x in desc.json()["items"]]
+        assert names_asc == list(reversed(names_desc))

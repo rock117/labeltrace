@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import type {
+  LibrariesPage,
   Library,
   ProjectExtractFrame,
   ProjectExtractFramesPage,
@@ -86,10 +87,11 @@ function ExtractFramesInner() {
   const loadMeta = useCallback(async () => {
     setMetaLoading(true)
     try {
-      const libs = await api<Library[]>(
-        `/v1/projects/${projectId}/libraries?flat=true`,
+      // 筛选下拉：一次取 API 上限；素材库页打平列表另走分页
+      const libs = await api<LibrariesPage>(
+        `/v1/projects/${projectId}/libraries?flat=true&limit=200&offset=0`,
       )
-      setLibraries(libs)
+      setLibraries(libs.items)
     } catch (e) {
       logError('extract_frames_libraries_failed', e)
       appToast.error(formatError(e))
