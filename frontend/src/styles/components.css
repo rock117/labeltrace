@@ -1555,12 +1555,30 @@
   display: block;
 }
 
+/* 当前张高亮不依赖 :focus（上一张/下一张时焦点在顶栏按钮上） */
 .lt-filmstrip-item.active {
   border-color: var(--lt-accent);
-  box-shadow: 0 0 0 1px var(--lt-accent);
+  box-shadow:
+    0 0 0 2px var(--lt-accent),
+    0 0 0 5px color-mix(in srgb, var(--lt-accent) 32%, transparent);
 }
 
-.lt-filmstrip-item:hover:not(:disabled) {
+.lt-filmstrip-item.active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--lt-accent) 70%, transparent);
+  background: color-mix(in srgb, var(--lt-accent) 12%, transparent);
+}
+
+/* 点选时的 focus 环与 .active 叠成双框；选中态一律用 .active */
+.lt-filmstrip-item:focus,
+.lt-filmstrip-item:focus-visible {
+  outline: none;
+}
+
+.lt-filmstrip-item:hover:not(:disabled):not(.active) {
   border-color: color-mix(in srgb, var(--lt-accent) 55%, var(--lt-border));
 }
 

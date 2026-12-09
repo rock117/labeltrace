@@ -1231,7 +1231,35 @@ function AnnotateInner() {
     }
   }
 
-  const goTo = async (next: number) => {
+  /** 将胶片条滚到指定成员（双 rAF 等列表先绘完，翻页后 index 不变也能对准）。 */
+  const scrollFilmstripToMember = (memberIndex: number) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const strip = stripRef.current
+        if (!strip) return
+        const el = strip.querySelector<HTMLElement>(
+          `[data-member-index="${memberIndex}"]`,
+        )
+        if (!el) return
+        // 只用胶片条自身滚动；scrollIntoView 会连带滚动画布祖先
+        const vertical = strip.scrollHeight > strip.clientHeight + 4
+        if (vertical) {
+          const top =
+            el.offsetTop - (strip.clientHeight - el.clientHeight) / 2
+          strip.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+        } else {
+          const left =
+            el.offsetLeft - (strip.clientWidth - el.clientWidth) / 2
+          strip.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
+        }
+      })
+    })
+  }
+
+  const goTo = async (
+    next: number,
+    opts?: { scrollFilm?: boolean },
+  ) => {
     if (members.length === 0) return
     if (next < 0 || next >= members.length) return
     if (next === index && asset) return
@@ -1246,6 +1274,10 @@ function AnnotateInner() {
         entries: snapshotEntries,
         idx: next,
       })
+      // 默认跟随滚动（上一张/下一张/快捷键）；点胶片条传 scrollFilm:false
+      if (opts?.scrollFilm !== false) {
+        scrollFilmstripToMember(next)
+      }
     } catch (e) {
       appToast.error(formatError(e))
     } finally {
@@ -1315,6 +1347,7 @@ function AnnotateInner() {
         entries: readOnly ? page.entries : [],
         idx,
       })
+      scrollFilmstripToMember(idx)
     } catch (e) {
       appToast.error(formatError(e))
     } finally {
@@ -1359,13 +1392,15 @@ function AnnotateInner() {
           return
         }
         const idx = page.mem.findIndex((m) => m.asset_id === targetId)
+        const at = idx >= 0 ? idx : 0
         await showMember({
           dsId: dataset.id,
           verId: null,
           mem: page.mem,
           entries: [],
-          idx: idx >= 0 ? idx : 0,
+          idx: at,
         })
+        scrollFilmstripToMember(at)
       } catch (e) {
         appToast.error(formatError(e))
       } finally {
@@ -1426,13 +1461,15 @@ function AnnotateInner() {
         return
       }
       const idx = page.mem.findIndex((m) => m.asset_id === targetId)
+      const at = idx >= 0 ? idx : 0
       await showMember({
         dsId: dataset.id,
         verId: null,
         mem: page.mem,
         entries: [],
-        idx: idx >= 0 ? idx : 0,
+        idx: at,
       })
+      scrollFilmstripToMember(at)
     } catch (e) {
       appToast.error(formatError(e))
     } finally {
@@ -1455,6 +1492,7 @@ function AnnotateInner() {
         entries: readOnly ? page.entries : [],
         idx: 0,
       })
+      scrollFilmstripToMember(0)
     } catch (e) {
       appToast.error(formatError(e))
     } finally {
@@ -1602,26 +1640,6 @@ function AnnotateInner() {
       }
     })
   }
-
-  useEffect(() => {
-    const strip = stripRef.current
-    if (!strip) return
-    const el = strip.querySelector<HTMLElement>(
-      `[data-member-index="${index}"]`,
-    )
-    if (!el) return
-    // 只用胶片条自身滚动；scrollIntoView 会连带滚动画布祖先，导致主图“飞出”视口
-    const vertical = strip.scrollHeight > strip.clientHeight + 4
-    if (vertical) {
-      const top =
-        el.offsetTop - (strip.clientHeight - el.clientHeight) / 2
-      strip.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
-    } else {
-      const left =
-        el.offsetLeft - (strip.clientWidth - el.clientWidth) / 2
-      strip.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
-    }
-  }, [index])
 
   useEffect(() => {
     if (editLocked || !dataset?.id || members.length === 0) {
@@ -2446,7 +2464,7 @@ function AnnotateInner() {
                     className={`lt-filmstrip-item${i === index ? ' active' : ''}${status === 'none' ? ' unlabeled' : ''}`}
                     title={`${m.filename} · ${mark}`}
                     disabled={saving || applying}
-                    onClick={() => void goTo(i)}
+                    onClick={() => void goTo(i, { scrollFilm: false })}
                   >
                     <AuthImage assetId={m.asset_id} alt={m.filename} />
                     <span className="lt-filmstrip-idx">{globalIdx}</span>
