@@ -174,7 +174,9 @@ function LibraryInner() {
   const [flatTotal, setFlatTotal] = useState(0)
   const [flatPage, setFlatPage] = useState(0)
   const [libQuery, setLibQuery] = useState('')
-  const [flatSortAsc, setFlatSortAsc] = useState(false) // false = created_at desc (newest first)
+  type FlatSortKey = 'created_at' | 'name' | 'path'
+  const [flatSortKey, setFlatSortKey] = useState<FlatSortKey>('created_at')
+  const [flatSortAsc, setFlatSortAsc] = useState(false) // created_at 默认降序；名称/路径默认升序
   const [browseKind, setBrowseKind] = useState<BrowseKind>(() => {
     if (kindParam === 'image' || kindParam === 'video') return kindParam
     return getStoredBrowseKind()
@@ -415,13 +417,20 @@ function LibraryInner() {
   )
 
   const loadFlatLibraries = useCallback(
-    async (pageIndex: number, query: string, sortAsc: boolean) => {
+    async (
+      pageIndex: number,
+      query: string,
+      sortKey: FlatSortKey,
+      sortAsc: boolean,
+      parentId: string | null,
+    ) => {
       const qs = new URLSearchParams({
         flat: 'true',
         limit: String(PAGE_SIZE),
         offset: String(pageIndex * PAGE_SIZE),
-        sort: sortAsc ? 'created_at_asc' : 'created_at_desc',
+        sort: `${sortKey}_${sortAsc ? 'asc' : 'desc'}`,
       })
+      if (parentId) qs.set('parent_id', parentId)
       const term = query.trim()
       if (term) qs.set('q', term)
       return api<LibrariesPage>(
@@ -438,7 +447,13 @@ function LibraryInner() {
       if (next === 'flat') {
         setFlatPage(0)
         try {
-          const data = await loadFlatLibraries(0, libQuery, flatSortAsc)
+          const data = await loadFlatLibraries(
+            0,
+            libQuery,
+            flatSortKey,
+            flatSortAsc,
+            currentParentId,
+          )
           setFlatLibraries(data.items)
           setFlatTotal(data.total)
         } catch (e) {
@@ -458,6 +473,7 @@ function LibraryInner() {
     [
       currentParentId,
       flatSortAsc,
+      flatSortKey,
       libQuery,
       loadChildren,
       loadFlatLibraries,
@@ -468,7 +484,13 @@ function LibraryInner() {
   const reloadFlatLibrariesIfNeeded = useCallback(async () => {
     if (listMode !== 'flat') return
     try {
-      const data = await loadFlatLibraries(flatPage, libQuery, flatSortAsc)
+      const data = await loadFlatLibraries(
+        flatPage,
+        libQuery,
+        flatSortKey,
+        flatSortAsc,
+        currentParentId,
+      )
       setFlatLibraries(data.items)
       setFlatTotal(data.total)
       const pageCount = Math.max(1, Math.ceil(data.total / PAGE_SIZE) || 1)
@@ -478,7 +500,15 @@ function LibraryInner() {
     } catch (e) {
       appToast.error(formatError(e))
     }
-  }, [flatPage, flatSortAsc, libQuery, listMode, loadFlatLibraries])
+  }, [
+    currentParentId,
+    flatPage,
+    flatSortAsc,
+    flatSortKey,
+    libQuery,
+    listMode,
+    loadFlatLibraries,
+  ])
 
   const loadAssetsPage = useCallback(
     async (
@@ -829,12 +859,23 @@ function LibraryInner() {
     [enterLibrary, projectId, resolveLibraryTrail],
   )
 
+  // 换当前目录时打平列表回到第 1 页
+  useEffect(() => {
+    setFlatPage(0)
+  }, [currentParentId])
+
   useEffect(() => {
     if (listMode !== 'flat') return
     let cancelled = false
     void (async () => {
       try {
-        const data = await loadFlatLibraries(flatPage, libQuery, flatSortAsc)
+        const data = await loadFlatLibraries(
+          flatPage,
+          libQuery,
+          flatSortKey,
+          flatSortAsc,
+          currentParentId,
+        )
         if (cancelled) return
         setFlatLibraries(data.items)
         setFlatTotal(data.total)
@@ -849,7 +890,16 @@ function LibraryInner() {
     return () => {
       cancelled = true
     }
-  }, [flatPage, flatSortAsc, libQuery, listMode, loadFlatLibraries, projectId])
+  }, [
+    currentParentId,
+    flatPage,
+    flatSortAsc,
+    flatSortKey,
+    libQuery,
+    listMode,
+    loadFlatLibraries,
+    projectId,
+  ])
 
   useEffect(() => {
     const st = location.state as BrowseRootState | null
@@ -1581,8 +1631,12 @@ function LibraryInner() {
     if (flatTotal === 0 && !libQuery.trim()) {
       return (
         <StateBlock
-          title="还没有素材库"
-          description="按规格须先创建素材库，再上传素材。点右上角「创建素材库」开始。"
+          title={currentParentId ? '当前目录下没有子素材库' : '还没有素材库'}
+          description={
+            currentParentId
+              ? '可取消勾选「显示子素材库」回到逐层浏览，或在此创建子库。'
+              : '按规格须先创建素材库，再上传素材。点右上角「创建素材库」开始。'
+          }
         />
       )
     }
@@ -1609,8 +1663,58 @@ function LibraryInner() {
         <table className="lt-table">
           <thead>
             <tr>
-              <th>名称</th>
-              <th>路径</th>
+              <th>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-ghost"
+                  style={{
+                    padding: 0,
+                    height: 'auto',
+                    font: 'inherit',
+                    fontWeight: 600,
+                  }}
+                  title="双击按名称排序"
+                  onDoubleClick={(e) => {
+                    e.stopPropagation()
+                    setFlatPage(0)
+                    if (flatSortKey === 'name') {
+                      setFlatSortAsc((v) => !v)
+                    } else {
+                      setFlatSortKey('name')
+                      setFlatSortAsc(true)
+                    }
+                  }}
+                >
+                  名称
+                  {flatSortKey === 'name' ? (flatSortAsc ? ' ↑' : ' ↓') : ''}
+                </button>
+              </th>
+              <th>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-ghost"
+                  style={{
+                    padding: 0,
+                    height: 'auto',
+                    font: 'inherit',
+                    fontWeight: 600,
+                  }}
+                  title="双击按路径排序"
+                  onDoubleClick={(e) => {
+                    e.stopPropagation()
+                    setFlatPage(0)
+                    if (flatSortKey === 'path') {
+                      setFlatSortAsc((v) => !v)
+                    } else {
+                      setFlatSortKey('path')
+                      setFlatSortAsc(true)
+                    }
+                  }}
+                >
+                  路径
+                  {flatSortKey === 'path' ? (flatSortAsc ? ' ↑' : ' ↓') : ''}
+                </button>
+              </th>
               <th>视频 / 图片 / 子库</th>
               <th>
                 <button
@@ -1623,17 +1727,29 @@ function LibraryInner() {
                     fontWeight: 600,
                   }}
                   title={
-                    flatSortAsc
-                      ? '当前升序，点击改为降序'
-                      : '当前降序，点击改为升序'
+                    flatSortKey === 'created_at'
+                      ? flatSortAsc
+                        ? '当前升序，点击改为降序'
+                        : '当前降序，点击改为升序'
+                      : '点击按创建时间排序'
                   }
                   onClick={(e) => {
                     e.stopPropagation()
                     setFlatPage(0)
-                    setFlatSortAsc((v) => !v)
+                    if (flatSortKey === 'created_at') {
+                      setFlatSortAsc((v) => !v)
+                    } else {
+                      setFlatSortKey('created_at')
+                      setFlatSortAsc(false)
+                    }
                   }}
                 >
-                  创建时间 {flatSortAsc ? '↑' : '↓'}
+                  创建时间
+                  {flatSortKey === 'created_at'
+                    ? flatSortAsc
+                      ? ' ↑'
+                      : ' ↓'
+                    : ''}
                 </button>
               </th>
               <th>创建人</th>

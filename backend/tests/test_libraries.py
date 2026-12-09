@@ -386,3 +386,47 @@ def test_flat_libraries_paginated_search_sort() -> None:
         assert desc.status_code == 200
         names_desc = [x["name"] for x in desc.json()["items"]]
         assert names_asc == list(reversed(names_desc))
+
+        scoped = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={
+                "flat": "true",
+                "parent_id": root_id,
+                "limit": 60,
+                "offset": 0,
+            },
+            headers=_h("flat1"),
+        )
+        assert scoped.status_code == 200
+        sbody = scoped.json()
+        assert sbody["total"] == 1
+        assert sbody["items"][0]["name"] == "划痕样本"
+        assert sbody["items"][0]["id"] != root_id
+
+        by_path = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={
+                "flat": "true",
+                "sort": "path_asc",
+                "limit": 60,
+                "offset": 0,
+            },
+            headers=_h("flat1"),
+        )
+        assert by_path.status_code == 200
+        paths = [x["path"] for x in by_path.json()["items"]]
+        assert paths == sorted(paths)
+
+        by_name = client.get(
+            f"/api/v1/projects/{pid}/libraries",
+            params={
+                "flat": "true",
+                "sort": "name_desc",
+                "limit": 60,
+                "offset": 0,
+            },
+            headers=_h("flat1"),
+        )
+        assert by_name.status_code == 200
+        names = [x["name"] for x in by_name.json()["items"]]
+        assert names == sorted(names, reverse=True)

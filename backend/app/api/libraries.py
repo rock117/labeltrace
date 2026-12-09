@@ -200,7 +200,10 @@ def list_libraries(
     flat: Annotated[
         bool,
         Query(
-            description="True 时打平列出项目内素材库（分页）；忽略 parent_id",
+            description=(
+                "True 时打平分页列出子树：parent_id 为空=项目顶层下全部；"
+                "有 parent_id=该库路径下的子孙（不含自身）"
+            ),
         ),
     ] = False,
     q: Annotated[
@@ -208,14 +211,27 @@ def list_libraries(
         Query(description="仅 flat=true：按名称或 path 模糊筛选（大小写不敏感）"),
     ] = None,
     sort: Annotated[
-        Literal["created_at_asc", "created_at_desc"],
-        Query(description="仅 flat=true：按创建时间排序"),
+        Literal[
+            "created_at_asc",
+            "created_at_desc",
+            "name_asc",
+            "name_desc",
+            "path_asc",
+            "path_desc",
+        ],
+        Query(description="仅 flat=true：按创建时间 / 名称 / 路径排序"),
     ] = "created_at_desc",
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[LibraryOut] | LibraryPage:
     stmt = select(Library).where(Library.project_id == project_id)
     if flat:
+        if parent_id is not None:
+            parent = db.get(Library, parent_id)
+            if parent is None or parent.project_id != project_id:
+                raise NotFoundError("素材库不存在")
+            # 仅当前目录子孙（path 前缀）；不含自身、不含兄弟树
+            stmt = stmt.where(Library.path.startswith(f"{parent.path}/"))
         term = (q or "").strip()
         if term:
             pattern = f"%{term}%"
@@ -225,16 +241,27 @@ def list_libraries(
         total = int(
             db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         )
-        created_order = (
-            Library.created_at.asc().nulls_last()
-            if sort == "created_at_asc"
-            else Library.created_at.desc().nulls_last()
-        )
-        stmt = (
-            stmt.order_by(created_order, Library.path, Library.name)
-            .offset(offset)
-            .limit(limit)
-        )
+        if sort == "name_asc":
+            order_by = (Library.name.asc(), Library.path.asc())
+        elif sort == "name_desc":
+            order_by = (Library.name.desc(), Library.path.asc())
+        elif sort == "path_asc":
+            order_by = (Library.path.asc(), Library.name.asc())
+        elif sort == "path_desc":
+            order_by = (Library.path.desc(), Library.name.asc())
+        elif sort == "created_at_asc":
+            order_by = (
+                Library.created_at.asc().nulls_last(),
+                Library.path.asc(),
+                Library.name.asc(),
+            )
+        else:
+            order_by = (
+                Library.created_at.desc().nulls_last(),
+                Library.path.asc(),
+                Library.name.asc(),
+            )
+        stmt = stmt.order_by(*order_by).offset(offset).limit(limit)
         libraries = list(db.scalars(stmt).all())
         return LibraryPage(
             items=_libraries_out(db, libraries),
