@@ -46,6 +46,7 @@ from app.services.assignment import (
 from app.services.project_classes import (
     classes_as_dicts,
     enable_all_project_classes,
+    list_project_classes,
     set_dataset_class_ids,
 )
 
@@ -143,6 +144,27 @@ class AddFromLibraryOut(BaseModel):
     existing: int = Field(..., description="本已在集中、未改写的条数")
 
 
+class PreviewShapeOut(BaseModel):
+    """成员缩略图叠加用轻量几何（绝对像素坐标）。"""
+
+    type: str
+    class_id: UUID = Field(alias="classId")
+    class_name: str | None = Field(default=None, alias="className")
+    color: str | None = None
+    bbox: list[float] | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+class ClassCountOut(BaseModel):
+    class_id: UUID = Field(alias="classId")
+    name: str
+    color: str | None = None
+    count: int
+
+    model_config = {"populate_by_name": True}
+
+
 class DatasetAssetOut(BaseModel):
     asset_id: UUID
     split: str
@@ -153,6 +175,7 @@ class DatasetAssetOut(BaseModel):
     assignee_username: str | None = None
     has_assist_suggestion: bool = False
     assist_accepted: bool = False
+    preview_shapes: list[PreviewShapeOut] = Field(default_factory=list)
 
 
 class DatasetMemberStatusCounts(BaseModel):
@@ -173,6 +196,7 @@ class DatasetAssetsPage(BaseModel):
     limit: int
     offset: int
     status_counts: DatasetMemberStatusCounts
+    class_counts: list[ClassCountOut] = Field(default_factory=list)
 
 
 class AddExtractFramesIn(BaseModel):
@@ -200,6 +224,152 @@ class AssignmentsIn(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+_PREVIEW_SHAPE_CAP = 30
+
+
+def _bbox_from_item(item: dict) -> list[float] | None:
+    """从 shape 抽出预览用轴对齐 bbox；无几何则 None。"""
+    t = item.get("type")
+    if t == "rect":
+        raw = item.get("bbox")
+        if not isinstance(raw, (list, tuple)) or len(raw) < 4:
+            return None
+        try:
+            return [float(raw[0]), float(raw[1]), float(raw[2]), float(raw[3])]
+        except (TypeError, ValueError):
+            return None
+    if t == "obb":
+        try:
+            cx, cy = float(item["cx"]), float(item["cy"])
+            w, h = float(item["w"]), float(item["h"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]
+    if t == "polygon":
+        pts = item.get("points")
+        if not isinstance(pts, list) or len(pts) < 2:
+            return None
+        xs: list[float] = []
+        ys: list[float] = []
+        for p in pts:
+            if not isinstance(p, (list, tuple)) or len(p) < 2:
+                continue
+            try:
+                xs.append(float(p[0]))
+                ys.append(float(p[1]))
+            except (TypeError, ValueError):
+                continue
+        if not xs:
+            return None
+        return [min(xs), min(ys), max(xs), max(ys)]
+    if t == "keypoint":
+        pts = item.get("points")
+        if not isinstance(pts, list) or not pts:
+            return None
+        xs = []
+        ys = []
+        for p in pts:
+            if not isinstance(p, dict):
+                continue
+            try:
+                xs.append(float(p["x"]))
+                ys.append(float(p["y"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if not xs:
+            return None
+        pad = 4.0
+        return [min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad]
+    if t == "mask":
+        strokes = item.get("strokes")
+        if not isinstance(strokes, list):
+            return None
+        xs = []
+        ys = []
+        for stroke in strokes:
+            if not isinstance(stroke, dict):
+                continue
+            for p in stroke.get("points") or []:
+                if not isinstance(p, (list, tuple)) or len(p) < 2:
+                    continue
+                try:
+                    xs.append(float(p[0]))
+                    ys.append(float(p[1]))
+                except (TypeError, ValueError):
+                    continue
+        if not xs:
+            return None
+        return [min(xs), min(ys), max(xs), max(ys)]
+    return None
+
+
+def _preview_shapes_from_items(
+    items: list,
+    *,
+    class_meta: dict[str, tuple[str, str | None]],
+    cap: int = _PREVIEW_SHAPE_CAP,
+) -> list[PreviewShapeOut]:
+    out: list[PreviewShapeOut] = []
+    for raw in items:
+        if len(out) >= cap:
+            break
+        if not isinstance(raw, dict):
+            continue
+        cid = raw.get("classId")
+        if not cid:
+            continue
+        sid = str(cid)
+        try:
+            uid = UUID(sid)
+        except (TypeError, ValueError):
+            continue
+        name, color = class_meta.get(sid, (None, None))
+        stype = str(raw.get("type") or "rect")
+        bbox = _bbox_from_item(raw)
+        out.append(
+            PreviewShapeOut(
+                type=stype,
+                class_id=uid,
+                class_name=name,
+                color=color,
+                bbox=bbox,
+            )
+        )
+    return out
+
+
+def _count_class_instances(
+    items_by_asset: dict[UUID, list],
+    asset_ids: list[UUID],
+    *,
+    class_meta: dict[str, tuple[str, str | None]],
+) -> list[ClassCountOut]:
+    tallies: dict[str, int] = {}
+    for aid in asset_ids:
+        for raw in items_by_asset.get(aid) or []:
+            if not isinstance(raw, dict):
+                continue
+            cid = raw.get("classId")
+            if not cid:
+                continue
+            sid = str(cid)
+            tallies[sid] = tallies.get(sid, 0) + 1
+    ranked = sorted(tallies.items(), key=lambda kv: (-kv[1], kv[0]))
+    out: list[ClassCountOut] = []
+    for sid, n in ranked:
+        if n <= 0:
+            continue
+        name, color = class_meta.get(sid, (sid, None))
+        try:
+            uid = UUID(sid)
+        except (TypeError, ValueError):
+            continue
+        out.append(
+            ClassCountOut(class_id=uid, name=name or sid, color=color, count=n)
+        )
+    return out
+
+
 def _asset_out(
     asset_id: UUID,
     split: str,
@@ -211,6 +381,7 @@ def _asset_out(
     assignee_username: str | None = None,
     has_assist_suggestion: bool = False,
     assist_accepted: bool = False,
+    preview_shapes: list[PreviewShapeOut] | None = None,
 ) -> DatasetAssetOut:
     return DatasetAssetOut(
         asset_id=asset_id,
@@ -222,6 +393,7 @@ def _asset_out(
         assignee_username=assignee_username,
         has_assist_suggestion=has_assist_suggestion,
         assist_accepted=assist_accepted,
+        preview_shapes=list(preview_shapes or []),
     )
 
 
@@ -940,6 +1112,7 @@ def list_members(
     ] = None,
     extract_job_id: Annotated[UUID | None, Query()] = None,
     import_id: Annotated[UUID | None, Query()] = None,
+    class_id: Annotated[UUID | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
     focus_asset_id: Annotated[UUID | None, Query()] = None,
@@ -950,6 +1123,7 @@ def list_members(
     source_kind / extract_job_id / import_id：按素材来源筛选（显式字段，不猜测）。
     assist: suggestion=当前有未处理建议；accepted=曾接受过 AI。
     ann_status=ready_empty：就绪且 shapes.items 为空（无目标）。
+    class_id：仅保留工作区标注 shapes 中至少含该 classId 的成员；与其它筛选 AND 联合。
     若传 focus_asset_id，则忽略传入的 offset，改为返回包含该素材的那一页。
     """
     ds = db.get(Dataset, dataset_id)
@@ -992,6 +1166,7 @@ def list_members(
     rows = list(db.scalars(q).all())
     asset_ids = [r.asset_id for r in rows]
     status_map: dict[UUID, tuple[str, bool]] = {}
+    items_by_asset: dict[UUID, list] = {}
     suggest_ids: set[UUID] = set()
     if asset_ids:
         for ann in db.scalars(
@@ -1001,6 +1176,9 @@ def list_members(
             )
         ).all():
             items = (ann.shapes or {}).get("items") or []
+            if not isinstance(items, list):
+                items = []
+            items_by_asset[ann.asset_id] = items
             status_map[ann.asset_id] = (ann.status or "", bool(items))
         for sug in db.scalars(
             select(AssistSuggestion).where(
@@ -1010,6 +1188,15 @@ def list_members(
         ).all():
             if sug.items:
                 suggest_ids.add(sug.asset_id)
+
+    class_meta = {
+        str(c.id): (c.name, c.color)
+        for c in list_project_classes(db, ds.project_id)
+    }
+    # 类别计数：可见成员（mine/分配/来源）上的实例数，不受 ann_status 影响
+    class_counts = _count_class_instances(
+        items_by_asset, asset_ids, class_meta=class_meta
+    )
 
     # 旧客户端 submitted ≡ ready
     want = "ready" if ann_status == "submitted" else ann_status
@@ -1056,6 +1243,14 @@ def list_members(
             continue
         if assist_want == "accepted" and not accepted:
             continue
+        if class_id is not None:
+            want_cid = str(class_id)
+            items = items_by_asset.get(r.asset_id) or []
+            if not any(
+                isinstance(it, dict) and str(it.get("classId") or "") == want_cid
+                for it in items
+            ):
+                continue
         built.append((r, st, has_sug, accepted))
 
     total = len(built)
@@ -1080,6 +1275,10 @@ def list_members(
         asset = db.get(Asset, r.asset_id)
         if asset is None:
             continue
+        preview = _preview_shapes_from_items(
+            items_by_asset.get(r.asset_id) or [],
+            class_meta=class_meta,
+        )
         out.append(
             _asset_out(
                 r.asset_id,
@@ -1093,6 +1292,7 @@ def list_members(
                 else None,
                 has_assist_suggestion=has_sug,
                 assist_accepted=accepted,
+                preview_shapes=preview,
             )
         )
     return DatasetAssetsPage(
@@ -1101,6 +1301,7 @@ def list_members(
         limit=limit,
         offset=page_offset,
         status_counts=counts,
+        class_counts=class_counts,
     )
 
 

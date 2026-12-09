@@ -9,6 +9,7 @@ import type {
   Dataset,
   DatasetAsset,
   DatasetAssetsPage,
+  DatasetClassCount,
   DatasetClassesPutResult,
   DatasetMemberStatusCounts,
   Library,
@@ -37,6 +38,7 @@ const LIBRARY_IMAGE_PAGE_SIZE = 60
 const MEMBER_PAGE_SIZE = 60
 const EXTRACT_JOB_PAGE_SIZE = 40
 const CLASS_PAGE_SIZE = 40
+const CLASS_COUNT_CHIP_CAP = 10
 
 type DatasetDetailTab = 'overview' | 'members' | 'add'
 
@@ -52,6 +54,7 @@ import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
 import { AuthImage } from '../components/AuthImage'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
+import { DatasetMemberThumb } from '../components/DatasetMemberThumb'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { Modal } from '../components/Modal'
 import { RequireProject } from '../components/RequireProject'
@@ -107,6 +110,8 @@ function DatasetsInner() {
   const [membersPage, setMembersPage] = useState(0)
   const [statusCounts, setStatusCounts] =
     useState<DatasetMemberStatusCounts>(EMPTY_STATUS_COUNTS)
+  const [classCounts, setClassCounts] = useState<DatasetClassCount[]>([])
+  const [classCountsExpanded, setClassCountsExpanded] = useState(false)
   const [sources, setSources] = useState<MemberSource[]>([])
   const [ingestRoots, setIngestRoots] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -140,6 +145,8 @@ function DatasetsInner() {
   const [filterAssignee, setFilterAssignee] = useState('')
   const [filterAnnStatus, setFilterAnnStatus] = useState('all')
   const [filterAssist, setFilterAssist] = useState('all')
+  /** 按标注 classId 筛选；空=全部类别 */
+  const [filterClassId, setFilterClassId] = useState('')
 
   const isOwner = projectMembers.some(
     (m) => m.user_id === me?.id && m.roles.includes('owner'),
@@ -194,6 +201,7 @@ function DatasetsInner() {
       assignee = filterAssignee,
       annStatus = filterAnnStatus,
       assist = filterAssist,
+      classId = filterClassId,
     ) => {
       const qs = new URLSearchParams()
       qs.set('limit', String(MEMBER_PAGE_SIZE))
@@ -201,6 +209,7 @@ function DatasetsInner() {
       if (assignee) qs.set('assignee', assignee)
       if (annStatus && annStatus !== 'all') qs.set('ann_status', annStatus)
       if (assist && assist !== 'all') qs.set('assist', assist)
+      if (classId) qs.set('class_id', classId)
       if (source.startsWith('extract:')) {
         qs.set('source_kind', 'extract')
         qs.set('extract_job_id', source.slice('extract:'.length))
@@ -218,7 +227,7 @@ function DatasetsInner() {
       }
       return qs
     },
-    [filterAnnStatus, filterAssist, filterAssignee, filterSource],
+    [filterAnnStatus, filterAssist, filterAssignee, filterClassId, filterSource],
   )
 
   const loadMembersPage = useCallback(
@@ -230,6 +239,7 @@ function DatasetsInner() {
         assignee?: string
         annStatus?: string
         assist?: string
+        classId?: string
       },
     ) => {
       const qs = buildMembersQuery(
@@ -238,6 +248,7 @@ function DatasetsInner() {
         overrides?.assignee ?? filterAssignee,
         overrides?.annStatus ?? filterAnnStatus,
         overrides?.assist ?? filterAssist,
+        overrides?.classId ?? filterClassId,
       )
       const page = await api<DatasetAssetsPage>(
         `/v1/datasets/${datasetId}/assets?${qs}`,
@@ -246,6 +257,7 @@ function DatasetsInner() {
       setMembersTotal(page.total)
       setMembersPage(pageIndex)
       setStatusCounts(page.status_counts ?? EMPTY_STATUS_COUNTS)
+      setClassCounts(page.class_counts ?? [])
       return page
     },
     [
@@ -253,6 +265,7 @@ function DatasetsInner() {
       filterAnnStatus,
       filterAssist,
       filterAssignee,
+      filterClassId,
       filterSource,
     ],
   )
@@ -265,10 +278,13 @@ function DatasetsInner() {
     setFilterAssignee('')
     setFilterAnnStatus('all')
     setFilterAssist('all')
+    setFilterClassId('')
     setMembers([])
     setMembersTotal(0)
     setMembersPage(0)
     setStatusCounts(EMPTY_STATUS_COUNTS)
+    setClassCounts([])
+    setClassCountsExpanded(false)
     setSources([])
     setIngestRoots([])
     setExtractJobs([])
@@ -353,15 +369,18 @@ function DatasetsInner() {
     assignee?: string
     annStatus?: string
     assist?: string
+    classId?: string
   }) => {
     const source = next.source ?? filterSource
     const assignee = next.assignee ?? filterAssignee
     const annStatus = next.annStatus ?? filterAnnStatus
     const assist = next.assist ?? filterAssist
+    const classId = next.classId ?? filterClassId
     if (next.source !== undefined) setFilterSource(next.source)
     if (next.assignee !== undefined) setFilterAssignee(next.assignee)
     if (next.annStatus !== undefined) setFilterAnnStatus(next.annStatus)
     if (next.assist !== undefined) setFilterAssist(next.assist)
+    if (next.classId !== undefined) setFilterClassId(next.classId)
     if (!active) return
     setPickedMembers(new Set())
     void run('members', async () => {
@@ -371,6 +390,7 @@ function DatasetsInner() {
           assignee,
           annStatus,
           assist,
+          classId,
         })
       } catch (e) {
         appToast.error(formatError(e))
@@ -388,6 +408,7 @@ function DatasetsInner() {
       assignee: '',
       annStatus: next.annStatus ?? 'all',
       assist: next.assist ?? 'all',
+      classId: '',
     })
   }
 
@@ -395,7 +416,8 @@ function DatasetsInner() {
     Boolean(filterSource) ||
     Boolean(filterAssignee) ||
     filterAnnStatus !== 'all' ||
-    filterAssist !== 'all'
+    filterAssist !== 'all' ||
+    Boolean(filterClassId)
 
   const reviewOn = (active?.review_mode ?? 'off') === 'on'
 
@@ -2291,6 +2313,7 @@ function DatasetsInner() {
                             assignee: '',
                             annStatus: 'all',
                             assist: 'all',
+                            classId: '',
                           })
                         }
                       >
@@ -2368,12 +2391,63 @@ function DatasetsInner() {
                     </div>
                   ) : null}
                 </div>
+                {classCounts.length > 0 ? (
+                  <div className="lt-ds-class-counts">
+                    <span className="lt-ds-class-counts-label">类别</span>
+                    {(classCountsExpanded
+                      ? classCounts
+                      : classCounts.slice(0, CLASS_COUNT_CHIP_CAP)
+                    ).map((c) => {
+                      const id = c.classId || c.class_id || c.name
+                      const active = Boolean(id) && filterClassId === id
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          className={`lt-ds-class-chip${active ? ' active' : ''}`}
+                          title={
+                            active
+                              ? `取消筛选「${c.name}」`
+                              : `只看含「${c.name}」的图片（与其它筛选联合）`
+                          }
+                          disabled={is('members')}
+                          onClick={() =>
+                            applyMemberFilters({
+                              classId: active ? '' : String(id),
+                            })
+                          }
+                        >
+                          <span
+                            className="lt-ds-class-chip-swatch"
+                            style={{
+                              background: c.color || '#0f766e',
+                            }}
+                          />
+                          <span className="lt-ds-class-chip-name">{c.name}</span>
+                          <span className="lt-ds-class-chip-count">{c.count}</span>
+                        </button>
+                      )
+                    })}
+                    {classCounts.length > CLASS_COUNT_CHIP_CAP ? (
+                      <button
+                        type="button"
+                        className="lt-btn"
+                        style={{ padding: '2px 8px', fontSize: 12 }}
+                        onClick={() => setClassCountsExpanded((v) => !v)}
+                      >
+                        {classCountsExpanded
+                          ? '收起'
+                          : `展开全部（${classCounts.length}）`}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
                 {membersTotal === 0 ? (
                   <StateBlock
                     title={hasMemberFilters ? '没有符合筛选的图片' : '空数据集'}
                     description={
                       hasMemberFilters
-                        ? '试试换状态、AI、来源或分配人，或清除筛选。'
+                        ? '试试换状态、AI、来源、分配人或类别，或清除筛选。'
                         : '到「加入图片」从抽帧任务或素材库加入图片。'
                     }
                     action={
@@ -2387,6 +2461,7 @@ function DatasetsInner() {
                               assignee: '',
                               annStatus: 'all',
                               assist: 'all',
+                              classId: '',
                             })
                           }
                         >
@@ -2450,31 +2525,32 @@ function DatasetsInner() {
                             }${m.assist_accepted ? ' · 曾接受' : ''}`}
                             onClick={() => toggleMember(m.asset_id)}
                           >
-                            <span className="lt-ds-pic-media">
-                              <AuthImage
-                                assetId={m.asset_id}
-                                alt={m.filename}
-                              />
-                              <span className="lt-ds-pic-badges">
-                                <span
-                                  className={`lt-ds-pic-status lt-ds-pic-status-${stClass}`}
-                                >
-                                  {stLabel}
+                            <DatasetMemberThumb
+                              assetId={m.asset_id}
+                              filename={m.filename}
+                              previewShapes={m.preview_shapes}
+                              badges={
+                                <span className="lt-ds-pic-badges">
+                                  <span
+                                    className={`lt-ds-pic-status lt-ds-pic-status-${stClass}`}
+                                  >
+                                    {stLabel}
+                                  </span>
+                                  {m.has_assist_suggestion ? (
+                                    <span
+                                      className="lt-ds-pic-ai lt-ds-pic-ai-sug"
+                                      title="有 AI 建议"
+                                    />
+                                  ) : null}
+                                  {m.assist_accepted ? (
+                                    <span
+                                      className="lt-ds-pic-ai lt-ds-pic-ai-acc"
+                                      title="曾接受 AI"
+                                    />
+                                  ) : null}
                                 </span>
-                                {m.has_assist_suggestion ? (
-                                  <span
-                                    className="lt-ds-pic-ai lt-ds-pic-ai-sug"
-                                    title="有 AI 建议"
-                                  />
-                                ) : null}
-                                {m.assist_accepted ? (
-                                  <span
-                                    className="lt-ds-pic-ai lt-ds-pic-ai-acc"
-                                    title="曾接受 AI"
-                                  />
-                                ) : null}
-                              </span>
-                            </span>
+                              }
+                            />
                             <span className="lt-ds-pic-caption">
                               <span
                                 className="lt-ds-pic-name"

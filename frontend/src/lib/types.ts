@@ -226,6 +226,25 @@ export type DatasetClassesPutResult = Dataset & {
   skippedDisableNames?: string[]
 }
 
+/** 成员缩略图叠加用轻量几何 */
+export type DatasetPreviewShape = {
+  type: string
+  classId?: string
+  class_id?: string
+  className?: string | null
+  class_name?: string | null
+  color?: string | null
+  bbox?: number[] | null
+}
+
+export type DatasetClassCount = {
+  classId?: string
+  class_id?: string
+  name: string
+  color?: string | null
+  count: number
+}
+
 export type DatasetAsset = {
   asset_id: string
   split: string
@@ -239,6 +258,8 @@ export type DatasetAsset = {
   has_assist_suggestion?: boolean
   /** 曾接受过至少一条 AI 建议 */
   assist_accepted?: boolean
+  /** 本页叠加预览（服务端从标注抽取） */
+  preview_shapes?: DatasetPreviewShape[]
 }
 
 export type DatasetMemberStatusCounts = {
@@ -261,6 +282,8 @@ export type DatasetAssetsPage = {
   limit: number
   offset: number
   status_counts: DatasetMemberStatusCounts
+  /** 可见成员上的类别实例计数（count>0）；按 count 降序 */
+  class_counts?: DatasetClassCount[]
 }
 
 export type TaggedAssetsPage = {

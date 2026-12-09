@@ -413,7 +413,7 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | PUT | `/datasets/{datasetId}/classes` | `{ classIds: uuid[] }` 按顺序启用词表子集；请求停用但仍被本集标注引用的类别保留启用，响应含 `skippedDisableClassIds` / `skippedDisableNames`；其余按请求应用（200） |
 | PATCH | `/datasets/{datasetId}` | 可改 `name` 和/或 `enabledAnnotationTypes` |
 | PUT | `/datasets/{datasetId}/annotation-types` | `{ enabledAnnotationTypes }` 单独改启用类型（停用仍被引用 → 409） |
-| GET | `/datasets/{datasetId}/assets` | 成员分页：`limit`/`offset`/`total`；可选 `mine`、`ann_status=all\|none\|draft\|in_review\|ready`（旧 `submitted` 作 `ready` 别名）；纯 annotator 默认只见自己的；可附 `status_counts`（含 `ready` / `in_review`） |
+| GET | `/datasets/{datasetId}/assets` | 成员分页：`limit`/`offset`/`total`；可选 `mine`、`ann_status`、`class_id`（标注含该类，与其它筛选 AND）；纯 annotator 默认只见自己的；`status_counts`；本页 `preview_shapes`；`class_counts`（可见成员实例数 count>0 降序，不受 `class_id` 影响） |
 | POST/DELETE/PATCH | `/datasets/{datasetId}/assets...` | 加入/移出/改 split 或 `assigneeUserId`（PATCH 分配仅 owner） |
 | POST | `/datasets/{datasetId}/assignments` | `{ assetIds, assigneeUserId|null }` 批量分配/清空（仅 owner） |
 | PUT | `/datasets/{datasetId}/assets/{assetId}/annotation` | shapes 每项必含 `type`；按启用类型 + Registry 校验 |
