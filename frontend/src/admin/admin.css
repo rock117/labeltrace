@@ -187,6 +187,60 @@
   white-space: nowrap;
 }
 
+.lt-admin-config-edit {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 640px;
+}
+
+.lt-admin-config-edit-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lt-admin-config-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lt-admin-config-path {
+  font-family: var(--lt-font-mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.lt-admin-config-path-input {
+  width: 100%;
+  font-family: var(--lt-font-mono);
+  font-size: 12px;
+}
+
+.lt-admin-config-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lt-admin-config-status {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.lt-admin-config-status.ok {
+  color: var(--lt-success, #15803d);
+}
+
+.lt-admin-config-status.bad {
+  color: var(--lt-danger, #b91c1c);
+}
+
 .lt-admin-content {
   padding: 1.25rem 1.5rem 2rem;
   overflow: auto;

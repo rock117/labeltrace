@@ -1,4 +1,4 @@
-"""平台超管：生效配置只读视图（env + DB），密钥脱敏。"""
+"""平台超管：生效配置视图（env + DB），密钥脱敏；服务器入库白名单可写库。"""
 
 from __future__ import annotations
 
@@ -12,8 +12,19 @@ from app.api.admin import require_platform_admin
 from app.auth.approval import registration_requires_approval
 from app.auth.deps import CurrentUser
 from app.core.config import get_settings
+from app.core.errors import NotFoundError
+from app.core.logging import get_logger
 from app.db.session import get_db
-from app.services.ingest import parse_allow_roots
+from app.models.system_setting import SystemSetting
+from app.services.ingest import (
+    effective_ingest_allow_roots_raw,
+    join_allow_roots,
+    probe_allow_root,
+    require_usable_allow_root,
+    split_allow_roots_text,
+)
+
+logger = get_logger("labeltrace.api.admin_config")
 
 router = APIRouter(prefix="/admin/config", tags=["admin-config"])
 
@@ -108,31 +119,58 @@ def _account_section(db: Session) -> ConfigSectionOut:
     )
 
 
-def _ingest_section() -> ConfigSectionOut:
-    s = get_settings()
-    roots = [str(p) for p in parse_allow_roots(s.ingest_allow_roots)]
+def _settings_row(db: Session) -> SystemSetting:
+    row = db.get(SystemSetting, 1)
+    if row is None:
+        raise NotFoundError("系统设置不存在")
+    return row
+
+
+class IngestRootStatusOut(BaseModel):
+    path: str
+    ok: bool
+    exists: bool
+    is_dir: bool
+    readable: bool
+    message: str
+
+
+def _probe_items(roots: list[str]) -> list[IngestRootStatusOut]:
+    return [IngestRootStatusOut(**probe_allow_root(p)) for p in roots]
+
+
+def _ingest_section(db: Session) -> ConfigSectionOut:
+    raw, source = effective_ingest_allow_roots_raw(db)
+    roots = split_allow_roots_text(raw)
+    items = _probe_items(roots)
     return ConfigSectionOut(
         id="ingest",
         title="服务器入库",
         description=(
             "控制素材库 / 数据集「从服务器目录加载」可访问的本机路径范围。"
             "仅白名单内的目录可被扫描并硬链接入库；源文件只读，不会被改写或删除。"
+            "数据库有配置时优先于环境变量。"
         ),
         fields=[
             ConfigFieldOut(
                 key="ingest_allow_roots",
                 label="白名单根目录",
-                value=roots if roots else ["（空）"],
-                source="environment",
-                hint=(
-                    "填写的加载路径必须落在下列某一根之下（含子目录）。"
-                    "用于防止误扫任意磁盘路径。"
-                    "环境变量 INGEST_ALLOW_ROOTS，多个根用 ; 分隔；空列表时页面加载会被拒绝。"
-                    "还须与 Blob 本地根在同一文件系统才能硬链接。"
-                ),
+                value=[it.model_dump() for it in items],
+                source=source,
+                editable_here=True,
             ),
         ],
     )
+
+
+class IngestAllowRootsIn(BaseModel):
+    roots: list[str] = Field(default_factory=list)
+
+
+class IngestAllowRootsOut(BaseModel):
+    items: list[IngestRootStatusOut]
+    roots: list[str]
+    source: str
 
 
 def _assist_section() -> ConfigSectionOut:
@@ -281,7 +319,7 @@ def _storage_section() -> ConfigSectionOut:
 
 SECTION_BUILDERS = {
     "account": lambda db: _account_section(db),
-    "ingest": lambda _db: _ingest_section(),
+    "ingest": lambda db: _ingest_section(db),
     "assist": lambda _db: _assist_section(),
     "jobs": lambda _db: _jobs_section(),
     "storage": lambda _db: _storage_section(),
@@ -301,6 +339,44 @@ def get_admin_config(
         SECTION_BUILDERS["storage"](db),
     ]
     return AdminConfigOut(sections=sections)
+
+
+@router.put("/ingest/allow-roots", response_model=IngestAllowRootsOut)
+def put_ingest_allow_roots(
+    body: IngestAllowRootsIn,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> IngestAllowRootsOut:
+    cleaned = [p.strip() for p in body.roots if p and str(p).strip()]
+    row = _settings_row(db)
+    prev_raw, _ = effective_ingest_allow_roots_raw(db)
+    prev = split_allow_roots_text(prev_raw)
+    prev_lower = {p.lower() for p in prev}
+    # 仅校验新增/改写路径；已有条目可保留（重启后可能失效，由状态列展示）
+    final: list[str] = []
+    seen: set[str] = set()
+    for path in cleaned:
+        key = path.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if key in prev_lower:
+            final.append(path)
+        else:
+            final.append(require_usable_allow_root(path))
+    row.ingest_allow_roots = join_allow_roots(final)
+    db.commit()
+    items = _probe_items(final)
+    logger.info(
+        "ingest_allow_roots_saved actor=%s count=%s",
+        actor.id,
+        len(final),
+    )
+    return IngestAllowRootsOut(
+        items=items,
+        roots=[it.path for it in items],
+        source="database",
+    )
 
 
 @router.get("/{section_id}", response_model=ConfigSectionOut)

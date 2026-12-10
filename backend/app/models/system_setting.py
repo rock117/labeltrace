@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Boolean, CheckConstraint, SmallInteger, text
+from sqlalchemy import Boolean, CheckConstraint, SmallInteger, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, SoftDeleteMixin
@@ -36,4 +36,13 @@ class SystemSetting(SoftDeleteMixin, Base):
         default=False,
         server_default=text("false"),
         comment="为真时新注册用户为 pending，须超管通过后才能登录；为假时注册即为 approved",
+    )
+    ingest_allow_roots: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment=(
+            "服务器入库白名单根目录；多个用 ; 分隔。"
+            "非空（含空字符串）时覆盖环境变量 INGEST_ALLOW_ROOTS；"
+            "NULL 表示未在库中配置，回退环境变量"
+        ),
     )

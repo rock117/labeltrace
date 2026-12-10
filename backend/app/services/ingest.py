@@ -54,19 +54,121 @@ logger = get_logger("labeltrace.ingest")
 _SKIP_DIR_NAMES = {".git", "__pycache__", ".cache", "Thumbs.db"}
 
 
-def parse_allow_roots(raw: str | None = None) -> list[Path]:
-    """解析 INGEST_ALLOW_ROOTS。Linux / Windows 统一用 `;` 分隔多个根（也接受换行）。
+def split_allow_roots_text(raw: str | None) -> list[str]:
+    """把白名单原文拆成路径字符串列表（`;` / 换行）。"""
+    normalized = (raw or "").replace("\n", ";")
+    return [p.strip() for p in normalized.split(";") if p.strip()]
 
-    例：`/data/media;/data/datasets` 或 `C:/rock;D:/data`。
-    不用 `:`，避免与 Windows 盘符冲突，并保持跨平台一致。
+
+def join_allow_roots(roots: list[str]) -> str:
+    return ";".join(p.strip() for p in roots if p and str(p).strip())
+
+
+def effective_ingest_allow_roots_raw(
+    db: Session | None = None,
+) -> tuple[str, str]:
+    """生效白名单原文与来源。
+
+    返回 ``(raw, source)``：``source`` 为 ``database`` 或 ``environment``。
+    库中 ``system_settings.ingest_allow_roots`` 非 NULL 时覆盖环境变量。
     """
-    text = raw if raw is not None else get_settings().ingest_allow_roots
-    normalized = (text or "").replace("\n", ";")
-    chunks = [p.strip() for p in normalized.split(";") if p.strip()]
-    return [Path(s).expanduser() for s in chunks]
+    if db is not None:
+        from app.models.system_setting import SystemSetting
+
+        row = db.get(SystemSetting, 1)
+        if row is not None and row.ingest_allow_roots is not None:
+            return row.ingest_allow_roots, "database"
+    return get_settings().ingest_allow_roots or "", "environment"
 
 
-def resolve_allowed_dir(raw: str, *, allow_roots: list[Path] | None = None) -> Path:
+def parse_allow_roots(
+    raw: str | None = None,
+    *,
+    db: Session | None = None,
+) -> list[Path]:
+    """解析入库白名单根。Linux / Windows 统一用 `;` 分隔（也接受换行）。
+
+    ``raw`` 显式传入时只解析该字符串；否则按「库优先，否则环境变量」取生效值。
+    """
+    if raw is not None:
+        text = raw
+    else:
+        text, _ = effective_ingest_allow_roots_raw(db)
+    return [Path(s).expanduser() for s in split_allow_roots_text(text)]
+
+
+def probe_allow_root(path_str: str) -> dict[str, Any]:
+    """探测白名单根是否可用（存在、为目录、可读/可遍历）。不抛业务异常。"""
+    raw = (path_str or "").strip()
+    out: dict[str, Any] = {
+        "path": raw,
+        "ok": False,
+        "exists": False,
+        "is_dir": False,
+        "readable": False,
+        "message": "",
+    }
+    if not raw:
+        out["message"] = "路径为空"
+        return out
+    path = Path(raw).expanduser()
+    try:
+        resolved = path.resolve(strict=False)
+    except OSError as e:
+        out["message"] = f"无法解析路径：{e}"
+        return out
+    out["path"] = str(resolved)
+    try:
+        exists = resolved.exists()
+    except OSError as e:
+        out["message"] = f"无法检查是否存在：{e}"
+        return out
+    out["exists"] = exists
+    if not exists:
+        out["message"] = "目录不存在"
+        return out
+    try:
+        is_dir = resolved.is_dir()
+    except OSError as e:
+        out["message"] = f"无法判断是否为目录：{e}"
+        return out
+    out["is_dir"] = is_dir
+    if not is_dir:
+        out["message"] = "不是目录"
+        return out
+    try:
+        readable = os.access(resolved, os.R_OK)
+        # Unix 进目录需要 X；Windows 上对目录通常恒为 True
+        traversable = os.access(resolved, os.X_OK)
+    except OSError as e:
+        out["message"] = f"无法检查权限：{e}"
+        return out
+    out["readable"] = bool(readable and traversable)
+    if not readable:
+        out["message"] = "不可读"
+        return out
+    if not traversable:
+        out["message"] = "不可进入（缺少遍历权限）"
+        return out
+    out["ok"] = True
+    out["message"] = "可用"
+    return out
+
+
+def require_usable_allow_root(path_str: str) -> str:
+    """校验路径可作为白名单根；通过则返回规范化绝对路径字符串。"""
+    st = probe_allow_root(path_str)
+    if not st["ok"]:
+        raise ValidationAppError(f"{path_str.strip() or '（空）'}：{st['message']}")
+    return str(st["path"])
+
+
+def resolve_allowed_dir(
+    raw: str,
+    *,
+    allow_roots: list[Path] | None = None,
+    db: Session | None = None,
+) -> Path:
     if not raw or not str(raw).strip():
         raise ValidationAppError("路径不能为空")
     path = Path(str(raw).strip()).expanduser()
@@ -76,10 +178,14 @@ def resolve_allowed_dir(raw: str, *, allow_roots: list[Path] | None = None) -> P
         raise ValidationAppError(f"路径不存在: {path}") from e
     if not resolved.is_dir():
         raise ValidationAppError(f"不是目录: {resolved}")
-    roots = allow_roots if allow_roots is not None else parse_allow_roots()
+    roots = (
+        allow_roots
+        if allow_roots is not None
+        else parse_allow_roots(db=db)
+    )
     if not roots:
         raise ValidationAppError(
-            "未配置 INGEST_ALLOW_ROOTS，无法从页面加载服务器目录"
+            "未配置入库白名单根目录，无法从页面加载服务器目录"
         )
     for root in roots:
         try:
@@ -473,7 +579,7 @@ def create_ingest_run(
     if busy is not None:
         raise ConflictError("已有加载任务进行中，请等待完成后再跑（可重复加载以更新）")
 
-    allow = parse_allow_roots()
+    allow = parse_allow_roots(db=db)
     media_resolved = resolve_allowed_dir(media, allow_roots=allow) if media else None
     yolo_resolved = resolve_allowed_dir(yolo, allow_roots=allow) if yolo else None
 
