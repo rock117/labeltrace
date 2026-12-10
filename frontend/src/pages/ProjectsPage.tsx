@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useProjectPath } from '../hooks/useProjectPath'
 import { projectPath } from '../lib/projectRoutes'
 import { api } from '../lib/api'
 import { logWarn } from '../lib/log'
@@ -46,7 +45,6 @@ function toggleRole(roles: ProjectRole[], role: ProjectRole): ProjectRole[] {
 }
 
 export function ProjectsPage() {
-  const pp = useProjectPath()
   const navigate = useNavigate()
   const setProject = useAppStore((s) => s.setProject)
   const projectId = useAppStore((s) => s.projectId)

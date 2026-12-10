@@ -206,7 +206,7 @@ function VideoClassifyInner() {
         if (ok) setLibraryId(stored)
         else if (libs[0]) {
           setLibraryId(libs[0].id)
-          setStoredLibrary(libs[0].id, libs[0].name)
+          setStoredLibrary({ id: libs[0].id, name: libs[0].name })
         } else setLibraryId(null)
       } catch (err) {
         if (!cancelled) {
@@ -238,7 +238,7 @@ function VideoClassifyInner() {
         setVideos(page.items)
         setVideosTotal(page.total)
         const lib = libraries.find((l) => l.id === libraryId)
-        if (lib) setStoredLibrary(lib.id, lib.name)
+        if (lib) setStoredLibrary({ id: lib.id, name: lib.name })
       } catch (err) {
         if (!cancelled) {
           logError('video_classify_videos_failed', err, { libraryId })
@@ -262,7 +262,7 @@ function VideoClassifyInner() {
     const fromList = videos.find((v) => v.id === videoParam)
     if (fromList) {
       setVideo(fromList)
-      setStoredLibraryVideo(fromList.id, fromList.filename)
+      setStoredLibraryVideo({ id: fromList.id, name: fromList.filename })
       setDurationMs(fromList.duration_ms ?? 0)
       return
     }
@@ -277,7 +277,7 @@ function VideoClassifyInner() {
           return
         }
         setVideo(a)
-        setStoredLibraryVideo(a.id, a.filename)
+        setStoredLibraryVideo({ id: a.id, name: a.filename })
         setDurationMs(a.duration_ms ?? 0)
       } catch (err) {
         if (!cancelled) {
@@ -740,7 +740,7 @@ function VideoClassifyInner() {
                 setLibraryId(id)
                 setVideosPage(0)
                 const lib = libraries.find((l) => l.id === id)
-                if (lib) setStoredLibrary(lib.id, lib.name)
+                if (lib) setStoredLibrary({ id: lib.id, name: lib.name })
               }}
             >
               {libraries.length === 0 ? (

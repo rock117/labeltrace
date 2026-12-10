@@ -1038,10 +1038,9 @@ function DatasetsInner() {
   /** 分批 POST，避免一次塞满超大 body；已在集中的由后端原样返回。 */
   const postLibraryAssetIds = async (datasetId: string, ids: string[]) => {
     const chunk = 200
-    let last: DatasetAsset[] = []
     for (let i = 0; i < ids.length; i += chunk) {
       const slice = ids.slice(i, i + chunk)
-      last = await api<DatasetAsset[]>(`/v1/datasets/${datasetId}/assets`, {
+      await api<DatasetAsset[]>(`/v1/datasets/${datasetId}/assets`, {
         method: 'POST',
         body: JSON.stringify({
           asset_ids: slice,
@@ -1116,7 +1115,7 @@ function DatasetsInner() {
     const ok = await appConfirm({
       title: '全部加入',
       description: `将「${libraries.find((l) => l.id === libraryId)?.path ?? '当前库'}」中共 ${libraryImageTotal} 张图片全部加入本数据集？已在集中的保持不变。由服务端扫描该库。`,
-      confirmText: '全部加入',
+      confirmLabel: '全部加入',
     })
     if (!ok) return
     await run('add-library-all', async () => {

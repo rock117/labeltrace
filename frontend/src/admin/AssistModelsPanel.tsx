@@ -17,6 +17,7 @@ type AssistModelRow = {
   weight_url: string | null
   description: string | null
   source: string
+  xal_type: string | null
   enabled: boolean
   is_default: boolean
   downloadable: boolean
