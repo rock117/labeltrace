@@ -107,7 +107,10 @@ def test_resolve_kind_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         get_settings.cache_clear()
 
 
-def test_resolve_env_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_empty_catalog_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """目录无默认启用项时明确报错，不再回退 ASSIST_* ENV。"""
     monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path))
     monkeypatch.setenv("ASSIST_DETECT_MODEL_ID", "envyolo")
     monkeypatch.setenv("ASSIST_DETECT_WEIGHT_PATH", "")
@@ -116,7 +119,7 @@ def test_resolve_env_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     from sqlalchemy import update
 
     get_settings.cache_clear()
-    wt = _touch(tmp_path / "envyolo.pt")
+    _touch(tmp_path / "envyolo.pt")
     db = _db()
     try:
         # 仅清默认标记，避免误伤开发库里用户已启用的目录项
@@ -126,10 +129,8 @@ def test_resolve_env_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             .values(is_default=False)
         )
         db.commit()
-        resolved = resolve_assist_weight(db, kind="detect", model_id=None)
-        assert resolved.catalog_id is None
-        assert resolved.model_id == "envyolo"
-        assert resolved.detect_path == wt.resolve()
+        with pytest.raises(ValidationAppError, match="模型管理"):
+            resolve_assist_weight(db, kind="detect", model_id=None)
     finally:
         db.close()
         get_settings.cache_clear()

@@ -44,7 +44,7 @@
 - **THEN** 请求失败，目录不变
 
 ### Requirement: 后台模型管理入口
-独立后台 MUST 提供「模型管理」页（超管），含「模型列表」「添加模型」两页签：列表仅展示目录项（`source` 为 upload / ml_model / preset），含名称、类型、路径、创建时间、描述、启用，并可编辑描述/启用/默认与软删；MUST NOT 把环境兜底权重或仅 path 登记项铺进该列表。添加 MUST 支持官方预设一键安装、上传权重、或从跨项目 ready 模型库勾选引入（MUST NOT 以粘贴 UUID / 手工填服务器路径为主路径）。标注台智能标注可选模型 MUST 与本目录已启用项一致。非超管 MUST 不可见写入口。
+独立后台 MUST 提供「模型管理」页（超管），含「模型列表」「添加模型」两页签：列表仅展示目录项（`source` 为 upload / ml_model / preset），含名称、类型、路径、创建时间、描述、启用，并可编辑描述/启用/默认与软删；MUST NOT 把仅 path/ENV 运维参数项铺进该列表。添加 MUST 支持官方预设一键安装、上传权重、或从跨项目 ready 模型库勾选引入（MUST NOT 以粘贴 UUID / 手工填服务器路径为主路径）。标注台智能标注可选模型 MUST 与本目录已启用项一致；目录为空时推理 MUST 明确报错。非超管 MUST 不可见写入口。
 
 #### Scenario: 超管打开模型管理
 - **WHEN** 平台超管进入后台模型管理
@@ -52,7 +52,7 @@
 
 #### Scenario: 从模型库勾选引入
 - **WHEN** 超管打开「从模型库选择」并看到应用内 ready 且含权重的模型列表，勾选一项后提交
-- **THEN** 系统登记 `source=ml_model` 的目录项且标注台可选（slug 可自动生成）；列表 MUST 来自项目 `ml_models`，MUST NOT 与环境兜底权重混列为同一来源
+- **THEN** 系统登记 `source=ml_model` 的目录项且标注台可选（slug 可自动生成）；列表 MUST 来自项目 `ml_models`，MUST NOT 与运维 ENV 权重混列为同一来源
 
 ### Requirement: 官方预设一键安装
 平台超管 MUST 能从服务端维护的官方预设列表浏览 X-AnyLabeling 同源模型动物园（固定有界 JSON，按 `provider` 分组；含 `runnable` 标记）。对 **runnable** 项 MUST 能入队后台任务（`job_type=assist_preset_install`，`mode=install`）下载权重并登记为启用的辅助模型目录项（`source=preset`）；任务成功后标注台 MUST 可选用（enabled=true）。对尚未接入推理的项 MUST 仍展示下载 URL，并 MUST 支持入队仅下载（`mode=download`）或复制地址；MUST NOT 将其登记为可跑目录项。重复安装同 slug MUST 在入队前拒绝。下载为长 IO，MUST 由 Job worker 执行且不跨长 IO 持有 HTTP Depends 会话；进度 MUST 可在后台「任务」查看，并可取消（文件间隙协作取消）。

@@ -10,7 +10,7 @@ See proposal.md — Why。现网 AI 辅助已由 `ai-assist-annotate` 落地：�
 
 - 表驱动的平台辅助模型目录 + 超管 CRUD UI
 - 标注台按 kind 下拉；API 落实 `modelId`
-- 目录空时行为与现网 `ASSIST_*` 兜底兼容
+- 目录空时明确报错，须后台配置启用模型（不再 ENV 冷启动兜底）
 
 **Non-Goals**
 
@@ -44,7 +44,7 @@ GET /v1/assist-models?kind=detect|segment   → 仅 enabled
 POST .../assist/suggest-image|suggest-click|batch  + modelId?
 ```
 
-解析顺序：`modelId` → 目录启用项 → kind 默认 → `ASSIST_*` 环境。
+解析顺序：`modelId` → 目录启用项 → kind 默认；目录无可用项则 Validation 错误（不回退 `ASSIST_*`）。
 
 ### D3. 推理接线
 
@@ -67,9 +67,9 @@ POST .../assist/suggest-image|suggest-click|batch  + modelId?
 
 ## Migration Plan
 
-1. Alembic 建表；可选 seed 一条把当前 `ASSIST_DETECT_*` 写成默认 detect（若路径存在）  
-2. 部署后超管可改目录；无行时 ENV 兜底不变  
-3. 回滚：停用 Admin/标注下拉；推理忽略 modelId 只走 ENV
+1. Alembic 建表；可选一次性脚本把当前 `ASSIST_DETECT_*` 导入为默认 detect（若路径存在）  
+2. 部署后超管须在「模型管理」启用模型；目录空则推理明确报错  
+3. 回滚：恢复旧解析链（含 ENV）需改代码回退，非配置开关
 
 ## Open Questions
 

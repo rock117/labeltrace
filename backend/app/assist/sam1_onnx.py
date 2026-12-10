@@ -14,7 +14,7 @@ import numpy as np
 from app.assist.base import SegmentResult
 from app.assist.sam2_onnx import _mask_to_geometry
 from app.assist.weights import sam_decoder_path, sam_encoder_path
-from app.core.config import get_settings
+from app.services.assist_settings import effective_assist_config
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
 
@@ -28,7 +28,7 @@ def _create_session(path: Path):
         raise ValidationAppError(
             "未安装 onnxruntime，无法运行 AI 点选辅助"
         ) from e
-    device = get_settings().assist_ort_device.lower()
+    device = effective_assist_config()["assist_ort_device"]
     providers = ["CPUExecutionProvider"]
     if device in ("cuda", "gpu"):
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
@@ -86,7 +86,7 @@ class Sam1OnnxSegmentor:
     ):
         enc = encoder_path or sam_encoder_path()
         dec = decoder_path or sam_decoder_path()
-        self.model_id = model_id or get_settings().assist_sam_model_id
+        self.model_id = model_id or effective_assist_config()["assist_sam_model_id"]
         self.xal_type = (xal_type or "").strip() or "segment_anything"
         self.target_size = 1024
         # 与 X-AnyLabeling 默认一致；(H, W)

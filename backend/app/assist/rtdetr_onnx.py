@@ -9,7 +9,7 @@ import numpy as np
 
 from app.assist.base import DetectBox
 from app.assist.coco80 import COCO80
-from app.core.config import get_settings
+from app.services.assist_settings import effective_assist_config
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
 
@@ -23,7 +23,7 @@ def _ort_session(model_path: Path):
         raise ValidationAppError(
             "未安装 onnxruntime，无法运行 AI 检测辅助"
         ) from e
-    device = get_settings().assist_ort_device.lower()
+    device = effective_assist_config()["assist_ort_device"]
     providers = ["CPUExecutionProvider"]
     if device in ("cuda", "gpu"):
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]

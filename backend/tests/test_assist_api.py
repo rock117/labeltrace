@@ -53,7 +53,8 @@ def _seed_dataset(client: TestClient, user: str) -> tuple[str, str, str]:
     return ds, asset, cid
 
 
-def test_suggest_image_missing_weight_is_explicit(monkeypatch, tmp_path) -> None:
+def test_suggest_image_empty_catalog_is_explicit(monkeypatch, tmp_path) -> None:
+    """目录无启用检测模型时明确报错，不再走 ASSIST_* 权重路径。"""
     monkeypatch.setenv("ASSIST_WEIGHTS_DIR", str(tmp_path / "empty"))
     monkeypatch.setenv("ASSIST_DETECT_WEIGHT_PATH", "")
     monkeypatch.setenv("ASSIST_DETECT_MODEL_URL", "")
@@ -66,7 +67,6 @@ def test_suggest_image_missing_weight_is_explicit(monkeypatch, tmp_path) -> None
     get_settings.cache_clear()
     reset_assist_detector_cache()
     reset_yolo_detector_cache()
-    # 避免其它测试留下的目录默认项抢走 ENV 兜底路径
     db = SessionLocal()
     try:
         db.execute(
@@ -86,7 +86,7 @@ def test_suggest_image_missing_weight_is_explicit(monkeypatch, tmp_path) -> None
         )
         assert r.status_code == 422, r.text
         detail = r.json().get("detail", "")
-        assert any(x in detail for x in ("权重", "不存在", "下载")), detail
+        assert "模型管理" in detail, detail
     get_settings.cache_clear()
     reset_assist_detector_cache()
     reset_yolo_detector_cache()

@@ -12,10 +12,21 @@ from app.api.admin import require_platform_admin
 from app.auth.approval import registration_requires_approval
 from app.auth.deps import CurrentUser
 from app.core.config import get_settings
-from app.core.errors import NotFoundError
+from app.core.errors import NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.system_setting import SystemSetting
+from app.assist.detector import reset_assist_detector_cache
+from app.assist.segmentor import reset_assist_segmentor_cache
+from app.services.assist_settings import (
+    ASSIST_CONFIG_KEYS,
+    assist_field_sources,
+    dump_assist_overrides,
+    effective_assist_config,
+    env_assist_config,
+    load_assist_overrides,
+    normalize_assist_override_value,
+)
 from app.services.ingest import (
     effective_ingest_allow_roots_raw,
     join_allow_roots,
@@ -173,46 +184,73 @@ class IngestAllowRootsOut(BaseModel):
     source: str
 
 
-def _assist_section() -> ConfigSectionOut:
-    s = get_settings()
+_ASSIST_FIELD_META: list[tuple[str, str, str | None]] = [
+    (
+        "assist_weights_dir",
+        "权重目录",
+        "目录项相对路径与预设下载落盘根；推理选型走「模型管理」，此处不是冷启动兜底",
+    ),
+    (
+        "assist_detect_model_id",
+        "默认检测模型 id（运维）",
+        "仅供预设下载/运维脚本；标注台不再用此 ENV 当推理兜底",
+    ),
+    (
+        "assist_detect_weight_path",
+        "检测权重路径覆盖（运维）",
+        "运维用；空则按 model_id 在权重目录解析",
+    ),
+    (
+        "assist_sam_model_id",
+        "默认分割模型 id（运维）",
+        "仅供预设下载/运维脚本；标注台不再用此 ENV 当推理兜底",
+    ),
+    ("assist_ort_device", "推理设备", "cpu 或 cuda"),
+    ("assist_detect_model_url", "检测权重下载 URL", "本地缺失时可下载"),
+    ("assist_sam_encoder_url", "分割 encoder 下载 URL", None),
+    ("assist_sam_decoder_url", "分割 decoder 下载 URL", None),
+]
+
+
+def _assist_section(db: Session) -> ConfigSectionOut:
+    cfg = effective_assist_config(db)
+    sources = assist_field_sources(db)
+    fields = [
+        ConfigFieldOut(
+            key=key,
+            label=label,
+            value=cfg.get(key, ""),
+            source=sources.get(key, "environment"),
+            editable_here=True,
+            hint=hint,
+        )
+        for key, label, hint in _ASSIST_FIELD_META
+    ]
     return ConfigSectionOut(
         id="assist",
         title="AI 辅助",
-        description="标注台 AI 辅助的环境默认值；模型目录启用项优先于此处。",
-        fields=[
-            ConfigFieldOut(
-                key="assist_weights_dir",
-                label="权重目录",
-                value=s.assist_weights_dir,
-                source="environment",
-            ),
-            ConfigFieldOut(
-                key="assist_detect_model_id",
-                label="默认检测模型 id",
-                value=s.assist_detect_model_id,
-                source="environment",
-            ),
-            ConfigFieldOut(
-                key="assist_detect_weight_path",
-                label="检测权重路径覆盖",
-                value=s.assist_detect_weight_path or "（空，按 model_id 解析）",
-                source="environment",
-            ),
-            ConfigFieldOut(
-                key="assist_sam_model_id",
-                label="默认分割模型 id",
-                value=s.assist_sam_model_id,
-                source="environment",
-            ),
-            ConfigFieldOut(
-                key="assist_ort_device",
-                label="推理设备",
-                value=s.assist_ort_device,
-                source="environment",
-                hint="cpu | cuda",
-            ),
-        ],
+        description=(
+            "推理设备、权重目录与下载 URL 等运维参数；"
+            "库内覆盖优先于 ASSIST_* 环境变量。"
+            "标注台推理只认「模型管理」已启用目录项——目录为空会明确报错，不再用此处默认 id 冷启动兜底。"
+        ),
+        fields=fields,
     )
+
+
+class AssistConfigIn(BaseModel):
+    """可只传要改的键；未传键保持库内原覆盖不变。"""
+
+    values: dict[str, str] = Field(default_factory=dict)
+
+
+class AssistFieldIn(BaseModel):
+    value: str = ""
+
+
+class AssistConfigOut(BaseModel):
+    values: dict[str, str]
+    sources: dict[str, str]
 
 
 def _jobs_section() -> ConfigSectionOut:
@@ -320,7 +358,7 @@ def _storage_section() -> ConfigSectionOut:
 SECTION_BUILDERS = {
     "account": lambda db: _account_section(db),
     "ingest": lambda db: _ingest_section(db),
-    "assist": lambda _db: _assist_section(),
+    "assist": lambda db: _assist_section(db),
     "jobs": lambda _db: _jobs_section(),
     "storage": lambda _db: _storage_section(),
 }
@@ -339,6 +377,80 @@ def get_admin_config(
         SECTION_BUILDERS["storage"](db),
     ]
     return AdminConfigOut(sections=sections)
+
+
+def _assist_config_response(db: Session) -> AssistConfigOut:
+    return AssistConfigOut(
+        values=effective_assist_config(db),
+        sources=assist_field_sources(db),
+    )
+
+
+@router.put("/assist", response_model=AssistConfigOut)
+def put_assist_config(
+    body: AssistConfigIn,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AssistConfigOut:
+    """按键合并写入库内覆盖（只改提交的键）。"""
+    overrides = dict(load_assist_overrides(db) or {})
+    for k, v in body.values.items():
+        if k not in ASSIST_CONFIG_KEYS:
+            raise ValidationAppError(f"未知配置项：{k}")
+        overrides[k] = normalize_assist_override_value(k, v)
+    row = _settings_row(db)
+    row.assist_config = dump_assist_overrides(overrides) if overrides else None
+    db.commit()
+    reset_assist_detector_cache()
+    reset_assist_segmentor_cache()
+    logger.info(
+        "assist_config_saved actor=%s keys=%s",
+        actor.id,
+        list(body.values.keys()),
+    )
+    return _assist_config_response(db)
+
+
+@router.put("/assist/{key}", response_model=AssistConfigOut)
+def put_assist_config_field(
+    key: str,
+    body: AssistFieldIn,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AssistConfigOut:
+    if key not in ASSIST_CONFIG_KEYS:
+        raise ValidationAppError(f"未知配置项：{key}")
+    overrides = dict(load_assist_overrides(db) or {})
+    overrides[key] = normalize_assist_override_value(key, body.value)
+    row = _settings_row(db)
+    row.assist_config = dump_assist_overrides(overrides)
+    db.commit()
+    reset_assist_detector_cache()
+    reset_assist_segmentor_cache()
+    logger.info("assist_config_field_saved actor=%s key=%s", actor.id, key)
+    return _assist_config_response(db)
+
+
+@router.delete("/assist/{key}", response_model=AssistConfigOut)
+def delete_assist_config_field(
+    key: str,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AssistConfigOut:
+    """删除单键库内覆盖，该键回退环境变量。"""
+    if key not in ASSIST_CONFIG_KEYS:
+        raise ValidationAppError(f"未知配置项：{key}")
+    overrides = dict(load_assist_overrides(db) or {})
+    if key not in overrides:
+        return _assist_config_response(db)
+    overrides.pop(key, None)
+    row = _settings_row(db)
+    row.assist_config = dump_assist_overrides(overrides) if overrides else None
+    db.commit()
+    reset_assist_detector_cache()
+    reset_assist_segmentor_cache()
+    logger.info("assist_config_field_cleared actor=%s key=%s", actor.id, key)
+    return _assist_config_response(db)
 
 
 @router.put("/ingest/allow-roots", response_model=IngestAllowRootsOut)

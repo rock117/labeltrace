@@ -7,13 +7,11 @@ from pathlib import Path
 
 from app.assist.base import AssistDetector
 from app.assist.rtdetr_onnx import RtDetrOnnxDetector
-from app.assist.weights import detect_weight_path
 from app.assist.yolo_cls_onnx import YoloClsOnnxDetector
 from app.assist.yolo_obb_onnx import YoloObbOnnxDetector
 from app.assist.yolo_onnx import YoloOnnxDetector, reset_yolo_detector_cache
 from app.assist.yolo_pt import YoloPtDetector, reset_yolo_pt_cache
 from app.assist.yolo_seg_onnx import YoloSegOnnxDetector
-from app.core.config import get_settings
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
 
@@ -83,11 +81,11 @@ def get_assist_detector(
     xal_type: str | None = None,
 ) -> AssistDetector:
     if weight_path is None:
-        path = detect_weight_path()
-        mid = model_id or get_settings().assist_detect_model_id
-    else:
-        path = Path(weight_path)
-        mid = model_id or path.stem
+        raise ValidationAppError(
+            "未指定检测权重路径；请先在后台「模型管理」启用检测模型"
+        )
+    path = Path(weight_path)
+    mid = model_id or path.stem
     suffix = path.suffix.lower()
     xt = (xal_type or "").strip()
     # 路由只认目录字段 xal_type；勿按文件名猜测

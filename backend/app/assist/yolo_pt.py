@@ -12,7 +12,7 @@ from app.assist.coco80 import COCO80
 from app.assist.yolo_cls_onnx import ClsPred
 from app.assist.yolo_obb_onnx import ObbBox
 from app.assist.yolo_seg_onnx import YoloSegInstance, _mask_to_polygon
-from app.core.config import get_settings
+from app.services.assist_settings import effective_assist_config
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
 
@@ -38,7 +38,7 @@ class YoloPtDetector:
         self.model_id = model_id or model_path.stem
         self.task_hint = task_hint or "yolo_pt"
         self._path = model_path
-        device = get_settings().assist_ort_device.lower()
+        device = effective_assist_config()["assist_ort_device"]
         self._device = "cuda" if device in ("cuda", "gpu") else "cpu"
         try:
             self._model = YOLO(str(model_path))

@@ -3,7 +3,7 @@
 ## 1. Schema与解析
 
 - [x] 1.1 新增 `assist_models` 模型（一文件一表 + 注释）与 Alembic 迁移（含 COMMENT、同 kind 默认唯一约束或等价保证）；`alembic upgrade head` 通过
-- [x] 1.2 实现目录解析：`modelId` → 启用项 → kind 默认 → `ASSIST_*`；无效 id 明确 Validation 错误；单测覆盖三条路径
+- [x] 1.2 实现目录解析：`modelId` → 启用项 → kind 默认；目录空明确 Validation 错误（不回退 `ASSIST_*`）；单测覆盖成功路径与空目录/无效 id
 
 ## 2. API
 
@@ -18,7 +18,7 @@
 ## 4. 前端
 
 - [x] 4.1 Admin「辅助模型」页：列表 + 新建/编辑（kind、展示名、路径、启用、默认）；仅超管可见
-- [x] 4.2 标注台：检测下拉（本图建议/批量）、分割下拉（点选）；列表空时提示配置/ENV 兜底；选型可写入 `labeltrace.project.assist`（换项目清空）
+- [x] 4.2 标注台：检测下拉（本图建议/批量）、分割下拉（点选）；列表空时提示到后台「模型管理」配置；选型可写入 `labeltrace.project.assist`（换项目清空）
 - [x] 4.3 指南补一段：超管如何登记权重路径、标注台如何选型
 
 ## 5. 验收

@@ -12,7 +12,7 @@ import numpy as np
 
 from app.assist.base import SegmentResult
 from app.assist.weights import sam_decoder_path, sam_encoder_path
-from app.core.config import get_settings
+from app.services.assist_settings import effective_assist_config
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
 
@@ -26,7 +26,7 @@ def _create_session(path: Path):
         raise ValidationAppError(
             "未安装 onnxruntime，无法运行 AI 点选辅助"
         ) from e
-    device = get_settings().assist_ort_device.lower()
+    device = effective_assist_config()["assist_ort_device"]
     providers = ["CPUExecutionProvider"]
     if device in ("cuda", "gpu"):
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
@@ -196,7 +196,7 @@ class Sam2OnnxSegmentor:
     ):
         enc = encoder_path or sam_encoder_path()
         dec = decoder_path or sam_decoder_path()
-        self.model_id = model_id or get_settings().assist_sam_model_id
+        self.model_id = model_id or effective_assist_config()["assist_sam_model_id"]
         self._encoder = _Encoder(enc)
         self._decoder = _Decoder(
             dec, (self._encoder.input_height, self._encoder.input_width)
@@ -295,7 +295,7 @@ def get_sam_segmentor(
     if encoder_path is None or decoder_path is None:
         enc = sam_encoder_path() if encoder_path is None else Path(encoder_path)
         dec = sam_decoder_path() if decoder_path is None else Path(decoder_path)
-        mid = model_id or get_settings().assist_sam_model_id
+        mid = model_id or effective_assist_config()["assist_sam_model_id"]
     else:
         enc = Path(encoder_path)
         dec = Path(decoder_path)

@@ -8,8 +8,6 @@ from pathlib import Path
 from app.assist.base import AssistSegmentor
 from app.assist.sam1_onnx import Sam1OnnxSegmentor, reset_sam1_cache
 from app.assist.sam2_onnx import Sam2OnnxSegmentor, reset_sam_cache
-from app.assist.weights import sam_decoder_path, sam_encoder_path
-from app.core.config import get_settings
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
 
@@ -69,13 +67,12 @@ def get_assist_segmentor(
     xal_type: str | None = None,
 ) -> AssistSegmentor:
     if encoder_path is None or decoder_path is None:
-        enc = sam_encoder_path() if encoder_path is None else Path(encoder_path)
-        dec = sam_decoder_path() if decoder_path is None else Path(decoder_path)
-        mid = model_id or get_settings().assist_sam_model_id
-    else:
-        enc = Path(encoder_path)
-        dec = Path(decoder_path)
-        mid = model_id or enc.stem
+        raise ValidationAppError(
+            "未指定分割权重路径；请先在后台「模型管理」启用分割模型"
+        )
+    enc = Path(encoder_path)
+    dec = Path(decoder_path)
+    mid = model_id or enc.stem
     xt = (xal_type or "").strip()
     fam = _family(xt)
     logger.debug(

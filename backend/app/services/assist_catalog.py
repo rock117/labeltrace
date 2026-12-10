@@ -1,4 +1,4 @@
-"""辅助模型目录：解析 modelId → 启用项 → kind 默认 → ASSIST_* ENV。"""
+"""辅助模型目录：解析 modelId → 启用项 → kind 默认；目录空则明确报错。"""
 
 from __future__ import annotations
 
@@ -10,13 +10,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.assist.weights import (
-    detect_weight_path,
-    resolve_weight,
-    sam_decoder_path,
-    sam_encoder_path,
-    weights_dir,
-)
+from app.assist.weights import resolve_weight, weights_dir
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
 from app.models.assist_model import AssistModel
@@ -25,18 +19,18 @@ logger = get_logger("labeltrace.assist.catalog")
 
 AssistKind = Literal["detect", "segment"]
 KINDS = frozenset({"detect", "segment"})
-# 标注台 / 后台目录：上传、项目引入、官方预设；path 与 ASSIST_* 仅作解析兜底，不进可选列表
+# 标注台 / 后台目录：上传、项目引入、官方预设；推理只认目录启用项
 CATALOG_SOURCES = frozenset({"upload", "ml_model", "preset"})
 
 
 @dataclass(frozen=True)
 class ResolvedAssistWeight:
-    """解析后的推理权重定位。"""
+    """解析后的推理权重定位（必须来自后台目录启用项）。"""
 
     catalog_id: str | None
-    """目录 UUID 字符串；ENV 兜底时为 None。"""
+    """目录 UUID 字符串。"""
     model_id: str
-    """写入建议/日志的标识（目录 id 或 ENV model id）。"""
+    """写入建议/日志的标识（目录 id）。"""
     kind: AssistKind
     display_name: str
     # detect: 单个权重文件；segment: encoder + decoder
@@ -44,7 +38,7 @@ class ResolvedAssistWeight:
     encoder_path: Path | None = None
     decoder_path: Path | None = None
     xal_type: str | None = None
-    """官方预设类型提示；upload/ENV 可空，ONNX 可按张量形状推断。"""
+    """官方预设类型提示；upload 可空，ONNX 可按张量形状推断。"""
 
 
 def _as_kind(raw: str) -> AssistKind:
@@ -230,36 +224,6 @@ def _resolve_segment_paths(row: AssistModel) -> tuple[Path, Path]:
     return enc, dec
 
 
-def _from_env(kind: AssistKind) -> ResolvedAssistWeight:
-    if kind == "detect":
-        path = detect_weight_path()
-        from app.core.config import get_settings
-
-        mid = get_settings().assist_detect_model_id
-        return ResolvedAssistWeight(
-            catalog_id=None,
-            model_id=mid,
-            kind="detect",
-            display_name=mid,
-            detect_path=path,
-            xal_type=None,
-        )
-    enc = sam_encoder_path()
-    dec = sam_decoder_path()
-    from app.core.config import get_settings
-
-    mid = get_settings().assist_sam_model_id
-    return ResolvedAssistWeight(
-        catalog_id=None,
-        model_id=mid,
-        kind="segment",
-        display_name=mid,
-        encoder_path=enc,
-        decoder_path=dec,
-        xal_type=None,
-    )
-
-
 def _from_row(row: AssistModel) -> ResolvedAssistWeight:
     kind = _as_kind(row.kind)
     cid = str(row.id)
@@ -293,8 +257,8 @@ def resolve_assist_weight(
     model_id: str | UUID | None = None,
 ) -> ResolvedAssistWeight:
     """
-    解析顺序：显式 modelId（须启用且 kind 匹配）→ 该 kind 默认启用项 → ASSIST_* ENV。
-    无效 id：ValidationAppError。
+    解析顺序：显式 modelId（须启用且 kind 匹配）→ 该 kind 默认启用项。
+    目录无可用项或无效 id：ValidationAppError（不再回退 ASSIST_* ENV）。
     """
     kind = _as_kind(kind)
     raw = str(model_id).strip() if model_id is not None else ""
@@ -334,5 +298,8 @@ def resolve_assist_weight(
             )
             raise
 
-    logger.info("assist_weight_env_fallback kind=%s", kind)
-    return _from_env(kind)
+    label = "检测" if kind == "detect" else "分割"
+    logger.warning("assist_catalog_empty kind=%s", kind)
+    raise ValidationAppError(
+        f"后台尚未配置可用的{label}模型，请到「模型管理」添加并启用后再试"
+    )

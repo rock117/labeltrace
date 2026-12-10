@@ -47,6 +47,11 @@ type IngestAllowRootsOut = {
   source: string
 }
 
+type AssistConfigOut = {
+  values: Record<string, string>
+  sources: Record<string, string>
+}
+
 const SOURCE_LABEL: Record<string, string> = {
   database: '数据库',
   environment: '环境变量',
@@ -97,6 +102,12 @@ export function ConfigPanel({ sectionId }: Props) {
   const [editingValue, setEditingValue] = useState('')
   const [adding, setAdding] = useState(false)
   const [addValue, setAddValue] = useState('')
+  const [assistDraft, setAssistDraft] = useState<Record<string, string>>({})
+  const [assistSources, setAssistSources] = useState<Record<string, string>>(
+    {},
+  )
+  const [editingAssistKey, setEditingAssistKey] = useState<string | null>(null)
+  const [assistEditValue, setAssistEditValue] = useState('')
 
   const reload = async () => {
     setLoading(true)
@@ -110,6 +121,18 @@ export function ConfigPanel({ sectionId }: Props) {
         setEditingIndex(null)
         setAdding(false)
         setAddValue('')
+      }
+      if (sectionId === 'assist') {
+        const draft: Record<string, string> = {}
+        const sources: Record<string, string> = {}
+        for (const f of row.fields) {
+          draft[f.key] = f.value == null ? '' : String(f.value)
+          sources[f.key] = f.source
+        }
+        setAssistDraft(draft)
+        setAssistSources(sources)
+        setEditingAssistKey(null)
+        setAssistEditValue('')
       }
     } catch (err) {
       logError('admin_config_section_failed', err, { sectionId })
@@ -401,6 +424,191 @@ export function ConfigPanel({ sectionId }: Props) {
           >
             添加
           </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (sectionId === 'assist') {
+    const anyBusy = section.fields.some(
+      (f) => is(`assist-edit:${f.key}`) || is(`assist-del:${f.key}`),
+    )
+
+    const saveAssistField = (key: string) =>
+      run(`assist-edit:${key}`, async () => {
+        const value = assistEditValue
+        try {
+          const out = await api<AssistConfigOut>(
+            `/v1/admin/config/assist/${encodeURIComponent(key)}`,
+            {
+              method: 'PUT',
+              body: JSON.stringify({ value }),
+            },
+          )
+          setAssistDraft(out.values)
+          setAssistSources(out.sources)
+          setEditingAssistKey(null)
+          appToast.success('已更新')
+          await reload()
+        } catch (err) {
+          logError('admin_assist_field_save_failed', err, { key })
+          appToast.error(formatError(err))
+        }
+      })
+
+    const deleteAssistField = (key: string, label: string) =>
+      run(`assist-del:${key}`, async () => {
+        const ok = await appConfirm({
+          title: '删除库内覆盖',
+          description: `确定删除「${label}」的数据库配置？该键将回退环境变量。`,
+          confirmLabel: '删除',
+          danger: true,
+        })
+        if (!ok) return
+        try {
+          const out = await api<AssistConfigOut>(
+            `/v1/admin/config/assist/${encodeURIComponent(key)}`,
+            { method: 'DELETE' },
+          )
+          setAssistDraft(out.values)
+          setAssistSources(out.sources)
+          appToast.success('已回退该键到环境变量')
+          await reload()
+        } catch (err) {
+          logError('admin_assist_field_clear_failed', err, { key })
+          appToast.error(formatError(err))
+        }
+      })
+
+    return (
+      <div className="lt-admin-config">
+        <div className="lt-page-head">
+          <div>
+            <h1>{section.title}</h1>
+            <p>{section.description}</p>
+          </div>
+        </div>
+
+        <div className="lt-table-wrap">
+          <table className="lt-table lt-admin-config-table">
+            <thead>
+              <tr>
+                <th style={{ width: 56 }}>#</th>
+                <th>配置项</th>
+                <th>值</th>
+                <th style={{ width: 100 }}>来源</th>
+                <th style={{ width: 160 }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {section.fields.map((f, index) => {
+                const editing = editingAssistKey === f.key
+                const src = assistSources[f.key] ?? f.source
+                const display = assistDraft[f.key] ?? ''
+                return (
+                  <tr key={f.key}>
+                    <td className="mono">{index + 1}</td>
+                    <td>
+                      <div className="lt-admin-config-label">{f.label}</div>
+                      <div className="lt-admin-config-key mono">{f.key}</div>
+                      {f.hint ? (
+                        <div className="lt-admin-config-hint">{f.hint}</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      {editing ? (
+                        f.key === 'assist_ort_device' ? (
+                          <select
+                            className="lt-input"
+                            value={assistEditValue || 'cpu'}
+                            onChange={(e) => setAssistEditValue(e.target.value)}
+                            autoFocus
+                          >
+                            <option value="cpu">cpu</option>
+                            <option value="cuda">cuda</option>
+                          </select>
+                        ) : (
+                          <input
+                            className="lt-input lt-admin-config-path-input"
+                            value={assistEditValue}
+                            onChange={(e) => setAssistEditValue(e.target.value)}
+                            spellCheck={false}
+                            autoFocus
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') void saveAssistField(f.key)
+                              if (e.key === 'Escape') setEditingAssistKey(null)
+                            }}
+                          />
+                        )
+                      ) : (
+                        <code className="lt-admin-config-path">
+                          {display || '（空）'}
+                        </code>
+                      )}
+                    </td>
+                    <td>
+                      <span className="lt-admin-config-source">
+                        {SOURCE_LABEL[src] ?? src}
+                      </span>
+                    </td>
+                    <td>
+                      {editing ? (
+                        <div className="lt-admin-config-row-actions">
+                          <button
+                            type="button"
+                            className="lt-btn lt-btn-primary"
+                            disabled={anyBusy}
+                            onClick={() => void saveAssistField(f.key)}
+                          >
+                            {is(`assist-edit:${f.key}`) ? '…' : '确定'}
+                          </button>
+                          <button
+                            type="button"
+                            className="lt-btn"
+                            disabled={anyBusy}
+                            onClick={() => setEditingAssistKey(null)}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="lt-admin-config-row-actions">
+                          <button
+                            type="button"
+                            className="lt-btn lt-btn-ghost"
+                            disabled={anyBusy || editingAssistKey != null}
+                            onClick={() => {
+                              setEditingAssistKey(f.key)
+                              setAssistEditValue(display)
+                            }}
+                          >
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            className="lt-btn lt-btn-ghost"
+                            disabled={
+                              anyBusy ||
+                              editingAssistKey != null ||
+                              src !== 'database'
+                            }
+                            title={
+                              src !== 'database'
+                                ? '当前来自环境变量，无需删除'
+                                : '删除库内覆盖，回退环境变量'
+                            }
+                            onClick={() => void deleteAssistField(f.key, f.label)}
+                          >
+                            {is(`assist-del:${f.key}`) ? '…' : '删除'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       </div>
     )

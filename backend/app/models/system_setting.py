@@ -46,3 +46,12 @@ class SystemSetting(SoftDeleteMixin, Base):
             "NULL 表示未在库中配置，回退环境变量"
         ),
     )
+    assist_config: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment=(
+            "AI 辅助运维配置覆盖（JSON）；键如 assist_weights_dir、assist_ort_device 等。"
+            "NULL 表示未配置，运维键回退 ASSIST_* 环境变量；有值时按键覆盖。"
+            "标注台推理选型不走本字段冷启动兜底，须后台模型目录启用项"
+        ),
+    )
