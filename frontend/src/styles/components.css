@@ -955,6 +955,8 @@
 }
 
 .lt-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 1rem;
   overflow: auto;
 }
@@ -1190,12 +1192,11 @@
   line-height: 1.45;
 }
 
+/* 列表本身不滚动，统一由 .lt-modal-body 一条滚动条承载 */
 .lt-annotate-shortcuts {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-height: min(60vh, 520px);
-  overflow: auto;
 }
 
 .lt-annotate-shortcuts-section {
