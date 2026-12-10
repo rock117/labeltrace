@@ -38,6 +38,14 @@ import {
 } from '../annotation/toolRegistry'
 import { AnnotatorCanvas, classColorCss } from '../annotation/AnnotatorCanvas'
 import { ClassPickerList } from '../annotation/ClassPickerList'
+import { ShortcutsModal } from '../annotation/ShortcutsModal'
+import {
+  formatChord,
+  loadShortcutMap,
+  matchesAction,
+  toolActionId,
+  type ShortcutMap,
+} from '../annotation/shortcuts'
 import {
   acceptAssist,
   assistSuggestionFlags,
@@ -198,6 +206,10 @@ function AnnotateInner() {
   const [brushWidth, setBrushWidth] = useState(18)
   const [brushMode, setBrushMode] = useState<'paint' | 'erase'>('paint')
   const [assistClickMode, setAssistClickMode] = useState(false)
+  const [shortcutMap, setShortcutMap] = useState<ShortcutMap>(() =>
+    loadShortcutMap(),
+  )
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [assistSuggestion, setAssistSuggestion] =
     useState<AssistSuggestion | null>(null)
   const [assistFlags, setAssistFlags] = useState<Record<string, boolean>>({})
@@ -973,6 +985,15 @@ function AnnotateInner() {
         ▾
       </span>
     </button>
+  )
+
+  const shortcutsModal = (
+    <ShortcutsModal
+      open={shortcutsOpen}
+      map={shortcutMap}
+      onClose={() => setShortcutsOpen(false)}
+      onChange={setShortcutMap}
+    />
   )
 
   const datasetPickerModal =
@@ -1862,6 +1883,14 @@ function AnnotateInner() {
         e.target instanceof HTMLTextAreaElement
       )
         return
+      if (shortcutsOpen) return
+
+      if (matchesAction(e, shortcutMap, 'ui.shortcuts')) {
+        e.preventDefault()
+        setShortcutsOpen(true)
+        return
+      }
+
       if (e.code === 'Escape' && assistSuggestion?.items?.length) {
         e.preventDefault()
         rejectAssistItems(null)
@@ -1875,72 +1904,75 @@ function AnnotateInner() {
       // 空格留给画布平移，勿翻页
       if (e.code === 'Space') return
 
-      const mod = e.ctrlKey || e.metaKey
-      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      if (matchesAction(e, shortcutMap, 'edit.undo')) {
         e.preventDefault()
         undoShapes()
         return
       }
-      if (
-        mod &&
-        (e.key.toLowerCase() === 'y' ||
-          (e.key.toLowerCase() === 'z' && e.shiftKey))
-      ) {
+      if (matchesAction(e, shortcutMap, 'edit.redo')) {
         e.preventDefault()
         redoShapes()
         return
       }
-      if (mod && e.key.toLowerCase() === 'c') {
+      if (matchesAction(e, shortcutMap, 'edit.copy')) {
         e.preventDefault()
         copySelected()
         return
       }
-      if (mod && e.key.toLowerCase() === 'v') {
+      if (matchesAction(e, shortcutMap, 'edit.paste')) {
         e.preventDefault()
         pasteClipboard()
         return
       }
-      if (mod && e.key.toLowerCase() === 's') {
+      if (matchesAction(e, shortcutMap, 'edit.saveDraft')) {
         e.preventDefault()
         if (!editLocked) void save('draft')
         return
       }
 
-      if (
-        (e.key === 'a' || e.key === 'ArrowLeft') &&
-        canGoPrevInFilter
-      ) {
+      if (matchesAction(e, shortcutMap, 'nav.prev') && canGoPrevInFilter) {
+        e.preventDefault()
         void go(-1)
         return
       }
-      if (
-        (e.key === 'd' || e.key === 'ArrowRight') &&
-        canGoNextInFilter
-      ) {
+      if (matchesAction(e, shortcutMap, 'nav.next') && canGoNextInFilter) {
+        e.preventDefault()
         void go(1)
         return
       }
-      if (e.key.toLowerCase() === 'n' && !mod) {
+      if (matchesAction(e, shortcutMap, 'nav.nextUnlabeled')) {
         e.preventDefault()
         void goNextUnlabeled()
         return
       }
       if (editLocked) return
 
-      const toolKey = e.key.length === 1 ? e.key.toLowerCase() : ''
-      const toolMap: Record<string, AnnotationToolType> = {
-        b: 'rect',
-        p: 'polygon',
-        w: 'mask',
-        k: 'keypoint',
-        o: 'obb',
-        c: 'classification',
-      }
-      if (toolMap[toolKey] && tools.some((t) => t.type === toolMap[toolKey])) {
-        setActiveTool(toolMap[toolKey])
+      if (matchesAction(e, shortcutMap, 'assist.click')) {
+        e.preventDefault()
+        setAssistClickMode((v) => !v)
         return
       }
-      if (e.key >= '1' && e.key <= '9') {
+
+      const toolTypes: AnnotationToolType[] = [
+        'rect',
+        'polygon',
+        'mask',
+        'keypoint',
+        'obb',
+        'classification',
+      ]
+      for (const tt of toolTypes) {
+        if (
+          matchesAction(e, shortcutMap, toolActionId(tt)) &&
+          tools.some((t) => t.type === tt)
+        ) {
+          e.preventDefault()
+          setAssistClickMode(false)
+          setActiveTool(tt)
+          return
+        }
+      }
+      if (e.key >= '1' && e.key <= '9' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const cls = Number(e.key) - 1
         if (cls >= 0 && cls < classes.length) {
           const id = classes[cls].id
@@ -1963,7 +1995,8 @@ function AnnotateInner() {
         }
         return
       }
-      if (e.key === 'Backspace' || e.key === 'Delete') {
+      if (matchesAction(e, shortcutMap, 'edit.delete')) {
+        e.preventDefault()
         deleteSelectedShape()
       }
     }
@@ -1986,6 +2019,8 @@ function AnnotateInner() {
     redoShapes,
     copySelected,
     pasteClipboard,
+    shortcutMap,
+    shortcutsOpen,
     activeTool,
   ])
 
@@ -2027,6 +2062,7 @@ function AnnotateInner() {
           />
         </div>
         {datasetPickerModal}
+        {shortcutsModal}
       </>
     )
   }
@@ -2128,6 +2164,7 @@ function AnnotateInner() {
           />
         </div>
         {datasetPickerModal}
+        {shortcutsModal}
       </>
     )
   }
@@ -2219,8 +2256,16 @@ function AnnotateInner() {
           <button
             type="button"
             className="lt-btn"
+            onClick={() => setShortcutsOpen(true)}
+            title={`查看与修改快捷键（${formatChord(shortcutMap['ui.shortcuts'])}）`}
+          >
+            快捷键
+          </button>
+          <button
+            type="button"
+            className="lt-btn"
             disabled={saving || loading || !canGoPrevInFilter}
-            title="上一张"
+            title={`上一张（${formatChord(shortcutMap['nav.prev'])}）`}
             onClick={() => void go(-1)}
           >
             ←
@@ -2229,7 +2274,7 @@ function AnnotateInner() {
             type="button"
             className="lt-btn lt-btn-primary"
             disabled={saving || loading || !canGoNextInFilter}
-            title="下一张（有改动时先提交本张）"
+            title={`下一张（${formatChord(shortcutMap['nav.next'])}；有改动时先提交本张）`}
             onClick={() => void go(1)}
           >
             →
@@ -2240,7 +2285,7 @@ function AnnotateInner() {
                 type="button"
                 className="lt-btn"
                 disabled={saving || loading || progress.unlabeled === 0}
-                title="跳到下一张尚未标注"
+                title={`跳到下一张尚未标注（${formatChord(shortcutMap['nav.nextUnlabeled'])}）`}
                 onClick={() => void goNextUnlabeled()}
               >
                 下一未标
@@ -2249,7 +2294,7 @@ function AnnotateInner() {
                 type="button"
                 className="lt-btn"
                 disabled={saving || !dirty}
-                title="存为草稿"
+                title={`存为草稿（${formatChord(shortcutMap['edit.saveDraft'])}）`}
                 onClick={() => void save('draft')}
               >
                 草稿
@@ -2460,35 +2505,34 @@ function AnnotateInner() {
               role="toolbar"
               aria-label="标注工具"
             >
-              {tools.map((t) => (
-                <button
-                  key={t.type}
-                  type="button"
-                  className={`lt-annotate-tool${activeTool === t.type && !assistClickMode ? ' active' : ''}`}
-                  onClick={() => {
-                    setAssistClickMode(false)
-                    setActiveTool(t.type)
-                  }}
-                  title={
-                    t.shortcut
-                      ? `${t.label} · ${t.hint}（${t.shortcut}）`
-                      : `${t.label} · ${t.hint}`
-                  }
-                >
-                  <span className="lt-ann-key">
-                    {t.shortcut ?? t.label.slice(0, 1)}
-                  </span>
-                </button>
-              ))}
+              {tools.map((t) => {
+                const chordLabel = formatChord(shortcutMap[toolActionId(t.type)])
+                return (
+                  <button
+                    key={t.type}
+                    type="button"
+                    className={`lt-annotate-tool${activeTool === t.type && !assistClickMode ? ' active' : ''}`}
+                    onClick={() => {
+                      setAssistClickMode(false)
+                      setActiveTool(t.type)
+                    }}
+                    title={`${t.label} · ${t.hint}（${chordLabel}）`}
+                  >
+                    <span className="lt-ann-key">{chordLabel}</span>
+                  </button>
+                )
+              })}
               <div className="lt-annotate-toolrail-sep" aria-hidden />
               <button
                 type="button"
                 className={`lt-annotate-tool${assistClickMode ? ' active' : ''}`}
                 disabled={is('assist-click')}
                 onClick={() => setAssistClickMode((v) => !v)}
-                title="智能点选：在目标上点击（S）"
+                title={`智能点选：在目标上点击（${formatChord(shortcutMap['assist.click'])}）`}
               >
-                <span className="lt-ann-key">S</span>
+                <span className="lt-ann-key">
+                  {formatChord(shortcutMap['assist.click'])}
+                </span>
               </button>
               {activeTool === 'mask' && !assistClickMode ? (
                 <div className="lt-annotate-brush-dock">
@@ -2520,12 +2564,14 @@ function AnnotateInner() {
                   />
                 </div>
               ) : null}
-              <div
+              <button
+                type="button"
                 className="lt-annotate-toolrail-hint"
-                title="A/D 翻图 · N 下一未标 · Ctrl+Z/Y · Ctrl+C/V · 1-9 类别 · Del · 有建议时 Space/Esc"
+                onClick={() => setShortcutsOpen(true)}
+                title={`打开快捷键（${formatChord(shortcutMap['ui.shortcuts'])}）`}
               >
-                A/D
-              </div>
+                {formatChord(shortcutMap['ui.shortcuts'])}
+              </button>
             </div>
           ) : null}
           <div className="lt-annotate-canvas-main">
@@ -2548,6 +2594,8 @@ function AnnotateInner() {
                   assistItems={(assistSuggestion?.items ?? []) as AssistItem[]}
                   assistClickMode={assistClickMode && !editLocked}
                   onAssistPoint={onAssistPoint}
+                  shortcutMap={shortcutMap}
+                  shortcutsUiOpen={shortcutsOpen}
                 />
               ) : (
                 <LoadingBlock />
@@ -2728,7 +2776,7 @@ function AnnotateInner() {
                         type="button"
                         className="lt-btn"
                         onClick={undoShapes}
-                        title="Ctrl+Z"
+                        title={formatChord(shortcutMap['edit.undo'])}
                       >
                         撤销
                       </button>
@@ -2736,7 +2784,7 @@ function AnnotateInner() {
                         type="button"
                         className="lt-btn"
                         onClick={redoShapes}
-                        title="Ctrl+Y"
+                        title={formatChord(shortcutMap['edit.redo'])}
                       >
                         重做
                       </button>
@@ -2744,7 +2792,7 @@ function AnnotateInner() {
                         type="button"
                         className="lt-btn"
                         onClick={copySelected}
-                        title="Ctrl+C"
+                        title={formatChord(shortcutMap['edit.copy'])}
                       >
                         复制
                       </button>
@@ -2752,7 +2800,7 @@ function AnnotateInner() {
                         type="button"
                         className="lt-btn"
                         onClick={pasteClipboard}
-                        title="Ctrl+V"
+                        title={formatChord(shortcutMap['edit.paste'])}
                       >
                         粘贴
                       </button>
@@ -2990,6 +3038,7 @@ function AnnotateInner() {
       </div>
     </div>
     {datasetPickerModal}
+    {shortcutsModal}
     <Modal
       open={batchOpen}
       onClose={() => setBatchOpen(false)}

@@ -33,7 +33,8 @@ import { logWarn } from './log'
  *
  * 非项目域：
  *   labeltrace.session = { token, user: { id, username } }
- *   labeltrace.theme          ← 设备 UI 偏好，独立
+ *   labeltrace.theme              ← 设备 UI 偏好，独立
+ *   labeltrace.annotateShortcuts  ← 标注台快捷键覆盖，独立（见 annotation/shortcuts.ts）
  */
 
 const PROJECT_KEY = 'labeltrace.project'

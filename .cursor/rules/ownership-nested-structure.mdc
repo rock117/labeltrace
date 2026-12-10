@@ -20,6 +20,7 @@ alwaysApply: true
 | `labeltrace.project` | 单一 JSON，按 Project → library.current.video / dataset 嵌套 | 当前项目工作区「上次选中」 |
 | `labeltrace.session` | `{ token, user: { id, username } }` | 登录会话 |
 | `labeltrace.theme` | 独立标量 | 设备 UI 偏好（非项目/会话域） |
+| `labeltrace.annotateShortcuts` | 动作 id → 键位覆盖 JSON | 标注台快捷键（设备偏好，非项目域） |
 
 项目域参考形态（可随产品扩展子字段，**勿把子资源抬到根上平铺**）：
 

@@ -17,6 +17,7 @@ import type { DatasetClass } from '../lib/types'
 import type { AnnotationShape } from '../lib/annotationShapes'
 import { screenToImage } from '../lib/imageCoords'
 import type { AnnotationToolType } from './toolRegistry'
+import { matchesAction, type ShortcutMap } from './shortcuts'
 
 function resolveColor(cls: DatasetClass | undefined, fallbackIdx: number): string {
   if (cls?.color) return cls.color
@@ -106,6 +107,10 @@ type Props = {
   /** 智能点选：点击发正点 */
   assistClickMode?: boolean
   onAssistPoint?: (x: number, y: number) => void
+  /** 可配置快捷键（复位视图等）；缺省用内置默认 */
+  shortcutMap?: ShortcutMap
+  /** 快捷键弹层打开时不响应画布快捷键 */
+  shortcutsUiOpen?: boolean
 }
 
 export function AnnotatorCanvas({
@@ -118,6 +123,8 @@ export function AnnotatorCanvas({
   activeTool,
   readOnly = false,
   selectedIndex,
+  shortcutMap,
+  shortcutsUiOpen = false,
   onSelect,
   onChange,
   brushWidth = 18,
@@ -321,6 +328,7 @@ export function AnnotatorCanvas({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (shortcutsUiOpen) return
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
         return
       if (e.code === 'Space') {
@@ -352,6 +360,43 @@ export function AnnotatorCanvas({
         setObbDraft(null)
       }
       if (
+        shortcutMap &&
+        matchesAction(e, shortcutMap, 'edit.delete') &&
+        editPointRef.current &&
+        !readOnly
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        const { shapeIndex, pointIndex } = editPointRef.current
+        const s = shapesRef.current[shapeIndex]
+        if (!s) return
+        if (s.type === 'polygon') {
+          if (s.points.length <= 3) {
+            replaceShape(shapeIndex, null)
+            return
+          }
+          replaceShape(shapeIndex, {
+            ...s,
+            points: s.points.filter((_, i) => i !== pointIndex),
+          })
+          setEditPoint(null)
+          return
+        }
+        if (s.type === 'keypoint') {
+          if (s.points.length <= 1) {
+            replaceShape(shapeIndex, null)
+            return
+          }
+          replaceShape(shapeIndex, {
+            ...s,
+            points: s.points.filter((_, i) => i !== pointIndex),
+          })
+          setEditPoint(null)
+        }
+        return
+      }
+      if (
+        !shortcutMap &&
         (e.key === 'Backspace' || e.key === 'Delete') &&
         editPointRef.current &&
         !readOnly
@@ -393,8 +438,12 @@ export function AnnotatorCanvas({
         e.preventDefault()
         finishPolygon()
       }
-      if ((e.key === '0' || e.code === 'Digit0') && !e.ctrlKey && !e.metaKey) {
-        // 重置视图
+      const fit =
+        shortcutMap != null
+          ? matchesAction(e, shortcutMap, 'view.fit')
+          : (e.key === '0' || e.code === 'Digit0') && !e.ctrlKey && !e.metaKey
+      if (fit) {
+        e.preventDefault()
         const el = containerRef.current
         if (!el) return
         const maxW = Math.max(320, el.clientWidth - 8)
@@ -427,6 +476,8 @@ export function AnnotatorCanvas({
     activeTool,
     polyDraft,
     obbDraft,
+    shortcutMap,
+    shortcutsUiOpen,
     activeClassId,
     shapes,
     onChange,
