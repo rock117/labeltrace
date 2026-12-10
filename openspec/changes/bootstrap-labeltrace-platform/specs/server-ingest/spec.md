@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: 服务端硬链接入库
-系统 SHALL 允许项目负责人在产品 UI 填写服务器本地目录并启动加载任务：将目录内图片/视频以**硬链接**写入本地 BlobStore（`proj/{projectId}/assets/{hash}{ext}`），并按相对路径镜像生成素材库 Folder 树。MUST NOT 经浏览器上传文件。对源目录及其文件 MUST 只读：MUST NOT 创建、修改、移动、重命名或删除源路径。加载过程对源文件仅允许只读打开。硬链接 MUST 要求源路径与 `BLOB_LOCAL_ROOT` 位于同一文件系统；否则拒绝并返回可读错误。路径 MUST 落在部署配置 `INGEST_ALLOW_ROOTS` 白名单内；未配置白名单时 MUST 拒绝加载。仅 `BLOB_BACKEND=local` 支持本能力。向 Blob 写入或删除时 MUST 先断开 Blob 侧目录项，MUST NOT 通过硬链接改写源 inode。产品内删除素材 MUST 只删除 Blob 侧硬链接（或仅逻辑删除），MUST NOT 删除源目录或源文件。
+系统 SHALL 允许项目负责人在产品 UI 填写服务器本地目录并启动加载任务：将目录内图片/视频以**硬链接**写入本地 BlobStore（`proj/{projectId}/assets/{hash}{ext}`），并按相对路径镜像生成素材库 Folder 树。MUST NOT 经浏览器上传文件。对源目录及其文件 MUST 只读：MUST NOT 创建、修改、移动、重命名或删除源路径。加载过程对源文件仅允许只读打开。硬链接 MUST 要求源路径与 `BLOB_LOCAL_ROOT` 位于同一文件系统；否则拒绝并返回可读错误。路径 MUST 落在部署配置 `INGEST_ALLOW_ROOTS` 白名单内（多个根用 `;` 分隔，Linux/Windows 一致；也接受换行）；未配置白名单时 MUST 拒绝加载。仅 `BLOB_BACKEND=local` 支持本能力。向 Blob 写入或删除时 MUST 先断开 Blob 侧目录项，MUST NOT 通过硬链接改写源 inode。产品内删除素材 MUST 只删除 Blob 侧硬链接（或仅逻辑删除），MUST NOT 删除源目录或源文件。
 
 #### Scenario: 从服务器素材目录加载到素材库
 - **WHEN** 负责人填写白名单内的素材根目录并开始加载，且该目录与 Blob 根同文件系统

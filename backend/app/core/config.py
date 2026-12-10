@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     jwt_expire_hours: int = 72
     # 测试/过渡：允许 X-User-Id 自动建号；生产应设为 false
     auth_allow_dev_header: bool = True
-    # 服务端硬链接入库：白名单根目录；`;` / 换行分隔，Linux 也可用 `:`。
+    # 服务端硬链接入库：白名单根目录；`;` / 换行分隔（跨平台统一，不用 `:`）。
     # 空则拒绝页面加载。可用环境变量 INGEST_ALLOW_ROOTS 覆盖。
     ingest_allow_roots: str = "C:/rock"
     # 训练 / 推测执行器：mock | local | external（P0 仅 mock 可用）

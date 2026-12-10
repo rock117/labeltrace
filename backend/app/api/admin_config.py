@@ -114,20 +114,22 @@ def _ingest_section() -> ConfigSectionOut:
     return ConfigSectionOut(
         id="ingest",
         title="服务器入库",
-        description="「从服务器目录加载」白名单根路径（硬链接入库）。",
+        description=(
+            "控制素材库 / 数据集「从服务器目录加载」可访问的本机路径范围。"
+            "仅白名单内的目录可被扫描并硬链接入库；源文件只读，不会被改写或删除。"
+        ),
         fields=[
             ConfigFieldOut(
-                key="ingest_allow_roots_raw",
-                label="白名单原文",
-                value=s.ingest_allow_roots or "（空）",
-                source="environment",
-                hint="INGEST_ALLOW_ROOTS；空则页面加载会被拒绝",
-            ),
-            ConfigFieldOut(
                 key="ingest_allow_roots",
-                label="解析后的根目录",
-                value=roots,
+                label="白名单根目录",
+                value=roots if roots else ["（空）"],
                 source="environment",
+                hint=(
+                    "填写的加载路径必须落在下列某一根之下（含子目录）。"
+                    "用于防止误扫任意磁盘路径。"
+                    "环境变量 INGEST_ALLOW_ROOTS，多个根用 ; 分隔；空列表时页面加载会被拒绝。"
+                    "还须与 Blob 本地根在同一文件系统才能硬链接。"
+                ),
             ),
         ],
     )
