@@ -95,6 +95,98 @@
   font-weight: 600;
 }
 
+.lt-admin-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.35rem;
+}
+
+.lt-admin-nav-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--lt-fg-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  text-align: left;
+}
+
+.lt-admin-nav-group-toggle:hover {
+  color: var(--lt-fg);
+  background: var(--lt-bg-hover, color-mix(in srgb, var(--lt-fg) 6%, transparent));
+}
+
+.lt-admin-nav-children {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-left: 0.35rem;
+}
+
+.lt-admin-nav-children a {
+  font-size: 0.88rem;
+}
+
+.lt-admin-config-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--lt-fg-muted);
+}
+
+.lt-admin-config-table td {
+  vertical-align: top;
+}
+
+.lt-admin-config-label {
+  font-weight: 600;
+}
+
+.lt-admin-config-key {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--lt-fg-subtle);
+}
+
+.lt-admin-config-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--lt-fg-muted);
+  line-height: 1.35;
+}
+
+.lt-admin-config-value {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--lt-font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.lt-admin-config-value.secret {
+  color: var(--lt-fg-muted);
+}
+
+.lt-admin-config-source {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--lt-border);
+  font-size: 12px;
+  color: var(--lt-fg-muted);
+  white-space: nowrap;
+}
+
 .lt-admin-content {
   padding: 1.25rem 1.5rem 2rem;
   overflow: auto;

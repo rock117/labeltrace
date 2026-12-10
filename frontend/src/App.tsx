@@ -27,6 +27,7 @@ import {
   AdminShell,
   AssetsPanel,
   AssistModelsPanel,
+  ConfigPanel,
   JobsPanel,
   SystemEventsPanel,
   UsersPanel,
@@ -73,6 +74,30 @@ export default function App() {
           <Route path="assist-models" element={<AssistModelsPanel />} />
           <Route path="jobs" element={<JobsPanel />} />
           <Route path="system-events" element={<SystemEventsPanel />} />
+          <Route
+            path="config"
+            element={<Navigate to="/admin/config/account" replace />}
+          />
+          <Route
+            path="config/account"
+            element={<ConfigPanel sectionId="account" />}
+          />
+          <Route
+            path="config/ingest"
+            element={<ConfigPanel sectionId="ingest" />}
+          />
+          <Route
+            path="config/assist"
+            element={<ConfigPanel sectionId="assist" />}
+          />
+          <Route
+            path="config/jobs"
+            element={<ConfigPanel sectionId="jobs" />}
+          />
+          <Route
+            path="config/storage"
+            element={<ConfigPanel sectionId="storage" />}
+          />
           <Route path="*" element={<Navigate to="users" replace />} />
         </Route>
         <Route element={<AppShell />}>

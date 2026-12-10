@@ -35,6 +35,7 @@ import { logWarn } from './log'
  *   labeltrace.session = { token, user: { id, username } }
  *   labeltrace.theme              ← 设备 UI 偏好，独立
  *   labeltrace.annotateShortcuts  ← 标注台快捷键覆盖，独立（见 annotation/shortcuts.ts）
+ *   labeltrace.adminNavOpen       ← 后台侧栏分组展开，独立（见 AdminShell）
  */
 
 const PROJECT_KEY = 'labeltrace.project'
