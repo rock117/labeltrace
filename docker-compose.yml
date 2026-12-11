@@ -11,8 +11,8 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: labeltrace
     ports:
-      # 避开本机常驻 5432；亦避开 Windows Hyper-V 动态保留段（本机曾见 5360–5659）
-      - "15432:5432"
+      # 宿主机端口默认 15432；有 backend/.env 时由 scripts/dev-db.ps1 按 DATABASE_URL 自动设置 PG_HOST_PORT
+      - "${PG_HOST_PORT:-15432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       # 首次建卷时额外创建 pytest 库；已有卷则依赖 tests/conftest.py 自动 CREATE

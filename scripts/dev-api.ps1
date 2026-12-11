@@ -6,6 +6,9 @@ if (-not (Test-Path .venv\Scripts\python.exe)) {
   Write-Host "Creating venv..."
   python -m venv .venv
   .\.venv\Scripts\pip install -r requirements.txt
+  if ($LASTEXITCODE -ne 0) {
+    throw "pip install -r requirements.txt failed (exit $LASTEXITCODE) — 修复上方错误后删除 .venv 重试"
+  }
 }
 
 if (-not (Test-Path .env)) {
