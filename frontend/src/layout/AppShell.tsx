@@ -302,14 +302,12 @@ export function AppShell() {
                 </NavLink>
               )
             }
-            const childActive = pathInGroup(location.pathname, entry.children)
             const open = openGroups[entry.label] !== false
             return (
               <div
                 key={entry.label}
                 className={[
                   'lt-nav-group',
-                  childActive ? 'active' : '',
                   open ? 'open' : 'collapsed',
                 ]
                   .filter(Boolean)
