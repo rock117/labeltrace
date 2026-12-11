@@ -197,6 +197,17 @@
   color: var(--lt-accent);
 }
 
+/* 未选项目：侧栏入口不可当作当前页，避免全部落到 /projects 后一起高亮 */
+.lt-nav-item.lt-nav-idle {
+  color: var(--lt-fg-subtle);
+  opacity: 0.72;
+}
+
+.lt-nav-item.lt-nav-idle:hover {
+  background: var(--lt-bg-muted);
+  color: var(--lt-fg-muted);
+}
+
 .lt-sidebar-foot {
   margin-top: auto;
   padding: 0.5rem;

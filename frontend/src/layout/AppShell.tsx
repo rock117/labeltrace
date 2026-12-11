@@ -3,7 +3,11 @@ import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { api, getToken } from '../lib/api'
 import { logError } from '../lib/log'
 import { useAppStore } from '../store/appStore'
-import { projectPath, stripProjectPrefix } from '../lib/projectRoutes'
+import {
+  projectIdFromPathname,
+  projectPath,
+  stripProjectPrefix,
+} from '../lib/projectRoutes'
 import { NotificationBell } from '../components/NotificationBell'
 import './shell.css'
 
@@ -184,7 +188,11 @@ export function AppShell() {
   const projectId = useAppStore((s) => s.projectId)
   const projectName = useAppStore((s) => s.projectName)
   const location = useLocation()
-  const nav = useMemo(() => buildNav(projectId), [projectId])
+  // 项目域导航以 URL 中的 projectId 为准；全局页（/projects、/account）才回落到 store
+  const urlProjectId = projectIdFromPathname(location.pathname)
+  const navProjectId = urlProjectId ?? projectId
+  const navNeedsProject = !navProjectId
+  const nav = useMemo(() => buildNav(navProjectId), [navProjectId])
   useEffect(() => {
     const token = getToken()
     if (!token) return
@@ -229,7 +237,11 @@ export function AppShell() {
       const next = { ...prev }
       for (const entry of nav) {
         if (!isGroup(entry)) continue
-        if (pathInGroup(location.pathname, entry.children) && !next[entry.label]) {
+        if (
+          !navNeedsProject &&
+          pathInGroup(location.pathname, entry.children) &&
+          !next[entry.label]
+        ) {
           next[entry.label] = true
           changed = true
         }
@@ -238,7 +250,7 @@ export function AppShell() {
       writeNavOpen(next)
       return next
     })
-  }, [location.pathname, nav])
+  }, [location.pathname, nav, navNeedsProject])
 
   const toggleGroup = (label: string) => {
     setOpenGroups((prev) => {
@@ -289,9 +301,22 @@ export function AppShell() {
         <nav className="lt-nav" aria-label="项目内工作区">
           {nav.map((entry) => {
             if (!isGroup(entry)) {
+              if (navNeedsProject) {
+                return (
+                  <Link
+                    key={entry.label}
+                    to="/projects"
+                    className="lt-nav-item lt-nav-idle"
+                    title="请先选择项目"
+                    aria-disabled="true"
+                  >
+                    {entry.label}
+                  </Link>
+                )
+              }
               return (
                 <NavLink
-                  key={entry.to}
+                  key={entry.label}
                   to={entry.to}
                   state={browseRootNav(entry.to)}
                   className={({ isActive }) =>
@@ -326,26 +351,38 @@ export function AppShell() {
                 </button>
                 {open ? (
                   <div className="lt-nav-group-children" role="group">
-                    {entry.children.map((child) => (
-                      <NavLink
-                        key={child.to}
-                        to={child.to}
-                        // 短路径勿前缀匹配同组更长子路由（/versions、/infer）
-                        end={entry.children.some(
-                          (sib) =>
-                            sib.to !== child.to &&
-                            sib.to.startsWith(`${child.to}/`),
-                        )}
-                        state={browseRootNav(child.to)}
-                        className={({ isActive }) =>
-                          isActive
-                            ? 'lt-nav-item lt-nav-sub active'
-                            : 'lt-nav-item lt-nav-sub'
-                        }
-                      >
-                        {child.label}
-                      </NavLink>
-                    ))}
+                    {entry.children.map((child) =>
+                      navNeedsProject ? (
+                        <Link
+                          key={child.label}
+                          to="/projects"
+                          className="lt-nav-item lt-nav-sub lt-nav-idle"
+                          title="请先选择项目"
+                          aria-disabled="true"
+                        >
+                          {child.label}
+                        </Link>
+                      ) : (
+                        <NavLink
+                          key={child.label}
+                          to={child.to}
+                          // 短路径勿前缀匹配同组更长子路由（/versions、/infer）
+                          end={entry.children.some(
+                            (sib) =>
+                              sib.to !== child.to &&
+                              sib.to.startsWith(`${child.to}/`),
+                          )}
+                          state={browseRootNav(child.to)}
+                          className={({ isActive }) =>
+                            isActive
+                              ? 'lt-nav-item lt-nav-sub active'
+                              : 'lt-nav-item lt-nav-sub'
+                          }
+                        >
+                          {child.label}
+                        </NavLink>
+                      ),
+                    )}
                   </div>
                 ) : null}
               </div>
