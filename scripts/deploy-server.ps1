@@ -4,14 +4,17 @@
 #   powershell -File scripts/deploy-server.ps1 -SyncOnly
 #   powershell -File scripts/deploy-server.ps1 -TransferImages   # 缺镜像时从本机 docker save/load
 #   powershell -File scripts/deploy-server.ps1 -ImagesOnly       # 只传镜像，不同步代码
+#   powershell -File scripts/deploy-server.ps1 -HostApi
+#       PG+Web 容器；API 用宿主机 conda（默认 AnnoHub dl）+ systemd 拉起，一键可访问
 # Requires: OpenSSH ssh/scp, sshpass (password auth), tar；传镜像时还要本机 docker。
-# 默认不传镜像。
+# 默认不传镜像。.env.server 可选：HOST_API_PYTHON / HOST_API_PORT / PLATFORM_ADMINS / …
 
 [CmdletBinding()]
 param(
     [switch]$SyncOnly,
     [switch]$TransferImages,
     [switch]$ImagesOnly,
+    [switch]$HostApi,
     [string]$EnvFile = ""
 )
 
@@ -253,7 +256,56 @@ mkdir -p '$remoteDirQ/backend/data/blobs' '$remoteDirQ/backend/data/ingest'
             return
         }
 
-        Write-Host "Extract + docker compose up -d --build (one ssh)"
+        $composeFiles = "-f docker-compose.yml -f docker-compose.server.yml"
+        $stopApiBlock = ""
+        $bootstrapBlock = ""
+        $hostApiPython = if ($envMap["HOST_API_PYTHON"]) {
+            $envMap["HOST_API_PYTHON"]
+        } else {
+            "/home/cygy/miniconda3/envs/dl/bin/python"
+        }
+        $hostApiPort = if ($envMap["HOST_API_PORT"]) { $envMap["HOST_API_PORT"] } else { "8001" }
+        $platformAdmins = if ($envMap["PLATFORM_ADMINS"]) { $envMap["PLATFORM_ADMINS"] } else { "rock" }
+        $assistOrt = if ($envMap["ASSIST_ORT_DEVICE"]) { $envMap["ASSIST_ORT_DEVICE"] } else { "cuda" }
+        $ingestRoots = if ($envMap["INGEST_ALLOW_ROOTS"]) {
+            $envMap["INGEST_ALLOW_ROOTS"]
+        } else {
+            "/home/cygy;$remoteDir/backend/data/ingest"
+        }
+        $blobRoot = if ($envMap["BLOB_LOCAL_ROOT"]) {
+            $envMap["BLOB_LOCAL_ROOT"]
+        } else {
+            "$remoteDir/backend/data/blobs"
+        }
+        # bash 单引号安全
+        function Esc-BashSingle([string]$s) { return $s.Replace("'", "'\''") }
+        $pyQ = Esc-BashSingle $hostApiPython
+        $ingestQ = Esc-BashSingle $ingestRoots
+        $blobQ = Esc-BashSingle $blobRoot
+        $adminsQ = Esc-BashSingle $platformAdmins
+        $ortQ = Esc-BashSingle $assistOrt
+
+        if ($HostApi) {
+            $composeFiles = "$composeFiles -f docker-compose.host-api.yml"
+            Write-Host "Extract + docker compose (HostApi) + systemd labeltrace-api"
+            $stopApiBlock = @"
+docker compose $composeFiles stop api 2>/dev/null || true
+docker compose $composeFiles rm -f api 2>/dev/null || true
+"@
+            $bootstrapBlock = @"
+chmod +x scripts/server-bootstrap-host-api.sh scripts/server-host-api.sh 2>/dev/null || true
+export HOST_API_PYTHON='$pyQ'
+export HOST_API_PORT='$hostApiPort'
+export PLATFORM_ADMINS='$adminsQ'
+export ASSIST_ORT_DEVICE='$ortQ'
+export INGEST_ALLOW_ROOTS='$ingestQ'
+export BLOB_LOCAL_ROOT='$blobQ'
+export XDG_RUNTIME_DIR="`${XDG_RUNTIME_DIR:-/run/user/`$(id -u)}"
+bash scripts/server-bootstrap-host-api.sh
+"@
+        } else {
+            Write-Host "Extract + docker compose up -d --build (one ssh)"
+        }
         Invoke-Remote @"
 set -euo pipefail
 mkdir -p '$remoteDirQ'
@@ -272,11 +324,13 @@ export NODE_IMAGE=node:22-alpine
 if [ -f scripts/ensure-base-images.sh ]; then
   bash scripts/ensure-base-images.sh
 fi
-docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.server.yml ps
+docker compose $composeFiles up -d --build
+$stopApiBlock
+docker compose $composeFiles ps
+$bootstrapBlock
 echo
 echo "Web:  http://$($hostName):38471"
-echo "API:  http://$($hostName):8001/docs"
+echo "API:  http://$($hostName):$hostApiPort/docs"
 "@
         Write-Host "Done."
     } finally {

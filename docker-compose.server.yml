@@ -14,11 +14,14 @@ services:
 
   api:
     pull_policy: never
+    # 宿主机需已装 NVIDIA 驱动 + nvidia-container-toolkit；智能标注用 ONNX + CUDA EP
+    gpus: all
     environment:
       # 与 volumes 同一棵挂载树，硬链接才能成功
       BLOB_LOCAL_ROOT: /home/jrx/hzk/labeltrace/backend/data/blobs
       INGEST_ALLOW_ROOTS: /home/cygy;/home/jrx/hzk/labeltrace/backend/data/ingest
       PLATFORM_ADMINS: rock
+      ASSIST_ORT_DEVICE: cuda
     # 覆盖主 compose 里分散的 blobs/ingest 挂卷，避免二次 bind 导致 EXDEV
     volumes: !override
       - /home:/home
@@ -26,6 +29,7 @@ services:
       pull: false
       # 宿主机常有 HTTP_PROXY=127.0.0.1:…，进构建容器会失效；显式清空
       args:
+        ASSIST_ORT_GPU: "1"
         HTTP_PROXY: ""
         HTTPS_PROXY: ""
         http_proxy: ""

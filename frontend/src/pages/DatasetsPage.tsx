@@ -2389,16 +2389,16 @@ function DatasetsInner() {
                       按状态 / AI / 来源 / 分配人筛选；多选后可分配或移出（只删引用）。
                     </p>
                   </div>
-                  <Link
-                    to={
-                      pickedMembers.size === 1
-                        ? pp(`/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}`)
-                        : pp(`/annotate?dataset=${active.id}`)
-                    }
-                    className="lt-btn lt-btn-primary"
-                  >
-                    {pickedMembers.size === 1 ? '标注所选' : '打开标注台'}
-                  </Link>
+                  {pickedMembers.size === 1 ? (
+                    <Link
+                      to={pp(
+                        `/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}`,
+                      )}
+                      className="lt-btn lt-btn-primary"
+                    >
+                      标注所选
+                    </Link>
+                  ) : null}
                 </div>
 
                 <div className="lt-ds-pics-toolbar">

@@ -1,0 +1,24 @@
+# 服务器混合部署：Postgres + Web 仍 Docker；API 在宿主机跑（便于用本机 CUDA / torch）。
+# 用法（在 REMOTE_DIR）：
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml \
+#     -f docker-compose.host-api.yml up -d --build
+# 然后宿主机启动 API，见 docs/guides/运行与部署.md「宿主机 API + Docker PG/Web」
+#
+# 效果：不启动 api 容器；web 把 /api 反代到宿主机 8001。
+name: labeltrace
+
+services:
+  api:
+    # 未加 --profile docker-api 时不启动容器内 api
+    profiles: ["docker-api"]
+
+  web:
+    environment:
+      API_HOST: host.docker.internal
+      API_PORT: "8001"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+

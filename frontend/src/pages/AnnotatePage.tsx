@@ -1500,13 +1500,14 @@ function AnnotateInner() {
     }
     const target = completeStatusForMode(dataset.review_mode)
     const targetLabel = target === 'in_review' ? '待审' : '已就绪'
+    const actionLabel = target === 'in_review' ? '全部交审' : '提交全部'
     const ok = await appConfirm({
-      title: '推进草稿',
+      title: actionLabel,
       description:
-        `将把本数据集中所有草稿标注推进为「${targetLabel}」` +
+        `将把本数据集中所有「进行中 / 草稿」标注提交为「${targetLabel}」` +
         (dirtyCurrent ? '（含当前未保存改动，先保存本张）' : '') +
-        `。尚无标注记录的图片不会被创建空标注。`,
-      confirmLabel: '推进草稿',
+        `。不会改成草稿；尚无标注记录的图片不会被创建空标注。`,
+      confirmLabel: actionLabel,
     })
     if (!ok) return
     setSaving(true)
@@ -2306,7 +2307,7 @@ function AnnotateInner() {
                 title={
                   reviewModeOn
                     ? '交审本张（待审）'
-                    : '提交本张为就绪'
+                    : '提交本张（已就绪）'
                 }
                 onClick={() =>
                   void save(
@@ -2314,7 +2315,7 @@ function AnnotateInner() {
                   )
                 }
               >
-                {reviewModeOn ? '交审' : '提交就绪'}
+                {reviewModeOn ? '交审' : '提交'}
               </button>
               {showReviewActions ? (
                 <>
@@ -2342,10 +2343,14 @@ function AnnotateInner() {
                 type="button"
                 className="lt-btn"
                 disabled={saving || (progress.draft === 0 && !dirty)}
-                title="推进全部草稿"
+                title={
+                  reviewModeOn
+                    ? '把全部草稿交审（→ 待审）'
+                    : '把全部草稿提交为已就绪'
+                }
                 onClick={() => void submitAllDrafts()}
               >
-                推进草稿
+                {reviewModeOn ? '全部交审' : '提交全部'}
                 {progress.draft > 0 ? ` ${progress.draft}` : ''}
               </button>
             </>

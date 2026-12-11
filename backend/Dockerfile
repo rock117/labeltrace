@@ -48,13 +48,22 @@ RUN set -eux; \
 
 WORKDIR /app
 
+# 服务器 compose 传 ASSIST_ORT_GPU=1：换成 onnxruntime-gpu（与 CPU 包互斥）
+ARG ASSIST_ORT_GPU=0
+
 COPY requirements.txt .
 RUN set -eux; \
     unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy || true; \
     export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY=; \
     pip install -r requirements.txt \
     || pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com \
-    || pip install -r requirements.txt -i https://pypi.org/simple/
+    || pip install -r requirements.txt -i https://pypi.org/simple/; \
+    if [ "$ASSIST_ORT_GPU" = "1" ]; then \
+      pip uninstall -y onnxruntime; \
+      pip install onnxruntime-gpu \
+        || pip install onnxruntime-gpu -i https://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com \
+        || pip install onnxruntime-gpu -i https://pypi.org/simple/; \
+    fi
 
 COPY alembic.ini .
 COPY alembic ./alembic

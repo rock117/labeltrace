@@ -1,0 +1,18 @@
+[Unit]
+Description=LabelTrace API (host, reuse conda dl / CUDA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__REMOTE_DIR__/backend
+Environment=PYTHONUNBUFFERED=1
+# 与 AnnoHub 共用 conda env「dl」；勿在此 ExecStart 里再起第二套 venv
+ExecStart=__HOST_API_PYTHON__ -m uvicorn app.main:app --host 0.0.0.0 --port __HOST_API_PORT__
+Restart=on-failure
+RestartSec=5
+# 抽帧等可能较久
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target
