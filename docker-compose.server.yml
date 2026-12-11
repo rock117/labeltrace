@@ -18,6 +18,7 @@ services:
       # 与 volumes 同一棵挂载树，硬链接才能成功
       BLOB_LOCAL_ROOT: /home/jrx/hzk/labeltrace/backend/data/blobs
       INGEST_ALLOW_ROOTS: /home/cygy;/home/jrx/hzk/labeltrace/backend/data/ingest
+      PLATFORM_ADMINS: rock
     # 覆盖主 compose 里分散的 blobs/ingest 挂卷，避免二次 bind 导致 EXDEV
     volumes: !override
       - /home:/home
