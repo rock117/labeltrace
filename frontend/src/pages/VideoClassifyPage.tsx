@@ -41,6 +41,46 @@ const VIDEO_PAGE = 40
 /** 段内每隔 N 帧取 1 帧；1 = 逐帧 */
 const DEFAULT_FRAME_STRIDE = 1
 
+/** 设备偏好：前进/后退步进单位与数量（非项目域） */
+const JOG_PREFS_KEY = 'labeltrace.videoClassifyJog'
+type JogUnit = 'sec' | 'frame'
+type JogPrefs = { unit: JogUnit; amount: number }
+const DEFAULT_JOG: JogPrefs = { unit: 'sec', amount: 1 }
+
+function loadJogPrefs(): JogPrefs {
+  try {
+    const raw = localStorage.getItem(JOG_PREFS_KEY)
+    if (!raw) return { ...DEFAULT_JOG }
+    const o = JSON.parse(raw) as Partial<JogPrefs>
+    const unit: JogUnit = o.unit === 'frame' ? 'frame' : 'sec'
+    const n = Number(o.amount)
+    const amount =
+      unit === 'frame'
+        ? Math.min(300, Math.max(1, Math.round(Number.isFinite(n) ? n : 1)))
+        : Math.min(60, Math.max(0.1, Number.isFinite(n) ? n : 1))
+    return { unit, amount }
+  } catch (err) {
+    logError('video_classify_jog_prefs_load_failed', err)
+    return { ...DEFAULT_JOG }
+  }
+}
+
+function saveJogPrefs(p: JogPrefs) {
+  try {
+    localStorage.setItem(JOG_PREFS_KEY, JSON.stringify(p))
+  } catch (err) {
+    logError('video_classify_jog_prefs_save_failed', err)
+  }
+}
+
+function jogDeltaMs(prefs: JogPrefs, fps: number): number {
+  const rate = fps > 0 ? fps : 25
+  if (prefs.unit === 'frame') {
+    return Math.max(1, Math.round((prefs.amount * 1000) / rate))
+  }
+  return Math.max(1, Math.round(prefs.amount * 1000))
+}
+
 function fmtMs(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '0:00'
   const total = Math.floor(ms / 1000)
@@ -113,6 +153,7 @@ function VideoClassifyInner() {
   } | null>(null)
   const currentMsRef = useRef(currentMs)
   currentMsRef.current = currentMs
+  const [jogPrefs, setJogPrefs] = useState<JogPrefs>(() => loadJogPrefs())
 
   const classes = useMemo(
     () => (dataset?.classes ? [...dataset.classes] : []),
@@ -370,20 +411,37 @@ function VideoClassifyInner() {
     return currentMsRef.current
   }
 
-  /** 按素材 fps 估一步（约一帧）；步进后暂停。与「播放」不冲突：再点播放从当前位置继续 */
-  const stepFrame = useCallback(
+  /** 按步长瞬间跳转（秒/帧），不连续播放；跳后暂停。 */
+  const jogSkip = useCallback(
     (dir: -1 | 1) => {
       const el = videoElRef.current
-      if (!el) return
-      const fps = video?.fps && video.fps > 0 ? video.fps : 25
-      const stepMs = Math.max(1, Math.round(1000 / fps))
+      if (!el || !video) return
+      const fps = video.fps && video.fps > 0 ? video.fps : 25
+      const delta = jogDeltaMs(jogPrefs, fps)
       const cur = readPlayheadMs()
-      seekTo(cur + dir * stepMs)
+      seekTo(cur + dir * delta)
       if (!el.paused) el.pause()
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [video?.fps, durationMs],
+    [video, jogPrefs, durationMs],
   )
+
+  const updateJogPrefs = (next: Partial<JogPrefs>) => {
+    setJogPrefs((prev) => {
+      const unit: JogUnit =
+        next.unit === 'frame' || next.unit === 'sec' ? next.unit : prev.unit
+      let amount = next.amount !== undefined ? Number(next.amount) : prev.amount
+      if (!Number.isFinite(amount)) amount = prev.amount
+      if (unit === 'frame') {
+        amount = Math.min(300, Math.max(1, Math.round(amount)))
+      } else {
+        amount = Math.min(60, Math.max(0.1, Math.round(amount * 10) / 10))
+      }
+      const prefs = { unit, amount }
+      saveJogPrefs(prefs)
+      return prefs
+    })
+  }
 
   const createSegment = useCallback(
     async (startMs: number, endMs: number) => {
@@ -542,7 +600,7 @@ function VideoClassifyInner() {
     })
   }
 
-  // 键盘：Space 播停；, / ← 上一帧；. / → 下一帧；Delete 删段
+  // 键盘：Space 播停；, / ← 后退；. / → 前进（步长随秒/帧切换）；Delete 删段
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
@@ -554,12 +612,12 @@ function VideoClassifyInner() {
       }
       if (e.key === ',' || e.key === 'ArrowLeft') {
         e.preventDefault()
-        stepFrame(-1)
+        jogSkip(-1)
         return
       }
       if (e.key === '.' || e.key === 'ArrowRight') {
         e.preventDefault()
-        stepFrame(1)
+        jogSkip(1)
         return
       }
       if (
@@ -865,10 +923,14 @@ function VideoClassifyInner() {
                     <button
                       type="button"
                       className="lt-btn lt-vcls-transport-btn"
-                      title="上一帧（, 或 ←）"
-                      aria-label="上一帧"
+                      title={
+                        jogPrefs.unit === 'frame'
+                          ? `向后跳 ${jogPrefs.amount} 帧（, 或 ←）`
+                          : `向后跳 ${jogPrefs.amount} 秒（, 或 ←）`
+                      }
+                      aria-label="后退"
                       disabled={!video}
-                      onClick={() => stepFrame(-1)}
+                      onClick={() => jogSkip(-1)}
                     >
                       <svg
                         width="14"
@@ -877,7 +939,7 @@ function VideoClassifyInner() {
                         fill="currentColor"
                         aria-hidden="true"
                       >
-                        <path d="M3 2.5h1.5v11H3zm3.2 5.3 7.3-4.5v9z" />
+                        <path d="M8.2 2.2 2.5 8l5.7 5.8V9.6c4.2.2 6.6 1.7 7.8 4.2-.4-4.4-3-7.3-7.8-7.7V2.2z" />
                       </svg>
                     </button>
                     <button
@@ -912,10 +974,14 @@ function VideoClassifyInner() {
                     <button
                       type="button"
                       className="lt-btn lt-vcls-transport-btn"
-                      title="下一帧（. 或 →）"
-                      aria-label="下一帧"
+                      title={
+                        jogPrefs.unit === 'frame'
+                          ? `向前跳 ${jogPrefs.amount} 帧（. 或 →）`
+                          : `向前跳 ${jogPrefs.amount} 秒（. 或 →）`
+                      }
+                      aria-label="前进"
                       disabled={!video}
-                      onClick={() => stepFrame(1)}
+                      onClick={() => jogSkip(1)}
                     >
                       <svg
                         width="14"
@@ -924,8 +990,45 @@ function VideoClassifyInner() {
                         fill="currentColor"
                         aria-hidden="true"
                       >
-                        <path d="M11.5 2.5H13v11h-1.5zm-8.7.8v9l7.3-4.5z" />
+                        <path d="M7.8 2.2v3.9C3 6.5.4 9.4 0 13.8c1.2-2.5 3.6-4 7.8-4.2v4.2L13.5 8 7.8 2.2z" />
                       </svg>
+                    </button>
+                  </div>
+                  <div className="lt-vcls-jog-prefs" title="前进/后退步长">
+                    <input
+                      className="lt-input lt-vcls-jog-amount"
+                      type="number"
+                      min={jogPrefs.unit === 'frame' ? 1 : 0.1}
+                      max={jogPrefs.unit === 'frame' ? 300 : 60}
+                      step={jogPrefs.unit === 'frame' ? 1 : 0.1}
+                      value={jogPrefs.amount}
+                      disabled={!video}
+                      aria-label="步长数值"
+                      onChange={(e) =>
+                        updateJogPrefs({ amount: Number(e.target.value) })
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="lt-btn lt-vcls-jog-unit-toggle"
+                      disabled={!video}
+                      title="切换秒 / 帧（默认秒）"
+                      aria-label={
+                        jogPrefs.unit === 'frame'
+                          ? '当前按帧，点击改为秒'
+                          : '当前按秒，点击改为帧'
+                      }
+                      onClick={() =>
+                        updateJogPrefs({
+                          unit: jogPrefs.unit === 'frame' ? 'sec' : 'frame',
+                          amount:
+                            jogPrefs.unit === 'frame'
+                              ? 1
+                              : Math.max(1, Math.round(jogPrefs.amount)),
+                        })
+                      }
+                    >
+                      {jogPrefs.unit === 'frame' ? '帧' : '秒'}
                     </button>
                   </div>
                   <span className="mono lt-vcls-time">
