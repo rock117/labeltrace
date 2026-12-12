@@ -939,7 +939,7 @@ function VideoClassifyInner() {
                         fill="currentColor"
                         aria-hidden="true"
                       >
-                        <path d="M8.2 2.2 2.5 8l5.7 5.8V9.6c4.2.2 6.6 1.7 7.8 4.2-.4-4.4-3-7.3-7.8-7.7V2.2z" />
+                        <path d="M8 3.2 2.8 8 8 12.8V3.2zm6.4 0L8.8 8l5.6 4.8V3.2z" />
                       </svg>
                     </button>
                     <button
@@ -990,11 +990,14 @@ function VideoClassifyInner() {
                         fill="currentColor"
                         aria-hidden="true"
                       >
-                        <path d="M7.8 2.2v3.9C3 6.5.4 9.4 0 13.8c1.2-2.5 3.6-4 7.8-4.2v4.2L13.5 8 7.8 2.2z" />
+                        <path d="M2.4 3.2v9.6L8 8 2.4 3.2zm6.4 0v9.6L14.4 8 8.8 3.2z" />
                       </svg>
                     </button>
                   </div>
-                  <div className="lt-vcls-jog-prefs" title="前进/后退步长">
+                  <div
+                    className="lt-vcls-jog-prefs"
+                    title="前进/后退每次跳转的数量与单位"
+                  >
                     <input
                       className="lt-input lt-vcls-jog-amount"
                       type="number"
@@ -1008,28 +1011,48 @@ function VideoClassifyInner() {
                         updateJogPrefs({ amount: Number(e.target.value) })
                       }
                     />
-                    <button
-                      type="button"
-                      className="lt-btn lt-vcls-jog-unit-toggle"
-                      disabled={!video}
-                      title="切换秒 / 帧（默认秒）"
-                      aria-label={
-                        jogPrefs.unit === 'frame'
-                          ? '当前按帧，点击改为秒'
-                          : '当前按秒，点击改为帧'
-                      }
-                      onClick={() =>
-                        updateJogPrefs({
-                          unit: jogPrefs.unit === 'frame' ? 'sec' : 'frame',
-                          amount:
-                            jogPrefs.unit === 'frame'
-                              ? 1
-                              : Math.max(1, Math.round(jogPrefs.amount)),
-                        })
-                      }
+                    <div
+                      className="lt-vcls-jog-unit-seg"
+                      role="group"
+                      aria-label="步长单位"
                     >
-                      {jogPrefs.unit === 'frame' ? '帧' : '秒'}
-                    </button>
+                      <button
+                        type="button"
+                        className={`lt-vcls-jog-unit-opt${
+                          jogPrefs.unit === 'sec' ? ' is-active' : ''
+                        }`}
+                        disabled={!video}
+                        aria-pressed={jogPrefs.unit === 'sec'}
+                        onClick={() =>
+                          updateJogPrefs({
+                            unit: 'sec',
+                            amount:
+                              jogPrefs.unit === 'sec' ? jogPrefs.amount : 1,
+                          })
+                        }
+                      >
+                        秒
+                      </button>
+                      <button
+                        type="button"
+                        className={`lt-vcls-jog-unit-opt${
+                          jogPrefs.unit === 'frame' ? ' is-active' : ''
+                        }`}
+                        disabled={!video}
+                        aria-pressed={jogPrefs.unit === 'frame'}
+                        onClick={() =>
+                          updateJogPrefs({
+                            unit: 'frame',
+                            amount:
+                              jogPrefs.unit === 'frame'
+                                ? jogPrefs.amount
+                                : Math.max(1, Math.round(jogPrefs.amount)),
+                          })
+                        }
+                      >
+                        帧
+                      </button>
+                    </div>
                   </div>
                   <span className="mono lt-vcls-time">
                     {fmtMs(currentMs)} / {fmtMs(durationMs)}

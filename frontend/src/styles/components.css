@@ -2358,11 +2358,48 @@
   font-variant-numeric: tabular-nums;
 }
 
-.lt-vcls-jog-unit-toggle {
-  min-width: 2.2rem;
+.lt-vcls-jog-unit-seg {
+  display: inline-flex;
+  align-items: stretch;
   height: 2rem;
-  padding: 0 0.45rem;
+  border: 1px solid var(--lt-border);
+  border-radius: var(--lt-radius);
+  overflow: hidden;
+  background: var(--lt-bg);
+}
+
+.lt-vcls-jog-unit-opt {
+  margin: 0;
+  border: 0;
+  border-right: 1px solid var(--lt-border);
+  padding: 0 0.55rem;
+  min-width: 2rem;
+  background: transparent;
+  color: var(--lt-fg-muted);
+  font: inherit;
   font-size: 12px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.lt-vcls-jog-unit-opt:last-child {
+  border-right: 0;
+}
+
+.lt-vcls-jog-unit-opt:hover:not(:disabled):not(.is-active) {
+  background: var(--lt-accent-soft);
+  color: var(--lt-fg);
+}
+
+.lt-vcls-jog-unit-opt.is-active {
+  background: color-mix(in srgb, var(--lt-accent) 22%, var(--lt-bg-elevated));
+  color: var(--lt-fg);
+  font-weight: 600;
+}
+
+.lt-vcls-jog-unit-opt:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .lt-vcls-time {
