@@ -27,6 +27,7 @@ import {
 import {
   completeStatusForMode,
   memberStatusLabel,
+  memberStatusMarkClass,
   normalizeAnnStatus,
   type AnnStatus,
   type MemberAnnStatus,
@@ -233,6 +234,12 @@ function AnnotateInner() {
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all')
   /** owner 可切全部；annotator 后端强制 mine */
   const [memberScope, setMemberScope] = useState<'mine' | 'all'>('all')
+  /** 胶片右键菜单 */
+  const [filmMenu, setFilmMenu] = useState<{
+    memberIndex: number
+    x: number
+    y: number
+  } | null>(null)
   const stripRef = useRef<HTMLDivElement>(null)
   const baselineKeyRef = useRef('')
   const shapesRef = useRef<AnnotationShape[]>([])
@@ -276,18 +283,29 @@ function AnnotateInner() {
       assetId: string,
       nextStatus: MemberAnnStatus,
       prevRaw: string | null | undefined,
+      opts?: { shapeItemCount?: number },
     ) => {
       const from: MemberAnnStatus = normalizeAnnStatus(prevRaw) ?? 'none'
       const to = nextStatus
+      const shapeN = opts?.shapeItemCount
       setMembers((prev) =>
-        prev.map((m) =>
-          m.asset_id === assetId
-            ? {
-                ...m,
-                annotation_status: to === 'none' ? null : to,
-              }
-            : m,
-        ),
+        prev.map((m) => {
+          if (m.asset_id !== assetId) return m
+          const next: DatasetAsset = {
+            ...m,
+            annotation_status: to === 'none' ? null : to,
+          }
+          if (shapeN !== undefined) {
+            // 仅用 length 驱动「无目标」角标；有框时保留已有预览或占位
+            next.preview_shapes =
+              shapeN === 0
+                ? []
+                : m.preview_shapes && m.preview_shapes.length > 0
+                  ? m.preview_shapes
+                  : [{ type: '_' }]
+          }
+          return next
+        }),
       )
       if (from === to) return
       setStatusCounts((c) => bumpStatusCount(c, prevRaw, to))
@@ -899,13 +917,19 @@ function AnnotateInner() {
       dirtyRef.current = false
       const aid = asset.id
       const prevStatus = members.find((m) => m.asset_id === aid)?.annotation_status
-      applyLocalMemberStatus(aid, status, prevStatus)
+      applyLocalMemberStatus(aid, status, prevStatus, {
+        shapeItemCount: items.length,
+      })
       const doneLabel =
         status === 'ready'
-          ? '已就绪'
+          ? items.length === 0
+            ? '已标为无目标'
+            : '已就绪'
           : status === 'in_review'
             ? '已交审'
-            : '已保存草稿'
+            : prevStatus === 'ready' || prevStatus === 'submitted'
+              ? '已改回草稿（取消就绪/无目标）'
+              : '已保存草稿'
       if (!opts?.silent) {
         appToast.success(doneLabel)
       } else if (status === 'ready' || status === 'in_review') {
@@ -1631,6 +1655,206 @@ function AnnotateInner() {
   }
 
   useEffect(() => {
+    if (!filmMenu) return
+    const close = () => setFilmMenu(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [filmMenu])
+
+  /** 对胶片某张写入标注状态（可清空框）；非当前张先 flush 当前改动。 */
+  const writeFilmMember = useCallback(
+    async (
+      memberIndex: number,
+      status: AnnStatus,
+      items: AnnotationShape[],
+      toastOk: string,
+    ) => {
+      if (editLocked || !dataset) return
+      const m = members[memberIndex]
+      if (!m) return
+      const key = `film:${status}:${m.asset_id}`
+      await run(key, async () => {
+        try {
+          if (dirtyRef.current && memberIndex !== index) {
+            const flushed = await flushOnNavigate()
+            if (!flushed) return
+          }
+          await api(`/v1/datasets/${dataset.id}/assets/${m.asset_id}/annotation`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              shapes: { format: 'xyxy_abs', items },
+              status,
+            }),
+          })
+          const prev = members.find((x) => x.asset_id === m.asset_id)
+            ?.annotation_status
+          applyLocalMemberStatus(m.asset_id, status, prev, {
+            shapeItemCount: items.length,
+          })
+          if (memberIndex === index) {
+            setShapes(items)
+            shapesRef.current = items
+            baselineKeyRef.current = shapesKey(items)
+            setDirty(false)
+            dirtyRef.current = false
+            setSelectedShape(null)
+          }
+          appToast.success(toastOk)
+        } catch (e) {
+          logError('annotate_film_menu_failed', e, {
+            datasetId: dataset.id,
+            assetId: m.asset_id,
+            status,
+          })
+          appToast.error(formatError(e))
+        }
+      })
+    },
+    // flushOnNavigate / applyLocalMemberStatus / index 随渲染更新；run 稳定
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editLocked, dataset, members, index, run, applyLocalMemberStatus],
+  )
+
+  const resolveFilmItems = async (
+    memberIndex: number,
+  ): Promise<AnnotationShape[] | null> => {
+    if (!dataset) return null
+    if (memberIndex === index) return cloneShapes(shapesRef.current)
+    const m = members[memberIndex]
+    if (!m) return null
+    try {
+      const ann = await api<Annotation>(
+        `/v1/datasets/${dataset.id}/assets/${m.asset_id}/annotation`,
+      )
+      return parseAnnotationItems(ann.shapes?.items)
+    } catch (e) {
+      logError('annotate_film_load_failed', e, {
+        datasetId: dataset.id,
+        assetId: m.asset_id,
+      })
+      appToast.error(formatError(e))
+      return null
+    }
+  }
+
+  const onFilmMarkEmpty = async (memberIndex: number) => {
+    setFilmMenu(null)
+    if (editLocked || !dataset) return
+    const existing = await resolveFilmItems(memberIndex)
+    if (existing == null) return
+    if (existing.length > 0) {
+      const ok = await appConfirm({
+        title: '标为无目标',
+        description: '将清空本图全部框，并标记为就绪无目标（负样本）。确定？',
+        confirmLabel: '清空并标无目标',
+      })
+      if (!ok) return
+    }
+    const canReady = !reviewModeOn || isOwner
+    if (canReady) {
+      await writeFilmMember(memberIndex, 'ready', [], '已标为无目标')
+      return
+    }
+    await writeFilmMember(
+      memberIndex,
+      'in_review',
+      [],
+      '已交审（空框，通过后为无目标）',
+    )
+  }
+
+  const onFilmToDraft = async (memberIndex: number) => {
+    setFilmMenu(null)
+    if (editLocked || !dataset) return
+    const items = await resolveFilmItems(memberIndex)
+    if (items == null) return
+    await writeFilmMember(
+      memberIndex,
+      'draft',
+      items,
+      '已改回草稿',
+    )
+  }
+
+  const onFilmComplete = async (memberIndex: number) => {
+    setFilmMenu(null)
+    if (editLocked || !dataset) return
+    const items = await resolveFilmItems(memberIndex)
+    if (items == null) return
+    const target = completeStatusForMode(dataset.review_mode)
+    const toastOk =
+      target === 'in_review'
+        ? '已交审'
+        : items.length === 0
+          ? '已标为无目标'
+          : '已就绪'
+    await writeFilmMember(memberIndex, target, items, toastOk)
+  }
+
+  const onFilmApprove = async (memberIndex: number) => {
+    setFilmMenu(null)
+    if (!dataset || !isOwner || editLocked) return
+    const m = members[memberIndex]
+    if (!m) return
+    await run(`film:approve:${m.asset_id}`, async () => {
+      try {
+        if (dirtyRef.current && memberIndex !== index) {
+          const flushed = await flushOnNavigate()
+          if (!flushed) return
+        }
+        await api(
+          `/v1/datasets/${dataset.id}/assets/${m.asset_id}/annotation/approve`,
+          { method: 'POST' },
+        )
+        applyLocalMemberStatus(m.asset_id, 'ready', m.annotation_status)
+        appToast.success('已通过')
+      } catch (e) {
+        logError('annotate_film_approve_failed', e, {
+          datasetId: dataset.id,
+          assetId: m.asset_id,
+        })
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const onFilmReject = async (memberIndex: number) => {
+    setFilmMenu(null)
+    if (!dataset || !isOwner || editLocked) return
+    const m = members[memberIndex]
+    if (!m) return
+    await run(`film:reject:${m.asset_id}`, async () => {
+      try {
+        if (dirtyRef.current && memberIndex !== index) {
+          const flushed = await flushOnNavigate()
+          if (!flushed) return
+        }
+        await api(
+          `/v1/datasets/${dataset.id}/assets/${m.asset_id}/annotation/reject`,
+          { method: 'POST' },
+        )
+        applyLocalMemberStatus(m.asset_id, 'draft', m.annotation_status)
+        appToast.success('已驳回')
+      } catch (e) {
+        logError('annotate_film_reject_failed', e, {
+          datasetId: dataset.id,
+          assetId: m.asset_id,
+        })
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  useEffect(() => {
     if (editLocked || !dataset?.id || members.length === 0) {
       setAssistFlags({})
       return
@@ -2294,8 +2518,18 @@ function AnnotateInner() {
               <button
                 type="button"
                 className="lt-btn"
-                disabled={saving || !dirty}
-                title={`存为草稿（${formatChord(shortcutMap['edit.saveDraft'])}）`}
+                disabled={
+                  saving ||
+                  (!dirty &&
+                    currentStoredStatus !== 'ready' &&
+                    currentStoredStatus !== 'in_review')
+                }
+                title={
+                  currentStoredStatus === 'ready' ||
+                  currentStoredStatus === 'in_review'
+                    ? `改回草稿，取消就绪/无目标/待审（${formatChord(shortcutMap['edit.saveDraft'])}）`
+                    : `存为草稿（${formatChord(shortcutMap['edit.saveDraft'])}）`
+                }
                 onClick={() => void save('draft')}
               >
                 草稿
@@ -2462,7 +2696,19 @@ function AnnotateInner() {
                 const m = members[i]
                 const status = memberStatusAt(i)
                 const pending = dirty && i === index && !editLocked
-                const mark = memberStatusLabel(status, pending)
+                const emptyShapes = readOnly
+                  ? !(snapshotEntries[i]?.shapes?.items?.length)
+                  : i === index
+                    ? shapes.length === 0
+                    : !(m.preview_shapes?.length)
+                const mark = memberStatusLabel(status, {
+                  pending,
+                  emptyShapes: status === 'ready' && emptyShapes,
+                })
+                const markClass = memberStatusMarkClass(status, {
+                  pending,
+                  emptyShapes: status === 'ready' && emptyShapes,
+                })
                 const globalIdx = membersPage * MEMBER_PAGE_SIZE + i + 1
                 return (
                   <button
@@ -2470,9 +2716,25 @@ function AnnotateInner() {
                     type="button"
                     data-member-index={i}
                     className={`lt-filmstrip-item${i === index ? ' active' : ''}${status === 'none' ? ' unlabeled' : ''}`}
-                    title={`${m.filename} · ${mark}`}
+                    title={`${m.filename} · ${mark}（右键更多操作）`}
                     disabled={saving || applying}
                     onClick={() => void goTo(i, { scrollFilm: false })}
+                    onContextMenu={(e) => {
+                      if (editLocked) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setFilmMenu({
+                        memberIndex: i,
+                        x: Math.max(
+                          8,
+                          Math.min(e.clientX, window.innerWidth - 168),
+                        ),
+                        y: Math.max(
+                          8,
+                          Math.min(e.clientY, window.innerHeight - 220),
+                        ),
+                      })
+                    }}
                   >
                     <AuthImage assetId={m.asset_id} alt={m.filename} />
                     <span className="lt-filmstrip-idx">{globalIdx}</span>
@@ -2491,9 +2753,7 @@ function AnnotateInner() {
                         AI
                       </span>
                     ) : null}
-                    <span
-                      className={`lt-filmstrip-mark ${status}${pending ? ' pending' : ''}`}
-                    >
+                    <span className={`lt-filmstrip-mark ${markClass}`}>
                       {mark}
                     </span>
                   </button>
@@ -3134,6 +3394,105 @@ function AnnotateInner() {
         </button>
       </div>
     </Modal>
+    {filmMenu && !editLocked ? (
+      <div
+        className="lt-context-menu"
+        style={{ left: filmMenu.x, top: filmMenu.y }}
+        onContextMenu={(e) => e.preventDefault()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {(() => {
+          const mi = filmMenu.memberIndex
+          const m = members[mi]
+          if (!m) return null
+          const st = memberStatusAt(mi)
+          const empty =
+            mi === index
+              ? shapes.length === 0
+              : !(m.preview_shapes?.length)
+          const isReadyEmpty = st === 'ready' && empty
+          const pendingKey = (action: string) =>
+            `film:${action}:${m.asset_id}`
+          const busy =
+            saving ||
+            is(pendingKey('ready')) ||
+            is(pendingKey('draft')) ||
+            is(pendingKey('in_review')) ||
+            is(`film:approve:${m.asset_id}`) ||
+            is(`film:reject:${m.asset_id}`)
+          return (
+            <>
+              <div className="lt-context-menu-label" title={m.filename}>
+                {m.filename.length > 18
+                  ? `${m.filename.slice(0, 16)}…`
+                  : m.filename}
+              </div>
+              {mi !== index ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setFilmMenu(null)
+                    void goTo(mi, { scrollFilm: true })
+                  }}
+                >
+                  打开本张
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={busy || isReadyEmpty}
+                title={
+                  reviewModeOn && !isOwner
+                    ? '审核开启：交审空框，通过后为无目标'
+                    : '就绪且无框（负样本）'
+                }
+                onClick={() => void onFilmMarkEmpty(mi)}
+              >
+                {isReadyEmpty
+                  ? '已是无目标'
+                  : reviewModeOn && !isOwner
+                    ? '交审为空（无目标）'
+                    : '标为无目标'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || st === 'draft' || st === 'none'}
+                title="取消就绪/无目标/待审，回到进行中"
+                onClick={() => void onFilmToDraft(mi)}
+              >
+                改回草稿
+              </button>
+              <button
+                type="button"
+                disabled={busy || st === 'ready'}
+                onClick={() => void onFilmComplete(mi)}
+              >
+                {reviewModeOn ? '交审本张' : '提交本张'}
+              </button>
+              {isOwner && reviewModeOn && st === 'in_review' ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onFilmApprove(mi)}
+                  >
+                    通过
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onFilmReject(mi)}
+                  >
+                    驳回
+                  </button>
+                </>
+              ) : null}
+            </>
+          )
+        })()}
+      </div>
+    ) : null}
     </>
   )
 }

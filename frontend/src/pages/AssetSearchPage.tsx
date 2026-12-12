@@ -631,18 +631,29 @@ function AssetSearchInner() {
                 >
                   {`打标签${picked.size ? `（${picked.size}）` : ''}`}
                 </button>
-                <button
-                  type="button"
-                  className="lt-btn lt-btn-primary"
-                  disabled={
-                    is('add-dataset') ||
-                    is('tags-batch') ||
-                    pickedImageIds.length === 0
+                <span
+                  title={
+                    picked.size === 0
+                      ? '请先勾选图片'
+                      : pickedImageIds.length === 0
+                        ? '仅图片可加入数据集；视频请先抽帧，再将帧加入数据集'
+                        : '将所选图片加入数据集（视频不会加入）'
                   }
-                  onClick={openAddModal}
+                  style={{ display: 'inline-flex' }}
                 >
-                  {`加入数据集${pickedImageIds.length ? `（${pickedImageIds.length}）` : ''}`}
-                </button>
+                  <button
+                    type="button"
+                    className="lt-btn lt-btn-primary"
+                    disabled={
+                      is('add-dataset') ||
+                      is('tags-batch') ||
+                      pickedImageIds.length === 0
+                    }
+                    onClick={openAddModal}
+                  >
+                    {`加入数据集${pickedImageIds.length ? `（${pickedImageIds.length}）` : ''}`}
+                  </button>
+                </span>
                 {picked.size > 0 ? (
                   <button
                     type="button"

@@ -736,6 +736,10 @@
   background: rgba(15, 118, 110, 0.9);
 }
 
+.lt-ds-pic-status-ready-empty {
+  background: rgba(37, 99, 235, 0.9);
+}
+
 .lt-ds-pic-status-review {
   background: rgba(180, 83, 9, 0.9);
 }
@@ -1751,6 +1755,10 @@
 
 .lt-filmstrip-mark.ready {
   background: color-mix(in srgb, var(--lt-success) 85%, #000);
+}
+
+.lt-filmstrip-mark.ready_empty {
+  background: color-mix(in srgb, #2563eb 85%, #000);
 }
 
 .lt-filmstrip-mark.in_review {

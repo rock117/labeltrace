@@ -14,11 +14,28 @@ export function normalizeAnnStatus(
   return null
 }
 
-export function memberStatusLabel(s: MemberAnnStatus, pending?: boolean): string {
-  if (s === 'ready') return '已就绪'
+/** 胶片 / 缩略图角标文案。ready 且无几何 →「无目标」，与未处理区分。 */
+export function memberStatusLabel(
+  s: MemberAnnStatus,
+  opts?: boolean | { pending?: boolean; emptyShapes?: boolean },
+): string {
+  const o = typeof opts === 'boolean' ? { pending: opts } : opts ?? {}
+  if (s === 'ready') return o.emptyShapes ? '无目标' : '已就绪'
   if (s === 'in_review') return '待审'
-  if (s === 'draft') return pending ? '编辑中' : '进行中'
+  if (s === 'draft') return o.pending ? '编辑中' : '进行中'
   return '未处理'
+}
+
+/** 角标 class：ready + 空框用 ready_empty，便于与有框就绪区分配色。 */
+export function memberStatusMarkClass(
+  s: MemberAnnStatus,
+  opts?: { pending?: boolean; emptyShapes?: boolean },
+): string {
+  const parts: string[] = []
+  if (s === 'ready' && opts?.emptyShapes) parts.push('ready_empty')
+  else parts.push(s)
+  if (opts?.pending) parts.push('pending')
+  return parts.join(' ')
 }
 
 /** 交本张 / 切图自动保存的目标态 */

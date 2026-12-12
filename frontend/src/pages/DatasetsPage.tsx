@@ -2712,9 +2712,13 @@ function DatasetsInner() {
                         const on = pickedMembers.has(m.asset_id)
                         const who = m.assignee_username || '未分配'
                         const st = m.annotation_status
+                        const readyEmpty =
+                          st === 'ready' && !(m.preview_shapes?.length)
                         const stLabel =
                           st === 'ready'
-                            ? '就绪'
+                            ? readyEmpty
+                              ? '无目标'
+                              : '就绪'
                             : st === 'in_review'
                               ? '待审'
                               : st === 'draft'
@@ -2722,7 +2726,9 @@ function DatasetsInner() {
                                 : '未标'
                         const stClass =
                           st === 'ready'
-                            ? 'ready'
+                            ? readyEmpty
+                              ? 'ready-empty'
+                              : 'ready'
                             : st === 'in_review'
                               ? 'review'
                               : st === 'draft'
