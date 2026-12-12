@@ -31,6 +31,8 @@ export type AssistModelPublic = {
   is_default: boolean
   sort_order: number
   weight_label: string | null
+  /** 推理集成身份；local 或具名远程 */
+  provider?: string
 }
 
 export async function listAssistModels(kind?: 'detect' | 'segment') {

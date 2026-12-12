@@ -3234,6 +3234,9 @@ function AnnotateInner() {
                               detectModels.map((m) => (
                                 <option key={m.id} value={m.id}>
                                   {m.display_name}
+                                  {m.provider && m.provider !== 'local'
+                                    ? ' · 远程'
+                                    : ''}
                                   {m.is_default ? '（默认）' : ''}
                                 </option>
                               ))
@@ -3266,6 +3269,9 @@ function AnnotateInner() {
                               segmentModels.map((m) => (
                                 <option key={m.id} value={m.id}>
                                   {m.display_name}
+                                  {m.provider && m.provider !== 'local'
+                                    ? ' · 远程'
+                                    : ''}
                                   {m.is_default ? '（默认）' : ''}
                                 </option>
                               ))
@@ -3332,6 +3338,7 @@ function AnnotateInner() {
             detectModels.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.display_name}
+                {m.provider && m.provider !== 'local' ? ' · 远程' : ''}
                 {m.is_default ? '（默认）' : ''}
               </option>
             ))

@@ -288,6 +288,25 @@ def create_assist_model(
         if body.kind == "segment"
         else normalize_detect_xal_type(body.xal_type)
     )
+    provider = (body.provider or "local").strip() or "local"
+    if provider in ("http", "external"):
+        raise ValidationAppError("勿使用 http / external 作为 Provider id")
+    # 本接口仅登记远程；本机权重走 upload / from-ml-model / preset
+    if provider == "local":
+        raise ValidationAppError(
+            "本机权重请用「上传 / 从模型库引入 / 官方预设」；"
+            "本接口仅用于登记远程（provider≠local，source=remote）"
+        )
+    opts = (
+        body.provider_options
+        if isinstance(body.provider_options, dict)
+        else None
+    )
+    base = ""
+    if opts:
+        base = str(opts.get("base_url") or opts.get("baseUrl") or "").strip()
+    if not base:
+        raise ValidationAppError("远程模型须在 providerOptions 中填写 base_url")
     row = AssistModel(
         id=uuid4(),
         slug=_validate_slug(body.slug)
@@ -298,12 +317,10 @@ def create_assist_model(
         weight_path=body.weight_path.strip(),
         weight_url=(body.weight_url or "").strip() or None,
         description=(body.description or "").strip() or None,
-        source="path",
+        source="remote",
         xal_type=xt,
-        provider=(body.provider or "local").strip() or "local",
-        provider_options=body.provider_options
-        if isinstance(body.provider_options, dict)
-        else None,
+        provider=provider,
+        provider_options=opts,
         enabled=body.enabled,
         is_default=body.is_default,
         sort_order=body.sort_order,
@@ -375,10 +392,38 @@ def patch_assist_model(
     if "sort_order" in data and data["sort_order"] is not None:
         row.sort_order = int(data["sort_order"])
     if "provider" in data and data["provider"] is not None:
-        row.provider = str(data["provider"]).strip() or "local"
+        new_provider = str(data["provider"]).strip() or "local"
+        if new_provider in ("http", "external"):
+            raise ValidationAppError("勿使用 http / external 作为 Provider id")
+        row.provider = new_provider
+        # source 枚举：upload|ml_model|preset|remote（无 path）
+        if new_provider != "local":
+            row.source = "remote"
+        elif (row.source or "") == "remote":
+            # 远程改本机：有 Blob/项目引用则归 upload/ml_model，否则拒绝
+            if row.ml_model_id is not None:
+                row.source = "ml_model"
+            elif row.storage_key:
+                row.source = "upload"
+            else:
+                raise ValidationAppError(
+                    "远程项无本机权重，不能改回本地；"
+                    "请新建「上传 / 模型库 / 预设」条目"
+                )
     if "provider_options" in data:
         po = data["provider_options"]
         row.provider_options = po if isinstance(po, dict) else None
+        if (row.provider or "local") != "local":
+            opts = po if isinstance(po, dict) else None
+            base = ""
+            if opts:
+                base = str(
+                    opts.get("base_url") or opts.get("baseUrl") or ""
+                ).strip()
+            if not base:
+                raise ValidationAppError(
+                    "远程模型须在 providerOptions 中填写 base_url"
+                )
     if "is_default" in data and data["is_default"] is not None:
         want = bool(data["is_default"])
         if want:

@@ -18,11 +18,15 @@ type AssistModelRow = {
   description: string | null
   source: string
   xal_type: string | null
+  provider?: string
+  provider_options?: Record<string, unknown> | null
   enabled: boolean
   is_default: boolean
   downloadable: boolean
   created_at: string
 }
+
+type InferBackend = 'local' | 'remote'
 
 type AssistPage = {
   items: AssistModelRow[]
@@ -51,7 +55,38 @@ type MlPickPage = {
 }
 
 type Tab = 'list' | 'add'
-type AddSource = 'preset' | 'upload' | 'ml'
+type AddSource = 'preset' | 'upload' | 'ml' | 'remote'
+
+function providerLabel(row: {
+  provider?: string | null
+  provider_options?: Record<string, unknown> | null
+}): string {
+  const p = (row.provider || 'local').trim() || 'local'
+  if (p === 'local') return '本地'
+  const opts = row.provider_options
+  const base =
+    opts && typeof opts === 'object'
+      ? String(opts.base_url || opts.baseUrl || '')
+      : ''
+  return base ? `远程 · ${p}` : `远程 · ${p}`
+}
+
+function buildRemoteOptions(opts: {
+  baseUrl: string
+  apiKeyEnv: string
+  remoteModelId: string
+  timeoutS: string
+}): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    driver: 'http_json',
+    base_url: opts.baseUrl.trim().replace(/\/$/, ''),
+  }
+  if (opts.apiKeyEnv.trim()) out.api_key_env = opts.apiKeyEnv.trim()
+  if (opts.remoteModelId.trim()) out.remote_model_id = opts.remoteModelId.trim()
+  const t = Number(opts.timeoutS)
+  if (Number.isFinite(t) && t > 0) out.timeout_s = t
+  return out
+}
 
 type PresetFile = {
   filename: string
@@ -102,11 +137,12 @@ const SEGMENT_XAL_OPTIONS: { value: string; label: string }[] = [
 const XAL_LABEL: Record<string, string> = Object.fromEntries(
   [...DETECT_XAL_OPTIONS, ...SEGMENT_XAL_OPTIONS].map((o) => [o.value, o.label]),
 )
+/** assist_models.source 枚举展示（与后端 ASSIST_MODEL_SOURCES 一致；无 path） */
 const SOURCE_LABEL: Record<string, string> = {
-  path: '服务器路径',
   upload: '上传',
   ml_model: '项目模型',
   preset: '官方预设',
+  remote: '远程 HTTP',
 }
 
 function formatTime(iso: string): string {
@@ -479,8 +515,21 @@ export function AssistModelsPanel() {
   const [editKind, setEditKind] = useState<'detect' | 'segment'>('detect')
   const [editEnabled, setEditEnabled] = useState(true)
   const [editDefault, setEditDefault] = useState(false)
+  const [editBackend, setEditBackend] = useState<InferBackend>('local')
+  const [editProviderId, setEditProviderId] = useState('remote_http')
+  const [editBaseUrl, setEditBaseUrl] = useState('')
+  const [editApiKeyEnv, setEditApiKeyEnv] = useState('')
+  const [editRemoteModelId, setEditRemoteModelId] = useState('')
+  const [editTimeoutS, setEditTimeoutS] = useState('60')
 
   const [addSource, setAddSource] = useState<AddSource>('preset')
+  const [remoteKind, setRemoteKind] = useState<'detect' | 'segment'>('detect')
+  const [remoteProviderId, setRemoteProviderId] = useState('remote_http')
+  const [remoteBaseUrl, setRemoteBaseUrl] = useState('')
+  const [remoteApiKeyEnv, setRemoteApiKeyEnv] = useState('')
+  const [remoteModelId, setRemoteModelId] = useState('')
+  const [remoteTimeoutS, setRemoteTimeoutS] = useState('60')
+  const [remoteXalType, setRemoteXalType] = useState('yolo11')
   const [uploadKind, setUploadKind] = useState<'detect' | 'segment'>('detect')
   const [uploadXalType, setUploadXalType] = useState('yolo11')
   const [displayName, setDisplayName] = useState('')
@@ -594,6 +643,13 @@ export function AssistModelsPanel() {
     setUploadXalType('yolo11')
     setPickedMlId(null)
     setMlQ('')
+    setRemoteKind('detect')
+    setRemoteProviderId('remote_http')
+    setRemoteBaseUrl('')
+    setRemoteApiKeyEnv('')
+    setRemoteModelId('')
+    setRemoteTimeoutS('60')
+    setRemoteXalType('yolo11')
   }
 
   function startEdit(row: AssistModelRow) {
@@ -607,27 +663,125 @@ export function AssistModelsPanel() {
     )
     setEditEnabled(row.enabled)
     setEditDefault(row.is_default)
+    const pid = (row.provider || 'local').trim() || 'local'
+    const opts =
+      row.provider_options && typeof row.provider_options === 'object'
+        ? row.provider_options
+        : {}
+    const isRemote = pid !== 'local'
+    setEditBackend(isRemote ? 'remote' : 'local')
+    setEditProviderId(isRemote ? pid : 'remote_http')
+    setEditBaseUrl(String(opts.base_url || opts.baseUrl || ''))
+    setEditApiKeyEnv(String(opts.api_key_env || opts.apiKeyEnv || ''))
+    setEditRemoteModelId(
+      String(opts.remote_model_id || opts.remoteModelId || ''),
+    )
+    setEditTimeoutS(String(opts.timeout_s || opts.timeoutS || 60))
   }
 
   async function saveEdit() {
     if (!editingId) return
+    if (editBackend === 'remote') {
+      if (!editProviderId.trim() || editProviderId.trim() === 'local') {
+        appToast.error('远程请填写具名 Provider id（勿用 local / http）')
+        return
+      }
+      if (
+        editProviderId.trim() === 'http' ||
+        editProviderId.trim() === 'external'
+      ) {
+        appToast.error('勿使用 http / external 作为 Provider id')
+        return
+      }
+      if (!editBaseUrl.trim()) {
+        appToast.error('请填写远程 base_url')
+        return
+      }
+    }
     await run(`save:${editingId}`, async () => {
       try {
+        const body: Record<string, unknown> = {
+          displayName: editName.trim(),
+          description: editDesc.trim() || null,
+          xalType: editXalType || null,
+          enabled: editEnabled,
+          isDefault: editDefault,
+        }
+        if (editBackend === 'local') {
+          body.provider = 'local'
+          body.providerOptions = null
+        } else {
+          body.provider = editProviderId.trim()
+          body.providerOptions = buildRemoteOptions({
+            baseUrl: editBaseUrl,
+            apiKeyEnv: editApiKeyEnv,
+            remoteModelId: editRemoteModelId,
+            timeoutS: editTimeoutS,
+          })
+        }
         await api(`/v1/admin/assist-models/${editingId}`, {
           method: 'PATCH',
-          body: JSON.stringify({
-            displayName: editName.trim(),
-            description: editDesc.trim() || null,
-            xalType: editXalType || null,
-            enabled: editEnabled,
-            isDefault: editDefault,
-          }),
+          body: JSON.stringify(body),
         })
         appToast.success('已更新')
         setEditingId(null)
         await reload(page, true)
       } catch (err) {
         logError('admin_assist_model_save_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
+  async function createRemote() {
+    if (!displayName.trim()) {
+      appToast.error('请填写名称')
+      return
+    }
+    if (!remoteProviderId.trim() || remoteProviderId.trim() === 'local') {
+      appToast.error('请填写具名 Provider id')
+      return
+    }
+    if (
+      remoteProviderId.trim() === 'http' ||
+      remoteProviderId.trim() === 'external'
+    ) {
+      appToast.error('勿使用 http / external 作为 Provider id')
+      return
+    }
+    if (!remoteBaseUrl.trim()) {
+      appToast.error('请填写远程 base_url')
+      return
+    }
+    await run('create-remote', async () => {
+      try {
+        const weight =
+          remoteModelId.trim() || remoteProviderId.trim() || 'remote'
+        await api('/v1/admin/assist-models', {
+          method: 'POST',
+          body: JSON.stringify({
+            displayName: displayName.trim(),
+            description: description.trim() || null,
+            kind: remoteKind,
+            weightPath: weight,
+            xalType: remoteXalType || null,
+            provider: remoteProviderId.trim(),
+            providerOptions: buildRemoteOptions({
+              baseUrl: remoteBaseUrl,
+              apiKeyEnv: remoteApiKeyEnv,
+              remoteModelId: remoteModelId,
+              timeoutS: remoteTimeoutS,
+            }),
+            enabled,
+            isDefault,
+          }),
+        })
+        appToast.success('已添加远程模型')
+        resetAdd()
+        setTab('list')
+        await reload(0)
+      } catch (err) {
+        logError('admin_assist_remote_create_failed', err)
         appToast.error(formatError(err))
       }
     })
@@ -857,7 +1011,8 @@ export function AssistModelsPanel() {
         <div>
           <h1>模型管理</h1>
           <p>
-            智能标注目录：可从官方预设一键下载启用；也可上传权重，或从应用内模型库引入检测权重。安装并启用后，标注台即可选用。
+            智能标注目录：官方预设、上传权重、项目模型库，或登记远程 HTTP
+            JSON 推理。启用后标注台可选用；远程项显示「远程」标签。
           </p>
         </div>
       </div>
@@ -956,6 +1111,108 @@ export function AssistModelsPanel() {
                   ))}
                 </select>
               </label>
+              <fieldset
+                style={{
+                  border: '1px solid var(--lt-border)',
+                  borderRadius: 6,
+                  padding: '8px 10px',
+                  margin: 0,
+                }}
+              >
+                <legend style={{ fontSize: 12, padding: '0 4px' }}>
+                  推理后端
+                </legend>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                  {(
+                    [
+                      ['local', '本机权重'],
+                      ['remote', '远程 HTTP JSON'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={
+                        editBackend === id ? 'lt-btn lt-btn-primary' : 'lt-btn'
+                      }
+                      onClick={() => setEditBackend(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {editBackend === 'remote' ? (
+                  <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 12,
+                        color: 'var(--lt-fg-muted)',
+                      }}
+                    >
+                      Provider id 为集成短名（如 acme_detect），勿用 http。契约见
+                      docs/guides/Assist-HTTP-JSON接口.md。密钥只写 ENV 名。
+                    </p>
+                    <label style={{ display: 'grid', gap: 4 }}>
+                      <span>Provider id</span>
+                      <input
+                        className="lt-input"
+                        value={editProviderId}
+                        onChange={(e) => setEditProviderId(e.target.value)}
+                        placeholder="acme_detect"
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 4 }}>
+                      <span>base_url</span>
+                      <input
+                        className="lt-input"
+                        value={editBaseUrl}
+                        onChange={(e) => setEditBaseUrl(e.target.value)}
+                        placeholder="https://infer.example.com"
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 4 }}>
+                      <span>api_key_env（可选）</span>
+                      <input
+                        className="lt-input"
+                        value={editApiKeyEnv}
+                        onChange={(e) => setEditApiKeyEnv(e.target.value)}
+                        placeholder="ACME_ASSIST_TOKEN"
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 4 }}>
+                      <span>remote_model_id（可选）</span>
+                      <input
+                        className="lt-input"
+                        value={editRemoteModelId}
+                        onChange={(e) => setEditRemoteModelId(e.target.value)}
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 4 }}>
+                      <span>timeout_s</span>
+                      <input
+                        className="lt-input"
+                        type="number"
+                        min={1}
+                        max={600}
+                        value={editTimeoutS}
+                        onChange={(e) => setEditTimeoutS(e.target.value)}
+                        style={{ width: 96 }}
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: 12,
+                      color: 'var(--lt-fg-muted)',
+                    }}
+                  >
+                    使用目录中的本机权重路径 / 上传文件推理。
+                  </p>
+                )}
+              </fieldset>
               <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
                 <label>
                   <input
@@ -1006,6 +1263,7 @@ export function AssistModelsPanel() {
                 <tr>
                   <th>名称</th>
                   <th>类型</th>
+                  <th>推理</th>
                   <th>任务类型</th>
                   <th>路径</th>
                   <th>创建时间</th>
@@ -1027,6 +1285,16 @@ export function AssistModelsPanel() {
                       </div>
                     </td>
                     <td>{KIND_LABEL[row.kind] || row.kind}</td>
+                    <td
+                      style={{ whiteSpace: 'nowrap' }}
+                      title={
+                        row.provider === 'local' || !row.provider
+                          ? '本机权重'
+                          : JSON.stringify(row.provider_options || {})
+                      }
+                    >
+                      {providerLabel(row)}
+                    </td>
                     <td
                       style={{ whiteSpace: 'nowrap' }}
                       title={row.xal_type || ''}
@@ -1125,6 +1393,7 @@ export function AssistModelsPanel() {
                 ['preset', '官方目录'],
                 ['upload', '上传文件'],
                 ['ml', '从模型库选择'],
+                ['remote', '远程 HTTP'],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -1160,6 +1429,160 @@ export function AssistModelsPanel() {
               onInstall={(slug) => void installPreset(slug)}
               onDownload={(slug) => void downloadPresetOnly(slug)}
             />
+          ) : addSource === 'remote' ? (
+            <div style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 13,
+                  color: 'var(--lt-fg-muted)',
+                }}
+              >
+                登记一台远程推理服务。Provider id 为集成短名（如 acme_detect），勿用
+                http / external。契约见 docs/guides/Assist-HTTP-JSON接口.md；密钥只写
+                ENV 名。
+              </p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(
+                  [
+                    ['detect', '检测'],
+                    ['segment', '分割（点选）'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={
+                      remoteKind === id ? 'lt-btn lt-btn-primary' : 'lt-btn'
+                    }
+                    onClick={() => {
+                      setRemoteKind(id)
+                      setRemoteXalType(
+                        id === 'segment' ? 'segment_anything_2' : 'yolo11',
+                      )
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>名称</span>
+                <input
+                  className="lt-input"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="标注台下拉显示名"
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>任务类型（xal_type）</span>
+                <select
+                  className="lt-input"
+                  value={remoteXalType}
+                  onChange={(e) => setRemoteXalType(e.target.value)}
+                  aria-label="远程模型任务类型"
+                >
+                  {(remoteKind === 'segment'
+                    ? SEGMENT_XAL_OPTIONS
+                    : DETECT_XAL_OPTIONS
+                  ).map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>Provider id</span>
+                <input
+                  className="lt-input"
+                  value={remoteProviderId}
+                  onChange={(e) => setRemoteProviderId(e.target.value)}
+                  placeholder="acme_detect"
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>base_url</span>
+                <input
+                  className="lt-input"
+                  value={remoteBaseUrl}
+                  onChange={(e) => setRemoteBaseUrl(e.target.value)}
+                  placeholder="https://infer.example.com"
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>api_key_env（可选）</span>
+                <input
+                  className="lt-input"
+                  value={remoteApiKeyEnv}
+                  onChange={(e) => setRemoteApiKeyEnv(e.target.value)}
+                  placeholder="ACME_ASSIST_TOKEN"
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>remote_model_id（可选）</span>
+                <input
+                  className="lt-input"
+                  value={remoteModelId}
+                  onChange={(e) => setRemoteModelId(e.target.value)}
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>timeout_s</span>
+                <input
+                  className="lt-input"
+                  type="number"
+                  min={1}
+                  max={600}
+                  value={remoteTimeoutS}
+                  onChange={(e) => setRemoteTimeoutS(e.target.value)}
+                  style={{ width: 96 }}
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>描述</span>
+                <textarea
+                  className="lt-input"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={2}
+                />
+              </label>
+              <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    onChange={(e) => setEnabled(e.target.checked)}
+                  />{' '}
+                  启用
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isDefault}
+                    onChange={(e) => setIsDefault(e.target.checked)}
+                  />{' '}
+                  设为该类型默认
+                </label>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-primary"
+                  disabled={
+                    is('create-remote') ||
+                    !displayName.trim() ||
+                    !remoteProviderId.trim() ||
+                    !remoteBaseUrl.trim()
+                  }
+                  onClick={() => void createRemote()}
+                >
+                  {is('create-remote') ? '提交中…' : '添加远程模型'}
+                </button>
+              </div>
+            </div>
           ) : addSource === 'upload' ? (
             <div style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
               <div style={{ display: 'flex', gap: 8 }}>

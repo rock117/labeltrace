@@ -35,6 +35,7 @@ OpenSpec：`openspec/changes/assist-inference-provider/`。
 |------|------|
 | `provider` | 集成 id，默认 `local` |
 | `provider_options` | JSON。远程常见键：`base_url`、`timeout_s`、`api_key_env`、`remote_model_id`、`driver`（如 `http_json`） |
+| `source` | 目录来源枚举：`upload` \| `ml_model` \| `preset` \| `remote`（远程 MUST 为 `remote`；已废弃 `path`）。详见 [智能标注模型说明](./智能标注模型说明.md) |
 | 原有权重字段 | `local` 仍用 `weight_path` / Blob；远程可将占位或远程模型 id 放在 options |
 
 ## 职责边界
@@ -50,9 +51,15 @@ OpenSpec：`openspec/changes/assist-inference-provider/`。
 - 类名映射到数据集词表；采纳进工作区 shapes
 - 建议须显式接受；失败不得冒充「无目标 ready」
 
+## 产品里怎么切换
+
+1. 超管 → **模型管理** → **添加模型** → **远程 HTTP**（或编辑已有行，切「本机权重 / 远程 HTTP JSON」）。
+2. 启用后，标注台建议 Tab / 批量弹窗下拉会出现该项，名称旁带 **· 远程**。
+3. 用户选哪条模型，就走该行的 Provider；本地与远程可同时在目录里启用。
+
 ## 扩展一家新远程
 
-1. 若对方能实现 [HTTP JSON 契约](./Assist-HTTP-JSON接口.md)：模型行设 `provider=<短名>`，`provider_options.driver=http_json` 与 `base_url` 等即可。
+1. 若对方能实现 [HTTP JSON 契约](./Assist-HTTP-JSON接口.md)：模型行设 `provider=<短名>`，`provider_options.driver=http_json` 与 `base_url` 等即可（后台 UI 会写入这些字段）。
 2. 若协议特殊：新增适配器类并注册到 provider registry，`provider` 用集成名（不要叫 `http`）。
 3. 密钥只放服务器 ENV，options 里写 `api_key_env` 名。
 

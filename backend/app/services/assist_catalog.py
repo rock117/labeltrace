@@ -19,8 +19,16 @@ logger = get_logger("labeltrace.assist.catalog")
 
 AssistKind = Literal["detect", "segment"]
 KINDS = frozenset({"detect", "segment"})
-# 标注台 / 后台目录：上传、项目引入、官方预设；推理只认目录启用项
-CATALOG_SOURCES = frozenset({"upload", "ml_model", "preset"})
+
+# assist_models.source 合法枚举（与模型字段 comment / 指南一致；已废弃 path）
+# - upload：后台上传权重
+# - ml_model：从项目模型库引入
+# - preset：官方预设安装
+# - remote：远程 HTTP 推理（provider ≠ local）
+AssistModelSource = Literal["upload", "ml_model", "preset", "remote"]
+ASSIST_MODEL_SOURCES = frozenset({"upload", "ml_model", "preset", "remote"})
+# 标注台 / 后台目录可见 = 全部合法 source；推理只认目录启用项
+CATALOG_SOURCES = ASSIST_MODEL_SOURCES
 
 
 @dataclass(frozen=True)
@@ -67,7 +75,7 @@ def get_enabled_by_id(db: Session, model_id: UUID) -> AssistModel | None:
     row = db.get(AssistModel, model_id)
     if row is None or not bool(row.enabled):
         return None
-    if (row.source or "path") not in CATALOG_SOURCES:
+    if (row.source or "") not in CATALOG_SOURCES:
         return None
     return row
 

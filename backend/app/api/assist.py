@@ -49,6 +49,8 @@ class AssistModelPublicOut(BaseModel):
     description: str | None = None
     # 脱敏：仅文件名，不暴露绝对盘符
     weight_label: str | None = None
+    # 推理集成身份；local 或具名远程（勿暴露密钥）
+    provider: str = "local"
 
 
 class AssistModelPublicPage(BaseModel):
@@ -94,6 +96,7 @@ def list_assist_models_public(
                 sort_order=int(r.sort_order),
                 description=r.description,
                 weight_label=_weight_label(r.weight_path),
+                provider=(getattr(r, "provider", None) or "local"),
             )
             for r in page
         ],

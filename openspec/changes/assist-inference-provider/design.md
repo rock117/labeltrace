@@ -47,6 +47,7 @@ API / Job → services.assist（鉴权、读图元数据、类别映射、upsert
 |------|------|
 | `provider` | 集成 id，默认 `local` |
 | `provider_options` | JSON：远程 `base_url`、`timeout_s`、`api_key_env`、远程 `model_id`、路径改写等 |
+| `source` | 目录来源枚举：`upload` \| `ml_model` \| `preset` \| `remote`（远程项 MUST 为 `remote`；已废弃 `path`） |
 
 解析：`resolve_assist_weight`（或后继 `resolve_assist_endpoint`）带回 provider 与 options；`get_inference_provider(provider_id, options, local_paths…)`。
 

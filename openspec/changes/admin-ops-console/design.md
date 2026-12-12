@@ -41,11 +41,12 @@ See proposal.md — Why。已有：独立 `frontend/src/admin` 壳；用户审�
 
 - `description` Text 可空
 - `xal_type` String(64) 可空（官方预设的 X-AnyLabeling 类型提示；安装时写入；推理可按 ONNX 张量形状推断）
-- `source`：`path` | `upload` | `ml_model` | `preset`
+- `source` 枚举：`upload` | `ml_model` | `preset` | `remote`（已废弃 `path`）
+  - `upload`：后台上传；`ml_model`：项目模型库；`preset`：官方预设；`remote`：远程 HTTP（`provider`≠`local`）
 - `storage_backend` + `storage_key` 可空（upload / 从 ml 复制或引用时）
 - `ml_model_id` 可空（逻辑引用，无强 FK 或 ON DELETE SET NULL）
-- 解析权重：upload/ml_model 优先 `storage_key` via BlobStore.`local_file`；preset/path 用 `weight_path`（相对 ASSIST_WEIGHTS_DIR）+ 可选 `weight_url`；`ResolvedAssistWeight.xal_type` 透传检测器
-- 标注台/后台目录可见源：`CATALOG_SOURCES = {upload, ml_model, preset}`（推理只认目录启用项，无 ENV 冷启动兜底）
+- 解析权重：upload/ml_model 优先 `storage_key` via BlobStore.`local_file`；preset 用 `weight_path`（相对 ASSIST_WEIGHTS_DIR）+ 可选 `weight_url`；remote 不解析本机权重；`ResolvedAssistWeight.xal_type` 透传检测器
+- 标注台/后台目录可见源：`CATALOG_SOURCES = ASSIST_MODEL_SOURCES = {upload, ml_model, preset, remote}`（推理只认目录启用项，无 ENV 冷启动兜底）
 
 上传：`POST /v1/admin/assist-models/upload` multipart → BlobStore。  
 - detect：字段 `file` → key `assist_models/{uuid}/{filename}`  

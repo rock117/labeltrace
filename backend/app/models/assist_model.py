@@ -94,9 +94,13 @@ class AssistModel(SoftDeleteMixin, Base):
     source: Mapped[str] = mapped_column(
         String(16),
         nullable=False,
-        default="path",
-        server_default=text("'path'"),
-        comment="path | upload | ml_model | preset；权重来源；索引",
+        default="upload",
+        server_default=text("'upload'"),
+        comment=(
+            "权重/集成来源枚举（索引）：upload | ml_model | preset | remote；"
+            "upload=后台上传；ml_model=项目模型库；preset=官方预设；"
+            "remote=远程 HTTP（provider≠local）；已废弃 path，勿再写入"
+        ),
     )
     storage_backend: Mapped[str | None] = mapped_column(
         String(32),
