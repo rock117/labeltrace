@@ -56,6 +56,8 @@ class AssistModelIn(BaseModel):
     weight_url: str | None = Field(None, alias="weightUrl")
     description: str | None = None
     xal_type: str | None = Field(None, alias="xalType", max_length=64)
+    provider: str = Field("local", max_length=64)
+    provider_options: dict | None = Field(None, alias="providerOptions")
     enabled: bool = True
     is_default: bool = Field(False, alias="isDefault")
     sort_order: int = Field(0, alias="sortOrder")
@@ -71,6 +73,8 @@ class AssistModelPatch(BaseModel):
     weight_url: str | None = Field(None, alias="weightUrl")
     description: str | None = None
     xal_type: str | None = Field(None, alias="xalType", max_length=64)
+    provider: str | None = Field(None, max_length=64)
+    provider_options: dict | None = Field(None, alias="providerOptions")
     enabled: bool | None = None
     is_default: bool | None = Field(None, alias="isDefault")
     sort_order: int | None = Field(None, alias="sortOrder")
@@ -120,6 +124,8 @@ class AssistModelOut(BaseModel):
     weight_url: str | None
     description: str | None
     xal_type: str | None = None
+    provider: str = "local"
+    provider_options: dict | None = None
     source: str
     storage_backend: str | None
     storage_key: str | None
@@ -177,6 +183,7 @@ MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
 
 def _out(row: AssistModel) -> AssistModelOut:
+    opts = row.provider_options if isinstance(row.provider_options, dict) else None
     return AssistModelOut(
         id=row.id,
         slug=row.slug,
@@ -186,6 +193,8 @@ def _out(row: AssistModel) -> AssistModelOut:
         weight_url=row.weight_url,
         description=row.description,
         xal_type=row.xal_type,
+        provider=(row.provider or "local"),
+        provider_options=opts,
         source=row.source or "path",
         storage_backend=row.storage_backend,
         storage_key=row.storage_key,
@@ -291,6 +300,10 @@ def create_assist_model(
         description=(body.description or "").strip() or None,
         source="path",
         xal_type=xt,
+        provider=(body.provider or "local").strip() or "local",
+        provider_options=body.provider_options
+        if isinstance(body.provider_options, dict)
+        else None,
         enabled=body.enabled,
         is_default=body.is_default,
         sort_order=body.sort_order,
@@ -361,6 +374,11 @@ def patch_assist_model(
             row.is_default = False
     if "sort_order" in data and data["sort_order"] is not None:
         row.sort_order = int(data["sort_order"])
+    if "provider" in data and data["provider"] is not None:
+        row.provider = str(data["provider"]).strip() or "local"
+    if "provider_options" in data:
+        po = data["provider_options"]
+        row.provider_options = po if isinstance(po, dict) else None
     if "is_default" in data and data["is_default"] is not None:
         want = bool(data["is_default"])
         if want:

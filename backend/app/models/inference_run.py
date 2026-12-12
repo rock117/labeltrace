@@ -59,7 +59,10 @@ class InferenceRun(SoftDeleteMixin, Base):
         String(32),
         nullable=False,
         default="mock",
-        comment="mock | local | external；创建时冻结",
+        comment=(
+            "冻结的推测 Provider id（列名历史原因；语义同 assist provider，"
+            "如 mock|local|具名远程；禁止 http/external；创建时冻结）"
+        ),
     )
     input_kind: Mapped[str] = mapped_column(
         String(32),

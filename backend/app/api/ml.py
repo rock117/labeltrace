@@ -290,11 +290,11 @@ def _clamp_num(raw: Any, default: float, lo: float, hi: float) -> float:
     return min(hi, max(lo, v))
 
 
-def _infer_run_config(executor: str, raw: dict[str, Any] | None) -> dict[str, Any]:
-    """按执行器冻结本次推测参数。"""
+def _infer_run_config(provider_id: str, raw: dict[str, Any] | None) -> dict[str, Any]:
+    """按 Provider 冻结本次推测参数（provider id 存 Run.executor）。"""
     src = raw or {}
     max_assets = int(_clamp_num(src.get("maxAssets"), 100, 1, 100))
-    if executor == "mock":
+    if provider_id == "mock":
         return {"maxAssets": max_assets}
     conf = _clamp_num(src.get("conf"), 0.25, 0, 1)
     iou = _clamp_num(src.get("iou"), 0.45, 0, 1)
@@ -305,10 +305,16 @@ def _infer_run_config(executor: str, raw: dict[str, Any] | None) -> dict[str, An
         "imgsz": imgsz,
         "maxAssets": max_assets,
     }
-    if executor == "external":
-        base = str(src.get("baseUrl") or "").strip()
-        if base:
-            out["baseUrl"] = base
+    # 远程：provider_options（driver/base_url/…）；兼容旧顶层 baseUrl
+    po = src.get("provider_options") or src.get("providerOptions")
+    if isinstance(po, dict):
+        out["provider_options"] = dict(po)
+    base = str(src.get("baseUrl") or src.get("base_url") or "").strip()
+    if base:
+        opts = dict(out.get("provider_options") or {})
+        opts.setdefault("base_url", base)
+        opts.setdefault("driver", "http_json")
+        out["provider_options"] = opts
     return out
 
 

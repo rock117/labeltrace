@@ -12,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.assist.class_map import build_name_to_class_id, map_detection_class
-from app.assist.detector import get_assist_detector
-from app.assist.segmentor import get_assist_segmentor
+from app.assist.providers.base import AssistProposal, ProviderContext
+from app.assist.providers.registry import get_inference_provider
 from app.annotation.registry import get_registry
 from app.core.errors import NotFoundError, ValidationAppError
 from app.core.logging import get_logger
@@ -24,7 +24,7 @@ from app.models.asset import Asset
 from app.models.assist_suggestion import AssistSuggestion
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
-from app.services.assist_catalog import resolve_assist_weight
+from app.services.assist_catalog import ResolvedAssistWeight, resolve_assist_weight
 from app.services.project_classes import class_id_set, list_classes
 from app.storage.factory import get_blob_store
 
@@ -60,132 +60,56 @@ def _enabled_classes(db: Session, dataset_id: UUID) -> list[dict[str, Any]]:
     return [{"id": str(r.id), "name": r.name} for r in rows]
 
 
-def _boxes_to_items(
-    boxes: list[Any],
-    name_to_id: dict[str, UUID],
-) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    for b in boxes:
-        cid, hint = map_detection_class(b.class_name, name_to_id)
-        items.append(
-            {
-                "type": "rect",
-                "bbox": [b.xyxy[0], b.xyxy[1], b.xyxy[2], b.xyxy[3]],
-                "score": b.score,
-                "labelHint": hint,
-                "classId": str(cid) if cid else None,
-            }
-        )
-    return items
+def _provider_ctx(resolved: ResolvedAssistWeight) -> ProviderContext:
+    return ProviderContext(
+        provider_id=resolved.provider or "local",
+        kind=resolved.kind,
+        model_id=resolved.model_id,
+        display_name=resolved.display_name,
+        options=dict(resolved.provider_options or {}),
+        xal_type=resolved.xal_type,
+        detect_path=resolved.detect_path,
+        encoder_path=resolved.encoder_path,
+        decoder_path=resolved.decoder_path,
+    )
 
 
-def _seg_instances_to_items(
-    instances: list[Any],
+def _proposals_to_items(
+    proposals: list[AssistProposal],
     name_to_id: dict[str, UUID],
     *,
-    prefer_polygon: bool,
+    force_class_id: str | None = None,
 ) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
-    for inst in instances:
-        b = inst.box
-        cid, hint = map_detection_class(b.class_name, name_to_id)
-        if prefer_polygon and getattr(inst, "polygon", None):
-            items.append(
-                {
-                    "type": "polygon",
-                    "points": inst.polygon,
-                    "score": b.score,
-                    "labelHint": hint,
-                    "classId": str(cid) if cid else None,
-                }
-            )
+    for p in proposals:
+        if force_class_id is not None:
+            cid_s: str | None = force_class_id
+            hint = p.label_hint or ""
+        elif p.class_id:
+            cid_s = p.class_id
+            hint = p.label_hint or ""
         else:
-            items.append(
-                {
-                    "type": "rect",
-                    "bbox": [b.xyxy[0], b.xyxy[1], b.xyxy[2], b.xyxy[3]],
-                    "score": b.score,
-                    "labelHint": hint,
-                    "classId": str(cid) if cid else None,
-                }
-            )
-    return items
-
-
-def _obb_to_items(
-    boxes: list[Any],
-    name_to_id: dict[str, UUID],
-    *,
-    prefer_obb: bool,
-) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    for b in boxes:
-        cid, hint = map_detection_class(b.class_name, name_to_id)
-        if prefer_obb:
-            items.append(
-                {
-                    "type": "obb",
-                    "cx": b.cx,
-                    "cy": b.cy,
-                    "w": b.w,
-                    "h": b.h,
-                    "angle": b.angle_deg,
-                    "score": b.score,
-                    "labelHint": hint,
-                    "classId": str(cid) if cid else None,
-                }
-            )
-        else:
-            # 未启用 obb：回退轴对齐外接框
-            hw, hh = b.w / 2.0, b.h / 2.0
-            items.append(
-                {
-                    "type": "rect",
-                    "bbox": [b.cx - hw, b.cy - hh, b.cx + hw, b.cy + hh],
-                    "score": b.score,
-                    "labelHint": hint,
-                    "classId": str(cid) if cid else None,
-                }
-            )
-    return items
-
-
-def _cls_to_items(
-    preds: list[Any],
-    name_to_id: dict[str, UUID],
-) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    for p in preds:
-        cid, hint = map_detection_class(p.class_name, name_to_id)
-        items.append(
-            {
-                "type": "classification",
-                "score": p.score,
-                "labelHint": hint,
-                "classId": str(cid) if cid else None,
-            }
-        )
-    return items
-
-
-def _segments_to_items(
-    segs: list[Any],
-    *,
-    class_id: str | None,
-) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    for s in segs:
+            cid, hint = map_detection_class(p.label_hint, name_to_id)
+            cid_s = str(cid) if cid else None
         row: dict[str, Any] = {
-            "type": s.kind,
-            "score": s.score,
-            "labelHint": "",
-            "classId": class_id,
+            "type": p.type,
+            "score": p.score,
+            "labelHint": hint,
+            "classId": cid_s,
         }
-        if s.kind == "polygon" and s.points:
-            row["points"] = s.points
+        if p.type == "polygon":
+            row["points"] = p.points
+        elif p.type == "obb":
+            row["cx"] = p.cx
+            row["cy"] = p.cy
+            row["w"] = p.w
+            row["h"] = p.h
+            row["angle"] = p.angle
+        elif p.type == "classification":
+            pass
         else:
             row["type"] = "rect"
-            row["bbox"] = s.bbox
+            row["bbox"] = p.bbox
         items.append(row)
     return items
 
@@ -263,52 +187,12 @@ def run_suggest_image(
         db.close()
         raise
 
-    detector = get_assist_detector(
-        weight_path=resolved.detect_path,
-        model_id=resolved.model_id,
-        xal_type=resolved.xal_type,
-    )
     img = load_asset_bgr(backend, key)
-    from app.assist.yolo_cls_onnx import YoloClsOnnxDetector
-    from app.assist.yolo_obb_onnx import YoloObbOnnxDetector
-    from app.assist.yolo_pt import YoloPtDetector
-    from app.assist.yolo_seg_onnx import YoloSegOnnxDetector
-
-    prefer_polygon = "polygon" in enabled_types
-    prefer_obb = "obb" in enabled_types
-    if isinstance(detector, YoloSegOnnxDetector) or (
-        isinstance(detector, YoloPtDetector)
-        and detector.task_hint == "yolo_pt_seg"
-    ):
-        instances = detector.predict_instances(
-            img, conf=conf, iou=iou, want_polygon=prefer_polygon
-        )
-        items = _seg_instances_to_items(
-            instances, name_to_id, prefer_polygon=prefer_polygon
-        )
-    elif isinstance(detector, YoloObbOnnxDetector) or (
-        isinstance(detector, YoloPtDetector)
-        and detector.task_hint == "yolo_pt_obb"
-    ):
-        if not prefer_obb and "rect" not in enabled_types:
-            raise ValidationAppError(
-                "YOLO-obb 建议需要数据集启用 obb（或 rect 以回退轴对齐框）"
-            )
-        obb_boxes = detector.predict_obb(img, conf=conf, iou=iou)
-        items = _obb_to_items(obb_boxes, name_to_id, prefer_obb=prefer_obb)
-    elif isinstance(detector, YoloClsOnnxDetector) or (
-        isinstance(detector, YoloPtDetector)
-        and detector.task_hint == "yolo_pt_cls"
-    ):
-        if "classification" not in enabled_types:
-            raise ValidationAppError(
-                "分类模型建议需要数据集启用 classification 标注类型"
-            )
-        preds = detector.predict_cls(img, conf=0.0, top_k=5)
-        items = _cls_to_items(preds, name_to_id)
-    else:
-        boxes = detector.predict(img, conf=conf, iou=iou)
-        items = _boxes_to_items(boxes, name_to_id)
+    provider = get_inference_provider(_provider_ctx(resolved))
+    proposals = provider.detect(
+        img, conf=conf, iou=iou, enabled_types=enabled_types
+    )
+    items = _proposals_to_items(proposals, name_to_id)
     db2 = SessionLocal()
     try:
         row = upsert_suggestion(
@@ -321,11 +205,12 @@ def run_suggest_image(
             user_id=user_id,
         )
         logger.info(
-            "assist_suggest_image dataset_id=%s asset_id=%s n=%s model_id=%s",
+            "assist_suggest_image dataset_id=%s asset_id=%s n=%s model_id=%s provider=%s",
             dataset_id,
             asset_id,
             len(items),
             resolved.model_id,
+            resolved.provider,
         )
         return row
     finally:
@@ -365,13 +250,6 @@ def run_suggest_click(
         db.close()
         raise
 
-    seg = get_assist_segmentor(
-        encoder_path=resolved.encoder_path,
-        decoder_path=resolved.decoder_path,
-        model_id=resolved.model_id,
-        xal_type=resolved.xal_type,
-    )
-
     out = "polygon" if output == "polygon" and "polygon" in enabled else "rect"
     if out == "polygon" and "polygon" not in enabled:
         out = "rect"
@@ -379,13 +257,16 @@ def run_suggest_click(
         out = "polygon"
 
     img = load_asset_bgr(backend, key)
-    results = seg.predict(
+    provider = get_inference_provider(_provider_ctx(resolved))
+    proposals = provider.segment_click(
         img,
         marks,
         output=out,
         cache_key=f"{asset_id}:{content_hash}",
     )
-    items = _segments_to_items(results, class_id=active_class_id)
+    items = _proposals_to_items(
+        proposals, {}, force_class_id=active_class_id
+    )
     db2 = SessionLocal()
     try:
         row = upsert_suggestion(
@@ -398,11 +279,12 @@ def run_suggest_click(
             user_id=user_id,
         )
         logger.info(
-            "assist_suggest_click dataset_id=%s asset_id=%s n=%s model_id=%s",
+            "assist_suggest_click dataset_id=%s asset_id=%s n=%s model_id=%s provider=%s",
             dataset_id,
             asset_id,
             len(items),
             resolved.model_id,
+            resolved.provider,
         )
         return row
     finally:

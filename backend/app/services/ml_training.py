@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import SessionLocal
-from app.ml.factory import get_train_executor
+from app.ml.factory import get_train_provider
 from app.ml.base import TrainContext
 from app.models.ml_model import MlModel
 from app.models.ml_model_file import MlModelFile
@@ -56,7 +56,7 @@ def run_model_train(run_id: UUID) -> dict[str, Any]:
             raise NotFoundError("版本不存在")
 
         classes = list(version.classes or [])
-        executor_id = run.executor
+        provider_id = run.executor  # 列名历史原因：存 provider id
         config = dict(run.config or {})
         project_id = run.project_id
         version_id = run.version_id
@@ -73,14 +73,15 @@ def run_model_train(run_id: UUID) -> dict[str, Any]:
         raise
 
     try:
-        executor = get_train_executor(executor_id)
-        result = executor.run(
+        provider = get_train_provider(provider_id, config=config)
+        result = provider.run(
             TrainContext(
                 run_id=run_id,
                 project_id=project_id,
                 version_id=version_id,
                 classes=classes if isinstance(classes, list) else [],
                 config=config,
+                provider_id=provider_id,
             )
         )
     except ValidationAppError as e:

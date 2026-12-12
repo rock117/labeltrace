@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import time
 
-from app.ml.base import TrainArtifact, TrainContext, TrainExecutor, TrainResult
+from app.ml.base import TrainArtifact, TrainContext, TrainProvider, TrainResult
 
 
-class MockTrainExecutor(TrainExecutor):
-    executor_id = "mock"
+class MockTrainProvider(TrainProvider):
+    provider_id = "mock"
+    executor_id = "mock"  # 历史别名
 
     def run(self, ctx: TrainContext) -> TrainResult:
         time.sleep(0.3)
@@ -26,6 +27,7 @@ class MockTrainExecutor(TrainExecutor):
                 "map50": 0.42 + (int(digest[:2], 16) % 40) / 100.0,
                 "map50_95": 0.25,
                 "epochs": epochs,
+                "provider": "mock",
                 "executor": "mock",
             },
             artifacts=[
@@ -37,3 +39,6 @@ class MockTrainExecutor(TrainExecutor):
                 )
             ],
         )
+
+
+MockTrainExecutor = MockTrainProvider

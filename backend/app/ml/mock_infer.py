@@ -9,7 +9,7 @@ from uuid import UUID
 from app.ml.base import (
     InferAssetPrediction,
     InferContext,
-    InferExecutor,
+    InferProvider,
     InferResult,
 )
 
@@ -21,8 +21,9 @@ def _class_for(classes: list[dict[str, Any]], idx: int) -> tuple[str, str]:
     return "mock-class", "object"
 
 
-class MockInferExecutor(InferExecutor):
-    executor_id = "mock"
+class MockInferProvider(InferProvider):
+    provider_id = "mock"
+    executor_id = "mock"  # 历史别名
 
     def run(self, ctx: InferContext, assets: list[dict[str, Any]]) -> InferResult:
         preds: list[InferAssetPrediction] = []
@@ -66,3 +67,6 @@ class MockInferExecutor(InferExecutor):
             preds.append(InferAssetPrediction(asset_id=aid, shapes=shapes))
             processed += 1
         return InferResult(predictions=preds, processed=processed, skipped=skipped)
+
+
+MockInferExecutor = MockInferProvider

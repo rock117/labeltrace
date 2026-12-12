@@ -1,1 +1,1 @@
-"""可插拔 Train / Infer 执行器。"""
+"""可插拔 Train / Infer Provider（历史名 Executor）。"""

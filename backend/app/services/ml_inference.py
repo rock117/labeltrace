@@ -13,7 +13,7 @@ from app.core.errors import NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import SessionLocal
 from app.ml.base import InferContext
-from app.ml.factory import get_infer_executor
+from app.ml.factory import get_infer_provider
 from app.models.asset import Asset
 from app.models.dataset_asset import DatasetAsset
 from app.models.inference_run import InferenceRun
@@ -101,7 +101,7 @@ def run_model_infer(run_id: UUID) -> dict[str, Any]:
         if model.status != "ready":
             raise ValidationAppError("模型未就绪")
 
-        executor_id = run.executor
+        provider_id = run.executor  # 列名历史原因：存 provider id
         input_kind = run.input_kind
         input_ref = dict(run.input_ref or {})
         config = dict(run.config or {})
@@ -137,8 +137,8 @@ def run_model_infer(run_id: UUID) -> dict[str, Any]:
         raise
 
     try:
-        executor = get_infer_executor(executor_id)
-        result = executor.run(
+        provider = get_infer_provider(provider_id, config=config)
+        result = provider.run(
             InferContext(
                 run_id=run_id,
                 project_id=project_id,
@@ -148,6 +148,7 @@ def run_model_infer(run_id: UUID) -> dict[str, Any]:
                 input_ref=input_ref,
                 config=config,
                 max_assets=max_assets,
+                provider_id=provider_id,
             ),
             asset_payloads,
         )

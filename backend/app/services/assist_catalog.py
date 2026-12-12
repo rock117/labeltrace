@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -25,7 +25,7 @@ CATALOG_SOURCES = frozenset({"upload", "ml_model", "preset"})
 
 @dataclass(frozen=True)
 class ResolvedAssistWeight:
-    """解析后的推理权重定位（必须来自后台目录启用项）。"""
+    """解析后的推理端点（必须来自后台目录启用项）。"""
 
     catalog_id: str | None
     """目录 UUID 字符串。"""
@@ -33,12 +33,16 @@ class ResolvedAssistWeight:
     """写入建议/日志的标识（目录 id）。"""
     kind: AssistKind
     display_name: str
-    # detect: 单个权重文件；segment: encoder + decoder
+    # detect: 单个权重文件；segment: encoder + decoder（local）
     detect_path: Path | None = None
     encoder_path: Path | None = None
     decoder_path: Path | None = None
     xal_type: str | None = None
     """官方预设类型提示；upload 可空，ONNX 可按张量形状推断。"""
+    provider: str = "local"
+    """推理集成身份；默认 local。"""
+    provider_options: dict[str, Any] = field(default_factory=dict)
+    """远程等配置；只读使用。"""
 
 
 def _as_kind(raw: str) -> AssistKind:
@@ -224,10 +228,29 @@ def _resolve_segment_paths(row: AssistModel) -> tuple[Path, Path]:
     return enc, dec
 
 
+def _provider_of(row: AssistModel) -> tuple[str, dict[str, Any]]:
+    pid = (getattr(row, "provider", None) or "local").strip() or "local"
+    raw = getattr(row, "provider_options", None)
+    opts: dict[str, Any] = dict(raw) if isinstance(raw, dict) else {}
+    return pid, opts
+
+
 def _from_row(row: AssistModel) -> ResolvedAssistWeight:
     kind = _as_kind(row.kind)
     cid = str(row.id)
     xt = (row.xal_type or "").strip() or None
+    provider, options = _provider_of(row)
+    # 非 local：不解析本机权重文件（由远程 driver / 适配器消费 options）
+    if provider != "local":
+        return ResolvedAssistWeight(
+            catalog_id=cid,
+            model_id=cid,
+            kind=kind,
+            display_name=row.display_name,
+            xal_type=xt,
+            provider=provider,
+            provider_options=options,
+        )
     if kind == "detect":
         path = _resolve_detect_path(row)
         return ResolvedAssistWeight(
@@ -237,6 +260,8 @@ def _from_row(row: AssistModel) -> ResolvedAssistWeight:
             display_name=row.display_name,
             detect_path=path,
             xal_type=xt,
+            provider=provider,
+            provider_options=options,
         )
     enc, dec = _resolve_segment_paths(row)
     return ResolvedAssistWeight(
@@ -247,6 +272,8 @@ def _from_row(row: AssistModel) -> ResolvedAssistWeight:
         encoder_path=enc,
         decoder_path=dec,
         xal_type=xt,
+        provider=provider,
+        provider_options=options,
     )
 
 

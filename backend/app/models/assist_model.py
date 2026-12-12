@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, UniqueConstraint, func, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, SoftDeleteMixin
@@ -14,10 +14,11 @@ from app.db.base import Base, SoftDeleteMixin
 _TABLE = (
     "平台级 AI 辅助模型目录：标注台可选用的 detect/segment 权重条目，与项目 ml_models 分离。"
     "主键：id。"
-    "索引：slug 唯一；kind；enabled；source；ml_model_id；"
+    "索引：slug 唯一；kind；enabled；source；ml_model_id；provider；"
     "部分唯一索引 uq_assist_models_kind_default(kind) WHERE is_default AND is_deleted = 0；"
     "关系：ml_model_id 逻辑对应 ml_models.id，无数据库外键；"
-    "xal_type 为任务类型（推理路由权威字段，上传必填；无索引/外键）。"
+    "xal_type 为任务类型（local 推理路由权威字段，上传必填；无索引/外键）。"
+    "provider 为推理集成身份（默认 local；远程为具名 id，可用 http_json 驱动）。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
@@ -36,6 +37,7 @@ class AssistModel(SoftDeleteMixin, Base):
         Index("ix_assist_models_enabled", "enabled"),
         Index("ix_assist_models_source", "source"),
         Index("ix_assist_models_ml_model_id", "ml_model_id"),
+        Index("ix_assist_models_provider", "provider"),
         {"comment": _TABLE},
     )
     __doc__ = _TABLE
@@ -134,6 +136,24 @@ class AssistModel(SoftDeleteMixin, Base):
         default=0,
         server_default=text("0"),
         comment="列表排序，升序",
+    )
+    provider: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="local",
+        server_default=text("'local'"),
+        comment=(
+            "推理集成身份（Provider id）：默认 local；远程为具名 id（勿用笼统 http）；"
+            "索引"
+        ),
+    )
+    provider_options: Mapped[dict | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        comment=(
+            "Provider 配置 JSON：如 driver=http_json、base_url、timeout_s、"
+            "api_key_env、remote_model_id；可空；密钥只写 ENV 名"
+        ),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
