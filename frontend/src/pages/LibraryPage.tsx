@@ -89,6 +89,48 @@ function formatFrameCount(n?: number | null): string | null {
   return `${Math.round(n).toLocaleString()} 帧`
 }
 
+/** stride_frames：约每 stride 取 1 帧（与后端 ffmpeg stride 一致的粗估） */
+function estimateStrideFrameCount(
+  video: { frame_count?: number | null; duration_ms?: number | null; fps?: number | null },
+  stride: number,
+): number | null {
+  const s = Math.max(1, Math.floor(stride) || 1)
+  let total: number | null = null
+  if (video.frame_count != null && video.frame_count > 0) {
+    total = Math.round(video.frame_count)
+  } else if (
+    video.duration_ms != null &&
+    video.duration_ms > 0 &&
+    video.fps != null &&
+    video.fps > 0
+  ) {
+    total = Math.max(1, Math.round((video.duration_ms / 1000) * video.fps))
+  }
+  if (total == null || total <= 0) return null
+  return Math.max(1, Math.ceil(total / s))
+}
+
+type DetectPipelineStep = 0 | 1 | 2
+
+function detectPipelineStep(opts: {
+  job: ExtractJob | null
+  framesTotal: number
+  joinedJobId: string | null
+}): DetectPipelineStep {
+  const { job, framesTotal, joinedJobId } = opts
+  if (
+    !job ||
+    job.status === 'pending' ||
+    job.status === 'queued' ||
+    job.status === 'running'
+  ) {
+    return 0
+  }
+  if (job.status !== 'succeeded' || framesTotal <= 0) return 0
+  if (joinedJobId === job.id) return 2
+  return 1
+}
+
 function formatDuration(ms?: number | null): string | null {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return null
   const sec = ms / 1000
@@ -193,6 +235,10 @@ function LibraryInner() {
   const [frames, setFrames] = useState<FrameCandidate[]>([])
   const [framesTotal, setFramesTotal] = useState(0)
   const [framesPage, setFramesPage] = useState(0)
+  /** 本会话已将某抽帧任务加入数据集（用于进度「去标注」） */
+  const [joinedExtractJobId, setJoinedExtractJobId] = useState<string | null>(
+    null,
+  )
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [stride, setStride] = useState(30)
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -1475,6 +1521,7 @@ function LibraryInner() {
         setFramesTotal(0)
         setFramesPage(0)
         setSelected(new Set())
+        setJoinedExtractJobId(null)
         setExtractJob(job)
         setStoredExtractJobId(job.id, {
           projectId,
@@ -1561,26 +1608,39 @@ function LibraryInner() {
     })
   }
 
-  const addCurrentJobToDataset = async () => {
-    if (!extractJob || !targetDatasetId || frames.length === 0) return
+  const addCurrentJobToDataset = async (opts?: { goAnnotate?: boolean }) => {
+    if (!extractJob || !targetDatasetId || framesTotal <= 0) return
     await run('add-frames', async () => {
-    try {
-      const added = await api<{ asset_id: string }[]>(
-        `/v1/datasets/${targetDatasetId}/assets/from-extract`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            extract_job_id: extractJob.id,
-            split: 'unassigned',
-          }),
-        },
-      )
-      const dsName =
-        datasets.find((d) => d.id === targetDatasetId)?.name || '数据集'
-      appToast.success(`已将当前任务 ${added.length} 帧加入「${dsName}」`)
-    } catch (e) {
-      appToast.error(formatError(e))
-    }
+      try {
+        const added = await api<{ asset_id: string }[]>(
+          `/v1/datasets/${targetDatasetId}/assets/from-extract`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              extract_job_id: extractJob.id,
+              split: 'unassigned',
+            }),
+          },
+        )
+        const dsName =
+          datasets.find((d) => d.id === targetDatasetId)?.name || '数据集'
+        setJoinedExtractJobId(extractJob.id)
+        setStoredDataset(
+          { id: targetDatasetId, name: dsName },
+          { projectId },
+        )
+        appToast.success(`已将当前任务 ${added.length} 帧加入「${dsName}」`)
+        if (opts?.goAnnotate) {
+          setExtractOpen(false)
+          navigate(
+            pp(
+              `/annotate?dataset=${encodeURIComponent(targetDatasetId)}`,
+            ),
+          )
+        }
+      } catch (e) {
+        appToast.error(formatError(e))
+      }
     })
   }
 
@@ -2546,6 +2606,72 @@ function LibraryInner() {
           >
             {selectedVideo ? (
               <div className="lt-extract-workspace">
+                {(() => {
+                  const pipeStep = detectPipelineStep({
+                    job: extractJob,
+                    framesTotal,
+                    joinedJobId: joinedExtractJobId,
+                  })
+                  const est = estimateStrideFrameCount(selectedVideo, stride)
+                  const steps = [
+                    '① 抽帧',
+                    '② 审查 / 加入数据集',
+                    '③ 去标注台',
+                  ] as const
+                  return (
+                    <div
+                      className="lt-video-pipeline"
+                      role="status"
+                      aria-label="检测框标注进度"
+                    >
+                      <div className="lt-video-pipeline-steps">
+                        {steps.map((label, i) => (
+                          <span
+                            key={label}
+                            className={
+                              i === pipeStep
+                                ? 'lt-video-pipeline-step current'
+                                : i < pipeStep
+                                  ? 'lt-video-pipeline-step done'
+                                  : 'lt-video-pipeline-step'
+                            }
+                          >
+                            {label}
+                          </span>
+                        ))}
+                      </div>
+                      <p className="lt-video-pipeline-hint">
+                        {pipeStep === 0
+                          ? '检测框路径：先抽帧落盘 → 删掉不要的帧 → 加入数据集 → 在标注台画框。整段视频上不直接画 YOLO 框。'
+                          : pipeStep === 1
+                            ? '抽帧已完成。按时间审查并删除模糊/重复帧，再一键加入数据集（不会自动进集）。'
+                            : '帧已在数据集中。可打开标注台继续画框；需要改类别请先在数据集启用对应标注类型。'}
+                      </p>
+                      {pipeStep === 2 && targetDatasetId ? (
+                        <Link
+                          to={pp(
+                            `/annotate?dataset=${encodeURIComponent(targetDatasetId)}`,
+                          )}
+                          className="lt-btn lt-btn-primary"
+                          style={{ alignSelf: 'flex-start' }}
+                          onClick={() => setExtractOpen(false)}
+                        >
+                          打开标注台
+                        </Link>
+                      ) : null}
+                      {est != null && canWrite && pipeStep === 0 ? (
+                        <p
+                          className="lt-video-pipeline-estimate"
+                          title="按视频总帧数 ÷ 步长估算，实际以抽帧结果为准"
+                        >
+                          预估约 <strong>{est.toLocaleString()}</strong>{' '}
+                          帧（步长 {Math.max(1, stride)}
+                          ；过大请加大步长）
+                        </p>
+                      ) : null}
+                    </div>
+                  )
+                })()}
                 <div className="lt-extract-workspace-top">
                   <div>
                     <AuthVideo assetId={selectedVideo.id} maxHeight={280} />
@@ -2586,6 +2712,33 @@ function LibraryInner() {
                             style={{ marginTop: 4, maxWidth: '100%' }}
                           />
                         </label>
+                        {estimateStrideFrameCount(selectedVideo, stride) !=
+                        null ? (
+                          <p
+                            style={{
+                              margin: 0,
+                              fontSize: 12,
+                              color: 'var(--lt-fg-subtle)',
+                            }}
+                          >
+                            预估约{' '}
+                            {estimateStrideFrameCount(
+                              selectedVideo,
+                              stride,
+                            )!.toLocaleString()}{' '}
+                            候选帧
+                          </p>
+                        ) : (
+                          <p
+                            style={{
+                              margin: 0,
+                              fontSize: 12,
+                              color: 'var(--lt-fg-subtle)',
+                            }}
+                          >
+                            暂无总帧数元数据，无法预估（抽帧后可见实际数量）
+                          </p>
+                        )}
                         <button
                           type="button"
                           className="lt-btn lt-btn-primary"
@@ -2854,8 +3007,22 @@ function LibraryInner() {
                             className="lt-btn lt-btn-primary"
                             disabled={is('add-frames') || !targetDatasetId}
                             onClick={() => void addCurrentJobToDataset()}
+                            title="把本任务审查后保留的帧加入所选数据集（不自动进集）"
                           >
-                            将当前任务保留帧加入数据集
+                            {is('add-frames')
+                              ? '加入中…'
+                              : '一键加入数据集'}
+                          </button>
+                          <button
+                            type="button"
+                            className="lt-btn"
+                            disabled={is('add-frames') || !targetDatasetId}
+                            onClick={() =>
+                              void addCurrentJobToDataset({ goAnnotate: true })
+                            }
+                            title="加入数据集后打开标注台"
+                          >
+                            加入并去标注
                           </button>
                         </>
                       )}
@@ -2950,7 +3117,8 @@ function LibraryInner() {
           ) : (
             <div style={{ display: 'grid', gap: 10 }}>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-                段标注会写入所选数据集；采样后帧进入该集并可发版导出 classify。
+                这是<strong>整图分类</strong>路径：在时间轴上打段再采样进集。若要画
+                YOLO 检测框，请关闭本窗，对视频右键选「抽帧并审查」。
               </p>
               <label className="lt-field" style={{ display: 'grid', gap: 6 }}>
                 <span style={{ fontSize: 12, color: 'var(--lt-fg-muted)' }}>
@@ -2987,25 +3155,29 @@ function LibraryInner() {
         >
           {assetMenu.asset.media_kind === 'video' ? (
             <>
+              <div className="lt-context-menu-label">检测框（YOLO）</div>
               <button
                 type="button"
+                title="抽帧 → 审查 → 加入数据集 → 标注台画框"
                 onClick={() => {
                   const asset = assetMenu.asset
                   setAssetMenu(null)
                   void openExtractWorkspace(asset)
                 }}
               >
-                抽帧
+                抽帧并审查…
               </button>
+              <div className="lt-context-menu-label">整图分类</div>
               <button
                 type="button"
+                title="在时间轴上打段，再采样进启用了整图分类的数据集"
                 onClick={() => {
                   const asset = assetMenu.asset
                   setAssetMenu(null)
                   openVideoClassifyPicker(asset)
                 }}
               >
-                视频分类
+                视频分类…
               </button>
             </>
           ) : null}
