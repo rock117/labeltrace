@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
 import type {
@@ -155,9 +155,12 @@ function InferListInner() {
     <div>
       <div className="lt-page-head">
         <div>
-          <h1>推测列表</h1>
-          <p>已创建的推测任务。点某一行查看结果。新建请用侧栏「新建推测」。</p>
+          <h1>推测</h1>
+          <p>已创建的推测任务。点某一行查看结果。</p>
         </div>
+        <Link to={pp('/infer/new')} className="lt-btn lt-btn-primary">
+          新建推测
+        </Link>
       </div>
 
       <section className="lt-panel" style={{ padding: '0.85rem' }}>
@@ -166,7 +169,12 @@ function InferListInner() {
         ) : total === 0 ? (
           <StateBlock
             title="尚无推测"
-            description="侧栏「新建推测」选择模型与素材库或数据集。"
+            description="点右上角「新建推测」，选择模型与素材库或数据集。"
+            action={
+              <Link to={pp('/infer/new')} className="lt-btn lt-btn-primary">
+                新建推测
+              </Link>
+            }
           />
         ) : (
           <>

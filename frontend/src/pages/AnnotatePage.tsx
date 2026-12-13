@@ -2253,6 +2253,15 @@ function AnnotateInner() {
     return (
       <>
         <div style={{ padding: '1.25rem' }}>
+          <p style={{ margin: '0 0 12px' }}>
+            <Link
+              to={pp('/datasets')}
+              className="lt-annotate-exit"
+              title="退出全屏标注，返回数据集"
+            >
+              ← 数据集
+            </Link>
+          </p>
           <StateBlock
             title="未选择数据集"
             description={
@@ -2295,6 +2304,21 @@ function AnnotateInner() {
   if (loading && !asset) {
     return (
       <div style={{ padding: '1.25rem' }}>
+        <p style={{ margin: '0 0 12px' }}>
+          <Link
+            to={
+              versionParam
+                ? pp('/versions')
+                : datasetParam
+                  ? pp(`/datasets?dataset=${datasetParam}`)
+                  : pp('/datasets')
+            }
+            className="lt-annotate-exit"
+            title="退出全屏标注"
+          >
+            {versionParam ? '← 版本' : '← 数据集'}
+          </Link>
+        </p>
         <LoadingBlock
           label={
             is('switch-dataset') || datasetParam
@@ -2405,6 +2429,23 @@ function AnnotateInner() {
           className="lt-annotate-topbar-title"
           title={readOnly ? '当前版本' : '当前数据集'}
         >
+          <Link
+            to={
+              readOnly && versionParam
+                ? pp(`/versions?version=${versionParam}`)
+                : datasetParam
+                  ? pp(`/datasets?dataset=${datasetParam}`)
+                  : pp('/datasets')
+            }
+            className="lt-annotate-exit"
+            title={
+              readOnly
+                ? '退出全屏标注，返回版本'
+                : '退出全屏标注，返回数据集'
+            }
+          >
+            {readOnly ? '← 版本' : '← 数据集'}
+          </Link>
           <span className="lt-ann-kicker">标注台</span>
           <span aria-hidden>/</span>
           {readOnly ? (

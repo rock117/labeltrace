@@ -1011,6 +1011,22 @@
   font-weight: 650;
 }
 
+.lt-annotate-exit {
+  flex-shrink: 0;
+  margin-right: 0.15rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--lt-radius);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--lt-fg-muted);
+  text-decoration: none;
+}
+
+.lt-annotate-exit:hover {
+  color: var(--lt-accent);
+  background: var(--lt-accent-soft);
+}
+
 .lt-annotate-topbar-title .lt-ann-kicker {
   font-size: 0.72em;
   font-weight: 600;

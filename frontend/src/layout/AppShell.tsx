@@ -22,6 +22,7 @@ function isGroup(entry: NavEntry): entry is NavGroup {
 function buildNav(projectId: string | null): NavEntry[] {
   const p = (sub: string) =>
     projectId ? projectPath(projectId, sub) : '/projects'
+  // 主路径三组；标签归素材；横切「后台任务」放侧栏脚，不进业务组
   return [
     {
       label: '素材',
@@ -29,28 +30,26 @@ function buildNav(projectId: string | null): NavEntry[] {
         { to: p('/library'), label: '素材库' },
         { to: p('/extract-frames'), label: '素材(抽帧)' },
         { to: p('/assets'), label: '素材搜索' },
+        { to: p('/tags'), label: '标签' },
       ],
     },
-    { to: p('/classes'), label: 'YOLO类别' },
-    { to: p('/tags'), label: '标签' },
-    { to: p('/datasets'), label: '数据集' },
-    { to: p('/annotate'), label: '标注台' },
     {
-      label: '版本',
+      label: '标注',
+      children: [
+        { to: p('/datasets'), label: '数据集' },
+        { to: p('/annotate'), label: '标注台' },
+        { to: p('/classes'), label: 'YOLO类别' },
+      ],
+    },
+    {
+      label: '发版与模型',
       children: [
         { to: p('/versions'), label: '版本列表' },
         { to: p('/versions/publish'), label: '发布版本' },
+        { to: p('/models'), label: '模型' },
+        { to: p('/infer'), label: '推测' },
       ],
     },
-    { to: p('/models'), label: '模型' },
-    {
-      label: '推测',
-      children: [
-        { to: p('/infer'), label: '推测列表' },
-        { to: p('/infer/new'), label: '新建推测' },
-      ],
-    },
-    { to: p('/jobs'), label: '后台任务' },
   ]
 }
 
@@ -390,7 +389,28 @@ export function AppShell() {
           })}
         </nav>
 
-        <div className="lt-sidebar-foot" />
+        <div className="lt-sidebar-foot">
+          {navNeedsProject ? (
+            <Link
+              to="/projects"
+              className="lt-nav-item lt-nav-idle"
+              title="请先选择项目"
+              aria-disabled="true"
+            >
+              后台任务
+            </Link>
+          ) : (
+            <NavLink
+              to={projectPath(navProjectId!, '/jobs')}
+              className={({ isActive }) =>
+                isActive ? 'lt-nav-item active' : 'lt-nav-item'
+              }
+              title="抽帧、入库、导入导出、预标等异步任务（横切全流程）"
+            >
+              后台任务
+            </NavLink>
+          )}
+        </div>
       </aside>
       <div className="lt-main">
         <header className="lt-topbar">

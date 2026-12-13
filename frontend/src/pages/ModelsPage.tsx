@@ -183,8 +183,8 @@ function ModelsInner() {
             导入权重或由版本训练（mock）自动登记。可在「推测」中选用。
           </p>
         </div>
-        <Link to={pp("/infer")} className="lt-btn">
-          推测列表
+        <Link to={pp('/infer')} className="lt-btn">
+          推测
         </Link>
       </div>
 
