@@ -2,8 +2,36 @@
 
 export type AnnStatus = 'draft' | 'in_review' | 'ready'
 export type MemberAnnStatus = AnnStatus | 'none'
-export type MemberFilter = 'all' | MemberAnnStatus
+/** 胶片筛选；todo_annotate=未处理+未驳回草稿；rejected=驳回待改 */
+export type MemberFilter =
+  | 'all'
+  | MemberAnnStatus
+  | 'todo_annotate'
+  | 'rejected'
 export type ReviewMode = 'off' | 'on'
+
+const MEMBER_FILTERS = new Set<string>([
+  'all',
+  'none',
+  'draft',
+  'in_review',
+  'ready',
+  'todo_annotate',
+  'rejected',
+])
+
+export function parseMemberFilter(
+  raw: string | null | undefined,
+): MemberFilter {
+  if (raw && MEMBER_FILTERS.has(raw)) return raw as MemberFilter
+  return 'all'
+}
+
+export function parseMemberScope(
+  raw: string | null | undefined,
+): 'mine' | 'all' {
+  return raw === 'mine' ? 'mine' : 'all'
+}
 
 export function normalizeAnnStatus(
   raw: string | null | undefined,

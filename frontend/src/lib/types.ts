@@ -260,6 +260,8 @@ export type DatasetAsset = {
   filename: string
   /** 工作区标注状态；无记录则为 null/undefined */
   annotation_status?: 'draft' | 'in_review' | 'ready' | 'submitted' | null
+  /** 驳回待改（draft + rejected_at） */
+  annotation_rejected?: boolean
   assignee_user_id?: string | null
   assignee_username?: string | null
   /** 当前有未处理 AI 建议 */
@@ -280,6 +282,8 @@ export type DatasetMemberStatusCounts = {
   submitted: number
   /** 就绪且无 shapes */
   ready_empty?: number
+  rejected?: number
+  todo_annotate?: number
   has_assist_suggestion?: number
   assist_accepted?: number
 }
@@ -345,8 +349,30 @@ export type Annotation = {
   asset_id: string
   shapes: AnnotationShapes
   status: string
+  rejected_at?: string | null
   updated_by: string
   updated_at: string | null
+}
+
+export type ProjectTodoKind = 'annotate_mine' | 'reject_mine' | 'review'
+
+export type ProjectTodo = {
+  kind: ProjectTodoKind
+  summary: string
+  count: number
+  dataset_id: string
+  dataset_name: string
+  /** 项目内相对路径，如 annotate?dataset=…&scope=mine */
+  href: string
+  /** 进入当前待办态的最近时间；可空 */
+  arrived_at?: string | null
+}
+
+export type ProjectTodosPage = {
+  items: ProjectTodo[]
+  total: number
+  limit: number
+  offset: number
 }
 
 export type VersionClass = { id: string; name: string }

@@ -22,6 +22,7 @@ import { InferListPage } from './pages/InferListPage'
 import { InferNewPage } from './pages/InferNewPage'
 import { InferDetailPage } from './pages/InferDetailPage'
 import { JobsPage } from './pages/JobsPage'
+import { TodosPage } from './pages/TodosPage'
 import { AccountPage } from './pages/AccountPage'
 import {
   AdminShell,
@@ -60,6 +61,7 @@ const LEGACY_PREFIXES = [
   'models',
   'infer',
   'jobs',
+  'todos',
 ] as const
 
 export default function App() {
@@ -112,6 +114,7 @@ export default function App() {
             <Route path="classes" element={<ClassesPage />} />
             <Route path="tags" element={<TagsPage />} />
             <Route path="datasets" element={<DatasetsPage />} />
+            <Route path="todos" element={<TodosPage />} />
             <Route path="annotate/video" element={<VideoClassifyPage />} />
             <Route path="annotate" element={<AnnotatePage />} />
             <Route path="versions/publish" element={<PublishVersionPage />} />

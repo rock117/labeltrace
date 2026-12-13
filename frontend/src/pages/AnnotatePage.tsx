@@ -29,6 +29,8 @@ import {
   memberStatusLabel,
   memberStatusMarkClass,
   normalizeAnnStatus,
+  parseMemberFilter,
+  parseMemberScope,
   type AnnStatus,
   type MemberAnnStatus,
   type MemberFilter,
@@ -231,9 +233,13 @@ function AnnotateInner() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [applying, setApplying] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const [memberFilter, setMemberFilter] = useState<MemberFilter>('all')
-  /** owner 可切全部；annotator 后端强制 mine */
-  const [memberScope, setMemberScope] = useState<'mine' | 'all'>('all')
+  const [memberFilter, setMemberFilter] = useState<MemberFilter>(() =>
+    parseMemberFilter(params.get('filter')),
+  )
+  /** owner 可切全部；annotator 后端强制 mine；URL ?scope= 优先 */
+  const [memberScope, setMemberScope] = useState<'mine' | 'all'>(() =>
+    parseMemberScope(params.get('scope')),
+  )
   /** 胶片右键菜单 */
   const [filmMenu, setFilmMenu] = useState<{
     memberIndex: number
@@ -613,8 +619,20 @@ function AnnotateInner() {
   )
 
   const filterMatchesStatus = useCallback(
-    (filter: MemberFilter | 'submitted', s: MemberAnnStatus): boolean => {
+    (
+      filter: MemberFilter | 'submitted',
+      s: MemberAnnStatus,
+      rejected?: boolean,
+    ): boolean => {
       if (filter === 'all') return true
+      if (filter === 'todo_annotate') {
+        if (s === 'none') return true
+        if (s === 'draft') return !rejected
+        return false
+      }
+      if (filter === 'rejected') {
+        return s === 'draft' && !!rejected
+      }
       // 兼容旧筛选值 submitted → ready
       const want: MemberFilter = filter === 'submitted' ? 'ready' : filter
       return s === want
@@ -626,7 +644,11 @@ function AnnotateInner() {
   const filteredMemberIndices = useMemo(() => {
     return members.map((_, i) => i).filter((i) => {
       const s = memberStatusAt(i)
-      return filterMatchesStatus(memberFilter, s)
+      return filterMatchesStatus(
+        memberFilter,
+        s,
+        members[i]?.annotation_rejected,
+      )
     })
   }, [members, memberFilter, memberStatusAt, filterMatchesStatus])
 
@@ -843,10 +865,14 @@ function AnnotateInner() {
             appToast.error('该数据集不属于当前项目，请从数据集页重新打开')
             return
           }
-          const scopeMine = !isOwner || memberScope === 'mine'
+          const urlFilter = parseMemberFilter(params.get('filter'))
+          const urlScope = parseMemberScope(params.get('scope'))
+          setMemberFilter(urlFilter)
+          setMemberScope(urlScope)
+          const scopeMine = !isOwner || urlScope === 'mine'
           const qs = new URLSearchParams()
           if (scopeMine) qs.set('mine', '1')
-          qs.set('ann_status', 'all')
+          qs.set('ann_status', urlFilter === 'all' ? 'all' : urlFilter)
           qs.set('limit', String(MEMBER_PAGE_SIZE))
           qs.set('offset', '0')
           if (assetParam) qs.set('focus_asset_id', assetParam)
@@ -885,7 +911,7 @@ function AnnotateInner() {
     return () => {
       cancelled = true
     }
-    // 仅归属范围（全部/只看我的）变化重拉；状态筛选纯前端，不重进空态
+    // 仅归属范围变化重拉；filter 由 applyFilmStatusFilter 拉取，URL 深链在进集时读入
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     datasetParam,
@@ -1216,6 +1242,15 @@ function AnnotateInner() {
   const applyFilmStatusFilter = async (next: MemberFilter) => {
     if (!dataset && !versionParam) return
     setMemberFilter(next)
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev)
+        if (next === 'all') n.delete('filter')
+        else n.set('filter', next)
+        return n
+      },
+      { replace: true },
+    )
     setLoading(true)
     try {
       const ok = await flushOnNavigate()
@@ -2483,8 +2518,19 @@ function AnnotateInner() {
               type="button"
               className="lt-btn"
               onClick={() => {
+                const next = memberScope === 'mine' ? 'all' : 'mine'
                 setMemberFilter('all')
-                setMemberScope((s) => (s === 'mine' ? 'all' : 'mine'))
+                setMemberScope(next)
+                setParams(
+                  (prev) => {
+                    const n = new URLSearchParams(prev)
+                    if (next === 'all') n.delete('scope')
+                    else n.set('scope', next)
+                    n.delete('filter')
+                    return n
+                  },
+                  { replace: true },
+                )
               }}
               title="筛选：全部图片 / 只看分给我的"
             >
@@ -2664,8 +2710,16 @@ function AnnotateInner() {
                 }
               >
                 <option value="all">全部 · {progress.total}</option>
+                <option value="todo_annotate">
+                  待处理 · {statusCounts.todo_annotate ?? progress.unlabeled + progress.draft}
+                </option>
                 <option value="none">未处理 · {progress.unlabeled}</option>
                 <option value="draft">进行中 · {progress.draft}</option>
+                {(statusCounts.rejected ?? 0) > 0 || memberFilter === 'rejected' ? (
+                  <option value="rejected">
+                    驳回待改 · {statusCounts.rejected ?? 0}
+                  </option>
+                ) : null}
                 {reviewModeOn ? (
                   <option value="in_review">
                     待审 · {progress.in_review}

@@ -187,6 +187,28 @@
   font-weight: 500;
 }
 
+.lt-nav-item.lt-nav-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.lt-nav-count-badge {
+  flex: 0 0 auto;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: var(--lt-danger);
+  color: #fff;
+  font-size: 10px;
+  line-height: 1.15rem;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .lt-nav-item.lt-nav-sub {
   /* 竖线落在父标题文字内侧右侧，避免与父级左缘齐平 */
   margin-left: 1.15rem;

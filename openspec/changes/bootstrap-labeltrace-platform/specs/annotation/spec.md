@@ -146,7 +146,7 @@
 
 数据集 `review_mode`（见 datasets）：
 - **`off`（默认）**：交本张 / 切图自动保存写入 `ready`（短路，不出现待审）。
-- **`on`**：交本张 / 切图自动保存写入 `in_review`；仅项目 `owner` 可将 `in_review` **通过**为 `ready`，或 **驳回**为 `draft`（shapes 保留）。非 owner 写入 `ready` MUST 拒绝。
+- **`on`**：交本张 / 切图自动保存写入 `in_review`；仅项目 `owner` 可将 `in_review` **通过**为 `ready`，或 **驳回**为 `draft`（shapes 保留，并写入 `rejected_at`；再次交审/就绪或通过时清空）。非 owner 写入 `ready` MUST 拒绝。
 
 产品主路径：用户在工作区标注台**切换成员或离开标注台**时，若当前图有未保存改动，SHALL 按上表自动写入目标状态（`off`→`ready`，`on`→`in_review`）。用户仍可显式「仅存草稿」写入 `draft`。
 
@@ -170,7 +170,7 @@ AI 预标与人工标注共用本状态机；来源元数据另计，不新增�
 #### Scenario: owner 驳回待审
 - **GIVEN** 成员标注为 `in_review`
 - **WHEN** owner 驳回
-- **THEN** 状态变为 `draft`，shapes 保留供修改
+- **THEN** 状态变为 `draft`，`rejected_at` 非空，shapes 保留供修改；待办计入「驳回待改」
 
 #### Scenario: 非 owner 不得直接就绪（审核开启时）
 - **GIVEN** `review_mode=on` 且用户仅有 annotator

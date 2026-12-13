@@ -171,6 +171,8 @@ class DatasetAssetOut(BaseModel):
     media_kind: str
     filename: str
     annotation_status: Literal["draft", "in_review", "ready"] | None = None
+    # 驳回待改：status=draft 且 rejected_at 非空
+    annotation_rejected: bool = False
     assignee_user_id: str | None = None
     assignee_username: str | None = None
     has_assist_suggestion: bool = False
@@ -188,6 +190,10 @@ class DatasetMemberStatusCounts(BaseModel):
     ready_empty: int = 0
     has_assist_suggestion: int = 0
     assist_accepted: int = 0
+    # draft 且 rejected_at 非空（含在 draft 计数内）
+    rejected: int = 0
+    # 未处理 + 未驳回草稿
+    todo_annotate: int = 0
 
 
 class DatasetAssetsPage(BaseModel):
@@ -377,6 +383,7 @@ def _asset_out(
     filename: str,
     *,
     annotation_status: Literal["draft", "in_review", "ready"] | None = None,
+    annotation_rejected: bool = False,
     assignee_user_id: str | None = None,
     assignee_username: str | None = None,
     has_assist_suggestion: bool = False,
@@ -389,6 +396,7 @@ def _asset_out(
         media_kind=media_kind,
         filename=filename,
         annotation_status=annotation_status,
+        annotation_rejected=annotation_rejected,
         assignee_user_id=assignee_user_id,
         assignee_username=assignee_username,
         has_assist_suggestion=has_assist_suggestion,
@@ -1125,6 +1133,8 @@ def list_members(
             "ready",
             "submitted",
             "ready_empty",
+            "todo_annotate",
+            "rejected",
         ],
         Query(),
     ] = "all",
@@ -1149,6 +1159,7 @@ def list_members(
     source_kind / extract_job_id / import_id：按素材来源筛选（显式字段，不猜测）。
     assist: suggestion=当前有未处理建议；accepted=曾接受过 AI。
     ann_status=ready_empty：就绪且 shapes.items 为空（无目标）。
+    ann_status=todo_annotate：未处理或未驳回草稿；rejected：draft 且 rejected_at 非空。
     class_id：仅保留工作区标注 shapes 中至少含该 classId 的成员；与其它筛选 AND 联合。
     若传 focus_asset_id，则忽略传入的 offset，改为返回包含该素材的那一页。
     """
@@ -1191,7 +1202,8 @@ def list_members(
 
     rows = list(db.scalars(q).all())
     asset_ids = [r.asset_id for r in rows]
-    status_map: dict[UUID, tuple[str, bool]] = {}
+    # status, has_shapes, rejected
+    status_map: dict[UUID, tuple[str, bool, bool]] = {}
     items_by_asset: dict[UUID, list] = {}
     suggest_ids: set[UUID] = set()
     if asset_ids:
@@ -1205,7 +1217,8 @@ def list_members(
             if not isinstance(items, list):
                 items = []
             items_by_asset[ann.asset_id] = items
-            status_map[ann.asset_id] = (ann.status or "", bool(items))
+            rejected = ann.rejected_at is not None
+            status_map[ann.asset_id] = (ann.status or "", bool(items), rejected)
         for sug in db.scalars(
             select(AssistSuggestion).where(
                 AssistSuggestion.dataset_id == dataset_id,
@@ -1233,21 +1246,32 @@ def list_members(
             Literal["draft", "in_review", "ready"] | None,
             bool,
             bool,
+            bool,
         ]
     ] = []
     counts = DatasetMemberStatusCounts()
     for r in rows:
         raw = status_map.get(r.asset_id)
         has_shapes = bool(raw[1]) if raw is not None else False
-        st = _ann_status_of(raw)
+        is_rejected = bool(raw[2]) if raw is not None else False
+        st = _ann_status_of(
+            (raw[0], raw[1]) if raw is not None else None
+        )
         key = _member_status_key(st)
         has_sug = r.asset_id in suggest_ids
         accepted = r.assist_accepted_at is not None
+        # 仅 draft 上的 rejected_at 算驳回待改
+        rejected_flag = bool(is_rejected and key == "draft")
         counts.all += 1
         if key == "none":
             counts.none += 1
+            counts.todo_annotate += 1
         elif key == "draft":
             counts.draft += 1
+            if rejected_flag:
+                counts.rejected += 1
+            else:
+                counts.todo_annotate += 1
         elif key == "in_review":
             counts.in_review += 1
         else:
@@ -1263,6 +1287,16 @@ def list_members(
         if want == "ready_empty":
             if key != "ready" or has_shapes:
                 continue
+        elif want == "todo_annotate":
+            if key == "none":
+                pass
+            elif key == "draft" and not rejected_flag:
+                pass
+            else:
+                continue
+        elif want == "rejected":
+            if not rejected_flag:
+                continue
         elif want != "all" and key != want:
             continue
         if assist_want == "suggestion" and not has_sug:
@@ -1277,7 +1311,7 @@ def list_members(
                 for it in items
             ):
                 continue
-        built.append((r, st, has_sug, accepted))
+        built.append((r, st, has_sug, accepted, rejected_flag))
 
     total = len(built)
     page_offset = offset
@@ -1285,7 +1319,7 @@ def list_members(
         focus_idx = next(
             (
                 i
-                for i, (row, _, _, _) in enumerate(built)
+                for i, (row, _, _, _, _) in enumerate(built)
                 if row.asset_id == focus_asset_id
             ),
             None,
@@ -1294,10 +1328,11 @@ def list_members(
             page_offset = (focus_idx // limit) * limit
     page_rows = built[page_offset : page_offset + limit]
     name_map = usernames_for_ids(
-        db, [r.assignee_user_id for r, _, _, _ in page_rows if r.assignee_user_id]
+        db,
+        [r.assignee_user_id for r, _, _, _, _ in page_rows if r.assignee_user_id],
     )
     out: list[DatasetAssetOut] = []
-    for r, st, has_sug, accepted in page_rows:
+    for r, st, has_sug, accepted, rejected_flag in page_rows:
         asset = db.get(Asset, r.asset_id)
         if asset is None:
             continue
@@ -1312,6 +1347,7 @@ def list_members(
                 asset.media_kind,
                 asset.filename,
                 annotation_status=st,
+                annotation_rejected=rejected_flag,
                 assignee_user_id=r.assignee_user_id,
                 assignee_username=name_map.get(r.assignee_user_id)
                 if r.assignee_user_id

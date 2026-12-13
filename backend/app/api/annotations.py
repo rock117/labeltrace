@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -58,6 +58,7 @@ class AnnotationOut(BaseModel):
     asset_id: UUID
     shapes: dict[str, Any]
     status: str
+    rejected_at: datetime | None = None
     updated_by: str
     updated_at: datetime | None = None
 
@@ -79,9 +80,16 @@ def _out(ann: Annotation) -> AnnotationOut:
         asset_id=ann.asset_id,
         shapes=ann.shapes,
         status=st,
+        rejected_at=ann.rejected_at,
         updated_by=ann.updated_by,
         updated_at=ann.updated_at,
     )
+
+
+def _apply_status_side_effects(ann: Annotation, status: str) -> None:
+    """交审/就绪清除驳回标记；保持 draft 不清除。"""
+    if status != STATUS_DRAFT:
+        ann.rejected_at = None
 
 
 def _resolve_write_status(
@@ -164,6 +172,7 @@ def put_annotation(
         ann.shapes = shapes
         ann.status = status
         ann.updated_by = user.id
+    _apply_status_side_effects(ann, status)
     db.commit()
     db.refresh(ann)
     # 高频草稿保存不记审计；仅状态推进（交审/就绪）记一条
@@ -261,6 +270,7 @@ def approve_annotation(
     if cur != STATUS_IN_REVIEW and normalize_review_mode(ds.review_mode) == "on":
         raise ValidationAppError("仅待审标注可通过；请先交审")
     ann.status = STATUS_READY
+    ann.rejected_at = None
     ann.updated_by = user.id
     db.commit()
     db.refresh(ann)
@@ -308,6 +318,7 @@ def reject_annotation(
     if normalize_ann_status(ann.status) != STATUS_IN_REVIEW:
         raise ValidationAppError("仅待审标注可驳回")
     ann.status = STATUS_DRAFT
+    ann.rejected_at = datetime.now(timezone.utc)
     ann.updated_by = user.id
     db.commit()
     db.refresh(ann)
@@ -382,6 +393,7 @@ def submit_all_drafts(
         cur = normalize_ann_status(ann.status)
         if cur == STATUS_DRAFT:
             ann.status = target
+            ann.rejected_at = None
             ann.updated_by = str(user.id)
             updated += 1
         elif is_ready(ann.status) or cur == STATUS_IN_REVIEW:

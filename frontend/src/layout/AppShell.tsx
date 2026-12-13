@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { api, getToken } from '../lib/api'
 import { logError } from '../lib/log'
+import type { ProjectTodosPage } from '../lib/types'
 import { useAppStore } from '../store/appStore'
 import {
   projectIdFromPathname,
@@ -22,8 +23,9 @@ function isGroup(entry: NavEntry): entry is NavGroup {
 function buildNav(projectId: string | null): NavEntry[] {
   const p = (sub: string) =>
     projectId ? projectPath(projectId, sub) : '/projects'
-  // 主路径三组；标签归素材；横切「后台任务」放侧栏脚，不进业务组
+  // 待办置顶（人对人队列）；主路径三组；横切「后台任务」放侧栏脚
   return [
+    { to: p('/todos'), label: '待办' },
     {
       label: '素材',
       children: [
@@ -192,6 +194,30 @@ export function AppShell() {
   const navProjectId = urlProjectId ?? projectId
   const navNeedsProject = !navProjectId
   const nav = useMemo(() => buildNav(navProjectId), [navProjectId])
+  /** 侧栏「待办」红点：与我相关的待办条数（派生列表 total） */
+  const [todoCount, setTodoCount] = useState(0)
+
+  const refreshTodoCount = useCallback(async () => {
+    if (!navProjectId || !getToken()) {
+      setTodoCount(0)
+      return
+    }
+    try {
+      const data = await api<ProjectTodosPage>(
+        `/v1/projects/${navProjectId}/todos?limit=1&offset=0`,
+      )
+      setTodoCount(data.total)
+    } catch (e) {
+      logError('nav_todos_count_failed', e)
+    }
+  }, [navProjectId])
+
+  useEffect(() => {
+    void refreshTodoCount()
+    const t = window.setInterval(() => void refreshTodoCount(), 30000)
+    return () => window.clearInterval(t)
+  }, [refreshTodoCount, location.pathname])
+
   useEffect(() => {
     const token = getToken()
     if (!token) return
@@ -217,6 +243,16 @@ export function AppShell() {
 
   const onProjects = location.pathname === '/projects'
   const onAnnotate = stripProjectPrefix(location.pathname).startsWith('/annotate')
+  const todoBadge =
+    todoCount > 0 ? (
+      <span
+        className="lt-nav-count-badge"
+        title={`${todoCount} 项待办`}
+        aria-label={`${todoCount} 项待办`}
+      >
+        {todoCount > 99 ? '99+' : todoCount}
+      </span>
+    ) : null
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const stored = readNavOpen()
@@ -319,10 +355,13 @@ export function AppShell() {
                   to={entry.to}
                   state={browseRootNav(entry.to)}
                   className={({ isActive }) =>
-                    isActive ? 'lt-nav-item active' : 'lt-nav-item'
+                    isActive
+                      ? 'lt-nav-item lt-nav-item-row active'
+                      : 'lt-nav-item lt-nav-item-row'
                   }
                 >
-                  {entry.label}
+                  <span>{entry.label}</span>
+                  {entry.label === '待办' ? todoBadge : null}
                 </NavLink>
               )
             }
