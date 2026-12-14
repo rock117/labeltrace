@@ -20,6 +20,11 @@ function typeLabel(t: string): string {
   return JOB_TYPE_LABELS[t] || t
 }
 
+function jobDisplayName(job: ProjectJob): string {
+  const n = (job.name || '').trim()
+  return n || typeLabel(job.job_type)
+}
+
 function statusLabel(s: string): string {
   if (s === 'pending') return '排队'
   if (s === 'running') return '进行中'
@@ -121,7 +126,7 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
   return (
     <Modal
       open={open}
-      title={job ? `任务详情 · ${typeLabel(job.job_type)}` : '任务详情'}
+      title={job ? `任务详情 · ${jobDisplayName(job)}` : '任务详情'}
       onClose={onClose}
       wide
       footer={
@@ -147,6 +152,10 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
           >
             <dt className="lt-muted">ID</dt>
             <dd style={{ margin: 0, wordBreak: 'break-all' }}>{job.id}</dd>
+            <dt className="lt-muted">名称</dt>
+            <dd style={{ margin: 0, wordBreak: 'break-word' }}>
+              {jobDisplayName(job)}
+            </dd>
             <dt className="lt-muted">类型</dt>
             <dd style={{ margin: 0 }}>
               {typeLabel(job.job_type)}
@@ -303,4 +312,4 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
   )
 }
 
-export { JOB_TYPE_LABELS, typeLabel, statusLabel, formatWhen }
+export { JOB_TYPE_LABELS, typeLabel, jobDisplayName, statusLabel, formatWhen }

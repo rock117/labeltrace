@@ -11,6 +11,7 @@ import {
   JobDetailModal,
   JOB_TYPE_LABELS,
   formatWhen,
+  jobDisplayName,
   statusLabel,
   typeLabel,
 } from '../components/JobDetailModal'
@@ -228,7 +229,7 @@ export function JobsPanel() {
               <table className="lt-table">
                 <thead>
                   <tr>
-                    <th>类型</th>
+                    <th>名称</th>
                     <th>状态</th>
                     <th>进度</th>
                     <th>时长</th>
@@ -247,7 +248,17 @@ export function JobsPanel() {
                       j.status === 'failed' || j.status === 'cancelled'
                     return (
                       <tr key={j.id}>
-                        <td style={{ fontWeight: 600 }}>{typeLabel(j.job_type)}</td>
+                        <td style={{ fontWeight: 600, maxWidth: 220 }}>
+                          <div title={j.job_type}>{jobDisplayName(j)}</div>
+                          {jobDisplayName(j) !== typeLabel(j.job_type) ? (
+                            <div
+                              className="lt-muted"
+                              style={{ fontSize: '0.75rem', fontWeight: 400 }}
+                            >
+                              {typeLabel(j.job_type)}
+                            </div>
+                          ) : null}
+                        </td>
                         <td>
                           {statusLabel(j.status)}
                           {j.error_message ? (

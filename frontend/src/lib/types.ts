@@ -618,6 +618,8 @@ export type PredictionsPage = {
 export type ProjectJob = {
   id: string
   job_type: string
+  /** 显示名；缺省时前端回退类型中文名 */
+  name?: string | null
   status: string
   progress: number | null
   error_message: string | null

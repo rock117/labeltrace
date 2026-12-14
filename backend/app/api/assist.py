@@ -317,6 +317,7 @@ def create_batch(
         },
         project_id=ds.project_id,
         created_by=user.id,
+        name=f"批量预标 · {ds.name}",
     )
     # 列表接口不带 payload，写入 result 便于排队态也能看到数据集名与总数
     job.result = {

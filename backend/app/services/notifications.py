@@ -7,24 +7,11 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.logging import get_logger
+from app.jobs.labels import job_type_label
 from app.models.job import Job
 from app.models.notification import Notification
 
 logger = get_logger("labeltrace.notifications")
-
-_JOB_TYPE_LABELS: dict[str, str] = {
-    "frame_extract": "抽帧",
-    "server_ingest": "服务器入库",
-    "yolo_import": "YOLO 导入",
-    "ndjson_import": "NDJSON 导入",
-    "yolo_export": "YOLO 导出",
-    "model_train": "模型训练",
-    "model_infer": "模型推测",
-    "assist_batch": "批量预标",
-    "assist_preset_install": "官方模型下载",
-    "video_classify_sample": "视频分类采样",
-    "echo": "回声（测试）",
-}
 
 
 def notify_job_terminal(db: Session, job: Job) -> None:
@@ -34,7 +21,7 @@ def notify_job_terminal(db: Session, job: Job) -> None:
     status = job.status
     if status not in ("succeeded", "failed", "cancelled"):
         return
-    label = _JOB_TYPE_LABELS.get(job.job_type, job.job_type)
+    label = (job.name or "").strip() or job_type_label(job.job_type)
     if status == "succeeded":
         title = f"{label}已完成"
         body = "后台任务已成功结束。"

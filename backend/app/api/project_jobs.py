@@ -32,6 +32,7 @@ logger = get_logger("labeltrace.api.project_jobs")
 class ProjectJobOut(BaseModel):
     id: UUID
     job_type: str
+    name: str = ""
     status: str
     progress: float | None
     error_message: str | None
@@ -80,11 +81,15 @@ def _out(
     membership: Membership,
     include_payload: bool = False,
 ) -> ProjectJobOut:
+    from app.jobs.labels import job_type_label
+
     pmap = project_names(db, {job.project_id} if job.project_id else set())
     umap = user_usernames(db, {job.created_by} if job.created_by else set())
+    display_name = (job.name or "").strip() or job_type_label(job.job_type)
     return ProjectJobOut(
         id=job.id,
         job_type=job.job_type,
+        name=display_name,
         status=job.status,
         progress=job.progress,
         error_message=job.error_message,
@@ -113,12 +118,15 @@ def _outs(
     user_id: str,
     membership: Membership,
 ) -> list[ProjectJobOut]:
+    from app.jobs.labels import job_type_label
+
     pmap = project_names(db, {j.project_id for j in jobs if j.project_id})
     umap = user_usernames(db, {j.created_by for j in jobs if j.created_by})
     return [
         ProjectJobOut(
             id=j.id,
             job_type=j.job_type,
+            name=(j.name or "").strip() or job_type_label(j.job_type),
             status=j.status,
             progress=j.progress,
             error_message=j.error_message,

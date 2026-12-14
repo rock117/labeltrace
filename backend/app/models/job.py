@@ -19,6 +19,7 @@ _TABLE = (
     "关系：frame_extract_jobs.job_id、dataset_imports.job_id、ingest_runs.job_id "
     "指向本表，ON DELETE SET NULL。"
     "project_id / created_by 为工作区归属（逻辑对应 projects / users，无数据库外键）；"
+    "name 为任务显示名（入队默认类型中文名，可覆盖）；"
     "cancel_requested 供 running 协作取消。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
@@ -37,6 +38,13 @@ class Job(SoftDeleteMixin, Base):
     )
     job_type: Mapped[str] = mapped_column(
         String(64), nullable=False, index=True, comment="任务类型；索引"
+    )
+    name: Mapped[str] = mapped_column(
+        String(256),
+        nullable=False,
+        default="",
+        server_default=text("''"),
+        comment="任务显示名；入队默认类型中文名，可覆盖；非主键/外键/索引",
     )
     status: Mapped[str] = mapped_column(
         String(32),

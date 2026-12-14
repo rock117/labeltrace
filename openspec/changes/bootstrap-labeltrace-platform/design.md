@@ -525,6 +525,7 @@ JobService.enqueue(job_type, payload) → INSERT jobs(pending) → job_id
 | 抽象 | `JobBackend`：`enqueue` / （可选）`cancel`；**状态与队列以 DB `jobs` 为准** |
 | P0 | `PgJobBackend`；`JOB_BACKEND=pg`；api 启动挂载消费者（可配置 poll 间隔/并发） |
 | 租约 | `locked_by` + `lease_until`；过期可被其他消费者回收，避免僵尸 running |
+| 显示名 | `jobs.name`；入队默认类型中文名（`app.jobs.labels`），可覆盖（如批量预标带数据集名）；列表/详情主展示 name |
 | HTTP | `POST` 创建任务立即返回 `job_id`；客户端轮询 `GET /jobs/{id}` |
 | 扩展 | `JOB_BACKEND=pg\|redis`；切后端时 **不必改**抽帧/导出业务代码 |
 | 拆分 worker | 同一套 handlers；以后 worker 容器只跑 consumer，api 只 `enqueue` |

@@ -20,6 +20,7 @@ class EnqueueRequest(BaseModel):
 class JobOut(BaseModel):
     id: UUID
     job_type: str
+    name: str = ""
     status: str
     progress: float | None
     result: dict | None

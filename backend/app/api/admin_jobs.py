@@ -37,6 +37,7 @@ logger = get_logger("labeltrace.api.admin_jobs")
 class AdminJobOut(BaseModel):
     id: UUID
     job_type: str
+    name: str = ""
     status: str
     progress: float | None
     error_message: str | None
@@ -83,9 +84,13 @@ def _out(
     project_name: str | None = None,
     created_by_username: str | None = None,
 ) -> AdminJobOut:
+    from app.jobs.labels import job_type_label
+
+    display_name = (job.name or "").strip() or job_type_label(job.job_type)
     return AdminJobOut(
         id=job.id,
         job_type=job.job_type,
+        name=display_name,
         status=job.status,
         progress=job.progress,
         error_message=job.error_message,

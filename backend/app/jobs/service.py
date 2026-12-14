@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.errors import ConflictError
 from app.core.logging import bind_context, get_logger, reset_context
 from app.jobs.base import JobBackend
+from app.jobs.labels import default_job_name
 from app.jobs.pg import PgJobBackend
 from app.models.job import Job
 from app.models.membership import Membership
@@ -78,10 +79,15 @@ class JobService:
         *,
         project_id: UUID | None = None,
         created_by: str | None = None,
+        name: str | None = None,
     ) -> Job:
-        """创建 pending 行并通知后端；立即返回 job_id。工作区路径应传入归属。"""
+        """创建 pending 行并通知后端；立即返回 job_id。工作区路径应传入归属。
+
+        name 省略时默认为任务类型中文名（见 jobs.labels）。
+        """
         job = Job(
             job_type=job_type,
+            name=default_job_name(job_type, override=name),
             status="pending",
             payload=payload or {},
             project_id=project_id,
@@ -165,12 +171,14 @@ class JobService:
             payload = enrich_assist_preset_job_payload(
                 payload, result=job.result if isinstance(job.result, dict) else None
             )
+        retry_name = (job.name or "").strip() or None
         return self.enqueue(
             db,
             job.job_type,
             payload,
             project_id=job.project_id,
             created_by=created_by,
+            name=retry_name,
         )
 
 
