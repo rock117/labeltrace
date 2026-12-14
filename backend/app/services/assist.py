@@ -496,20 +496,14 @@ def accept_suggestions(
     )
     if ann is None:
         # 无草稿态：采纳后按数据集审核模式落到交审/就绪目标
-        from app.models.dataset import Dataset
+        from app.auth.deps import get_membership
         from app.services.ann_status import complete_status_for_mode
         from app.services.assignment import is_project_owner
-        from app.auth.deps import get_membership
 
-        ds = db.get(Dataset, dataset_id)
-        m = (
-            get_membership(db, ds.project_id, user_id)
-            if ds is not None
-            else None
-        )
+        m = get_membership(db, ds.project_id, user_id)
         owner = bool(m and is_project_owner(m))
         target = complete_status_for_mode(
-            getattr(ds, "review_mode", None) if ds else None,
+            getattr(ds, "review_mode", None),
             as_owner=owner,
         )
         ann = Annotation(

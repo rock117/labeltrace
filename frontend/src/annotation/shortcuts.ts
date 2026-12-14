@@ -181,14 +181,15 @@ export const SHORTCUT_ACTIONS: ShortcutActionDef[] = [
     label: '通过待审',
     group: 'review',
     remappable: true,
-    defaultChord: { key: 'a' },
+    // 勿占 A/D（上一张/下一张）
+    defaultChord: { key: 'a', shift: true },
   },
   {
     id: 'review.reject',
     label: '驳回待审',
     group: 'review',
     remappable: true,
-    defaultChord: { key: 'r' },
+    defaultChord: { key: 'r', shift: true },
   },
   {
     id: 'view.fit',

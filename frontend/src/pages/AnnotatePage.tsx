@@ -2331,18 +2331,15 @@ function AnnotateInner() {
         pasteClipboard()
         return
       }
-      if (matchesAction(e, shortcutMap, 'review.approve')) {
-        if (showReviewActions) {
-          e.preventDefault()
-          approveCurrent()
-        }
+      // 仅在待审操作可见时吞键；否则留给 A/D 翻图等
+      if (showReviewActions && matchesAction(e, shortcutMap, 'review.approve')) {
+        e.preventDefault()
+        approveCurrent()
         return
       }
-      if (matchesAction(e, shortcutMap, 'review.reject')) {
-        if (showReviewActions) {
-          e.preventDefault()
-          rejectCurrent()
-        }
+      if (showReviewActions && matchesAction(e, shortcutMap, 'review.reject')) {
+        e.preventDefault()
+        rejectCurrent()
         return
       }
 
