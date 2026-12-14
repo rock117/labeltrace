@@ -526,6 +526,7 @@ JobService.enqueue(job_type, payload) → INSERT jobs(pending) → job_id
 | P0 | `PgJobBackend`；`JOB_BACKEND=pg`；api 启动挂载消费者（可配置 poll 间隔/并发） |
 | 租约 | `locked_by` + `lease_until`；过期可被其他消费者回收，避免僵尸 running |
 | 显示名 | `jobs.name`；入队默认类型中文名（`app.jobs.labels`），可覆盖（如批量预标带数据集名）；列表/详情主展示 name |
+| 并发上限 | `system_settings.jobs_config`：按类型限制同时 `running`（如 `assist_batch` / `model_train`，默认各 10，后台可改）；达上限时不再 claim 该类型的 **pending**，任务保持 `pending`（排队），**不**新增状态；过期 `running` 仍可回收。claim 事务内对受限类型 `pg_advisory_xact_lock` 后再 count+抢锁，避免多实例 TOCTOU 超限。**P0 单进程 worker 仍串行执行**（一次 claim 跑完再抢下一条）；上限主要约束多 API 副本 / 将来多 worker，而非单进程内并行 |
 | HTTP | `POST` 创建任务立即返回 `job_id`；客户端轮询 `GET /jobs/{id}` |
 | 扩展 | `JOB_BACKEND=pg\|redis`；切后端时 **不必改**抽帧/导出业务代码 |
 | 拆分 worker | 同一套 handlers；以后 worker 容器只跑 consumer，api 只 `enqueue` |

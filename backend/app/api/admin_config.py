@@ -34,6 +34,15 @@ from app.services.ingest import (
     require_usable_allow_root,
     split_allow_roots_text,
 )
+from app.services.job_concurrency import (
+    DEFAULT_MAX_RUNNING,
+    JOBS_CONFIG_KEYS,
+    dump_jobs_overrides,
+    effective_jobs_config,
+    jobs_field_sources,
+    load_jobs_overrides,
+    normalize_jobs_override_value,
+)
 
 logger = get_logger("labeltrace.api.admin_config")
 
@@ -253,13 +262,45 @@ class AssistConfigOut(BaseModel):
     sources: dict[str, str]
 
 
-def _jobs_section() -> ConfigSectionOut:
+_JOBS_CONCURRENCY_META: list[tuple[str, str, str]] = [
+    (
+        "assist_batch_max_running",
+        "批量预标同时运行上限",
+        f"assist_batch；默认 {DEFAULT_MAX_RUNNING}；达上限后新任务保持排队（pending）",
+    ),
+    (
+        "model_train_max_running",
+        "模型训练同时运行上限",
+        f"model_train；默认 {DEFAULT_MAX_RUNNING}；达上限后新任务保持排队（pending）",
+    ),
+]
+
+
+def _jobs_section(db: Session) -> ConfigSectionOut:
     s = get_settings()
+    cfg = effective_jobs_config(db)
+    sources = jobs_field_sources(db)
+    concurrency_fields = [
+        ConfigFieldOut(
+            key=key,
+            label=label,
+            value=cfg.get(key, DEFAULT_MAX_RUNNING),
+            source=sources.get(key, "default"),
+            editable_here=True,
+            hint=hint,
+        )
+        for key, label, hint in _JOBS_CONCURRENCY_META
+    ]
     return ConfigSectionOut(
         id="jobs",
         title="任务与日志",
-        description="后台任务队列与日志级别。",
+        description=(
+            "后台任务队列与日志级别。"
+            "批量预标 / 训练可分别限制同时 running 数；超出的任务保持 pending（排队），"
+            "有空位后再开始，不新增状态。"
+        ),
         fields=[
+            *concurrency_fields,
             ConfigFieldOut(
                 key="job_backend",
                 label="任务后端",
@@ -359,9 +400,25 @@ SECTION_BUILDERS = {
     "account": lambda db: _account_section(db),
     "ingest": lambda db: _ingest_section(db),
     "assist": lambda db: _assist_section(db),
-    "jobs": lambda _db: _jobs_section(),
+    "jobs": lambda db: _jobs_section(db),
     "storage": lambda _db: _storage_section(),
 }
+
+
+class JobsConfigOut(BaseModel):
+    values: dict[str, int]
+    sources: dict[str, str]
+
+
+class JobsFieldIn(BaseModel):
+    value: str = ""
+
+
+def _jobs_config_response(db: Session) -> JobsConfigOut:
+    return JobsConfigOut(
+        values=effective_jobs_config(db),
+        sources=jobs_field_sources(db),
+    )
 
 
 @router.get("", response_model=AdminConfigOut)
@@ -451,6 +508,48 @@ def delete_assist_config_field(
     reset_assist_segmentor_cache()
     logger.info("assist_config_field_cleared actor=%s key=%s", actor.id, key)
     return _assist_config_response(db)
+
+
+@router.put("/jobs/{key}", response_model=JobsConfigOut)
+def put_jobs_config_field(
+    key: str,
+    body: JobsFieldIn,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> JobsConfigOut:
+    if key not in JOBS_CONFIG_KEYS:
+        raise ValidationAppError(f"未知配置项：{key}")
+    try:
+        n = normalize_jobs_override_value(key, body.value)
+    except ValueError as e:
+        raise ValidationAppError(str(e)) from e
+    overrides = dict(load_jobs_overrides(db) or {})
+    overrides[key] = n
+    row = _settings_row(db)
+    row.jobs_config = dump_jobs_overrides(overrides)
+    db.commit()
+    logger.info("jobs_config_field_saved actor=%s key=%s value=%s", actor.id, key, n)
+    return _jobs_config_response(db)
+
+
+@router.delete("/jobs/{key}", response_model=JobsConfigOut)
+def delete_jobs_config_field(
+    key: str,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> JobsConfigOut:
+    """删除单键库内覆盖，回退默认并发上限。"""
+    if key not in JOBS_CONFIG_KEYS:
+        raise ValidationAppError(f"未知配置项：{key}")
+    overrides = dict(load_jobs_overrides(db) or {})
+    if key not in overrides:
+        return _jobs_config_response(db)
+    overrides.pop(key, None)
+    row = _settings_row(db)
+    row.jobs_config = dump_jobs_overrides(overrides) if overrides else None
+    db.commit()
+    logger.info("jobs_config_field_cleared actor=%s key=%s", actor.id, key)
+    return _jobs_config_response(db)
 
 
 @router.put("/ingest/allow-roots", response_model=IngestAllowRootsOut)

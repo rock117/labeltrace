@@ -52,6 +52,16 @@ type AssistConfigOut = {
   sources: Record<string, string>
 }
 
+type JobsConfigOut = {
+  values: Record<string, number>
+  sources: Record<string, string>
+}
+
+const JOBS_EDITABLE_KEYS = new Set([
+  'assist_batch_max_running',
+  'model_train_max_running',
+])
+
 const SOURCE_LABEL: Record<string, string> = {
   database: '数据库',
   environment: '环境变量',
@@ -108,6 +118,10 @@ export function ConfigPanel({ sectionId }: Props) {
   )
   const [editingAssistKey, setEditingAssistKey] = useState<string | null>(null)
   const [assistEditValue, setAssistEditValue] = useState('')
+  const [jobsDraft, setJobsDraft] = useState<Record<string, string>>({})
+  const [jobsSources, setJobsSources] = useState<Record<string, string>>({})
+  const [editingJobsKey, setEditingJobsKey] = useState<string | null>(null)
+  const [jobsEditValue, setJobsEditValue] = useState('')
 
   const reload = async () => {
     setLoading(true)
@@ -133,6 +147,19 @@ export function ConfigPanel({ sectionId }: Props) {
         setAssistSources(sources)
         setEditingAssistKey(null)
         setAssistEditValue('')
+      }
+      if (sectionId === 'jobs') {
+        const draft: Record<string, string> = {}
+        const sources: Record<string, string> = {}
+        for (const f of row.fields) {
+          if (!JOBS_EDITABLE_KEYS.has(f.key)) continue
+          draft[f.key] = f.value == null ? '' : String(f.value)
+          sources[f.key] = f.source
+        }
+        setJobsDraft(draft)
+        setJobsSources(sources)
+        setEditingJobsKey(null)
+        setJobsEditValue('')
       }
     } catch (err) {
       logError('admin_config_section_failed', err, { sectionId })
@@ -602,6 +629,196 @@ export function ConfigPanel({ sectionId }: Props) {
                             {is(`assist-del:${f.key}`) ? '…' : '删除'}
                           </button>
                         </div>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )
+  }
+
+  if (sectionId === 'jobs') {
+    const anyBusy = section.fields.some(
+      (f) => is(`jobs-edit:${f.key}`) || is(`jobs-del:${f.key}`),
+    )
+
+    const saveJobsField = (key: string) =>
+      void run(`jobs-edit:${key}`, async () => {
+        try {
+          const out = await api<JobsConfigOut>(
+            `/v1/admin/config/jobs/${encodeURIComponent(key)}`,
+            {
+              method: 'PUT',
+              body: JSON.stringify({ value: jobsEditValue }),
+            },
+          )
+          const draft: Record<string, string> = {}
+          for (const [k, v] of Object.entries(out.values)) {
+            draft[k] = String(v)
+          }
+          setJobsDraft(draft)
+          setJobsSources(out.sources)
+          setEditingJobsKey(null)
+          appToast.success('已更新')
+          await reload()
+        } catch (err) {
+          logError('admin_jobs_field_save_failed', err, { key })
+          appToast.error(formatError(err))
+        }
+      })
+
+    const clearJobsField = (key: string, label: string) =>
+      void run(`jobs-del:${key}`, async () => {
+        const ok = await appConfirm({
+          title: '恢复默认上限',
+          description: `确定将「${label}」恢复为默认 10？`,
+          confirmLabel: '恢复默认',
+        })
+        if (!ok) return
+        try {
+          const out = await api<JobsConfigOut>(
+            `/v1/admin/config/jobs/${encodeURIComponent(key)}`,
+            { method: 'DELETE' },
+          )
+          const draft: Record<string, string> = {}
+          for (const [k, v] of Object.entries(out.values)) {
+            draft[k] = String(v)
+          }
+          setJobsDraft(draft)
+          setJobsSources(out.sources)
+          appToast.success('已恢复默认')
+          await reload()
+        } catch (err) {
+          logError('admin_jobs_field_clear_failed', err, { key })
+          appToast.error(formatError(err))
+        }
+      })
+
+    return (
+      <div className="lt-admin-config">
+        <div className="lt-page-head">
+          <div>
+            <h1>{section.title}</h1>
+            <p>{section.description}</p>
+          </div>
+        </div>
+
+        <div className="lt-table-wrap">
+          <table className="lt-table lt-admin-config-table">
+            <thead>
+              <tr>
+                <th>配置项</th>
+                <th>当前值</th>
+                <th style={{ width: 100 }}>来源</th>
+                <th style={{ width: 160 }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {section.fields.map((f) => {
+                const editable = JOBS_EDITABLE_KEYS.has(f.key)
+                const editing = editingJobsKey === f.key
+                const src = editable
+                  ? (jobsSources[f.key] ?? f.source)
+                  : f.source
+                const display = editable
+                  ? (jobsDraft[f.key] ?? String(f.value ?? ''))
+                  : formatValue(f.value)
+                return (
+                  <tr key={f.key}>
+                    <td>
+                      <div className="lt-admin-config-label">{f.label}</div>
+                      <div className="lt-admin-config-key mono">{f.key}</div>
+                      {f.hint ? (
+                        <div className="lt-admin-config-hint">{f.hint}</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      {editing ? (
+                        <input
+                          className="lt-input"
+                          type="number"
+                          min={1}
+                          max={500}
+                          value={jobsEditValue}
+                          onChange={(e) => setJobsEditValue(e.target.value)}
+                          style={{ width: 120 }}
+                        />
+                      ) : (
+                        <pre
+                          className={
+                            f.secret
+                              ? 'lt-admin-config-value secret'
+                              : 'lt-admin-config-value'
+                          }
+                        >
+                          {display}
+                        </pre>
+                      )}
+                    </td>
+                    <td>
+                      <span className="lt-admin-config-source">
+                        {SOURCE_LABEL[src] ?? src}
+                      </span>
+                    </td>
+                    <td>
+                      {editable ? (
+                        editing ? (
+                          <div className="lt-admin-config-row-actions">
+                            <button
+                              type="button"
+                              className="lt-btn lt-btn-primary"
+                              disabled={anyBusy}
+                              onClick={() => saveJobsField(f.key)}
+                            >
+                              {is(`jobs-edit:${f.key}`) ? '…' : '确定'}
+                            </button>
+                            <button
+                              type="button"
+                              className="lt-btn"
+                              disabled={anyBusy}
+                              onClick={() => setEditingJobsKey(null)}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="lt-admin-config-row-actions">
+                            <button
+                              type="button"
+                              className="lt-btn lt-btn-ghost"
+                              disabled={anyBusy || editingJobsKey != null}
+                              onClick={() => {
+                                setEditingJobsKey(f.key)
+                                setJobsEditValue(display)
+                              }}
+                            >
+                              编辑
+                            </button>
+                            <button
+                              type="button"
+                              className="lt-btn lt-btn-ghost"
+                              disabled={
+                                anyBusy ||
+                                editingJobsKey != null ||
+                                src !== 'database'
+                              }
+                              title={
+                                src !== 'database'
+                                  ? '当前已是默认值'
+                                  : '恢复默认上限 10'
+                              }
+                              onClick={() => void clearJobsField(f.key, f.label)}
+                            >
+                              {is(`jobs-del:${f.key}`) ? '…' : '恢复默认'}
+                            </button>
+                          </div>
+                        )
+                      ) : (
+                        <span className="lt-muted">只读</span>
                       )}
                     </td>
                   </tr>

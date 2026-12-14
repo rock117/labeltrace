@@ -103,18 +103,41 @@ class PgJobBackend(JobBackend):
         try:
             now = datetime.now(timezone.utc)
             lease_until = now + timedelta(seconds=self._lease_sec)
+            # 达并发上限的类型：不抢新的 pending，仍可回收过期 running。
+            # 必须先拿按类型排序的事务 advisory lock，再 count+claim，
+            # 否则多 worker「先数后抢」会短暂超限（TOCTOU）。
+            from app.services.job_concurrency import (
+                LIMITED_JOB_TYPES,
+                acquire_job_limit_locks,
+                job_types_at_capacity,
+            )
+
+            acquire_job_limit_locks(db)
+            blocked = [
+                t for t in job_types_at_capacity(db) if t in LIMITED_JOB_TYPES
+            ]
+            # 仅拼接白名单字面量，避免动态 SQL 注入
+            if blocked:
+                in_list = ", ".join(f"'{t}'" for t in blocked)
+                pending_gate = (
+                    f"(status = 'pending' AND job_type NOT IN ({in_list}))"
+                )
+            else:
+                pending_gate = "status = 'pending'"
             # 回收过期租约 + 抢一条 pending/过期 running
             row = db.execute(
                 text(
-                    """
+                    f"""
                     WITH candidate AS (
                       SELECT id FROM jobs
                       WHERE is_deleted = 0
                         AND status <> 'cancelled'
                         AND (
-                          status = 'pending'
-                          OR (status = 'running' AND lease_until IS NOT NULL
-                              AND lease_until < :now)
+                          {pending_gate}
+                          OR (
+                            status = 'running' AND lease_until IS NOT NULL
+                            AND lease_until < :now
+                          )
                         )
                       ORDER BY created_at
                       FOR UPDATE SKIP LOCKED
@@ -131,7 +154,11 @@ class PgJobBackend(JobBackend):
                     FROM candidate
                     WHERE j.id = candidate.id
                     RETURNING j.id, j.job_type, j.payload, j.attempt,
-                              j.cancel_requested
+                              j.cancel_requested,
+                              (SELECT COUNT(*)::int FROM jobs r
+                               WHERE r.is_deleted = 0
+                                 AND r.status = 'running'
+                                 AND r.job_type = j.job_type) AS running_of_type
                     """
                 ),
                 {
@@ -140,8 +167,8 @@ class PgJobBackend(JobBackend):
                     "lease_until": lease_until,
                 },
             ).mappings().first()
-            db.commit()
             if row is None:
+                db.commit()
                 return False
 
             job_id = row["id"]
@@ -149,6 +176,49 @@ class PgJobBackend(JobBackend):
             payload = dict(row["payload"] or {})
             attempt = row["attempt"]
             cancel_requested = bool(row["cancel_requested"])
+            running_of_type = int(row["running_of_type"] or 0)
+
+            # 二次校验：受限类型若已超限（理论上 advisory lock 下不应发生），
+            # 且本行是从 pending 新抢的，则退回 pending，避免超限执行。
+            from app.services.job_concurrency import max_running_for_type
+
+            limit = max_running_for_type(db, job_type)
+            if limit is not None and running_of_type > limit:
+                # 回收过期 running 时 running_of_type 不增加，不会进这里；
+                # 仅防御 pending 超抢。
+                db.execute(
+                    text(
+                        """
+                        UPDATE jobs
+                        SET status = 'pending',
+                            locked_by = NULL,
+                            lease_until = NULL,
+                            started_at = NULL,
+                            attempt = GREATEST(attempt - 1, 0),
+                            updated_at = :now
+                        WHERE id = :job_id
+                          AND status = 'running'
+                          AND locked_by = :worker_id
+                        """
+                    ),
+                    {
+                        "now": now,
+                        "job_id": job_id,
+                        "worker_id": self._worker_id,
+                    },
+                )
+                db.commit()
+                logger.warning(
+                    "job_claim_reverted_over_limit job_type=%s "
+                    "running=%s limit=%s job_id=%s",
+                    job_type,
+                    running_of_type,
+                    limit,
+                    job_id,
+                )
+                return False
+
+            db.commit()
             tokens = bind_context(job_id=job_id)
             if cancel_requested:
                 logger.info(
@@ -161,10 +231,12 @@ class PgJobBackend(JobBackend):
                 db = None  # type: ignore[assignment]
                 return True
             logger.info(
-                "job_claimed job_type=%s attempt=%s worker_id=%s",
+                "job_claimed job_type=%s attempt=%s worker_id=%s "
+                "running_of_type=%s",
                 job_type,
                 attempt,
                 self._worker_id,
+                running_of_type,
             )
             # 必须先归还 claim 连接，再跑长任务；否则入库/抽帧会占满 QueuePool
             db.close()
