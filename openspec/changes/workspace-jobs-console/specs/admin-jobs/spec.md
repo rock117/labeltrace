@@ -22,7 +22,7 @@
 - **THEN** 403
 
 ### Requirement: 超管取消与重试
-平台超管 MUST 能取消任意 pending/running 任务，并重试 failed/cancelled 任务（新建 job）。非超管 MUST 403。
+平台超管 MUST 能取消任意 pending/paused/running 任务，并重试 failed/cancelled 任务（新建 job）。非超管 MUST 403。
 
 #### Scenario: 超管取消他人任务
 - **WHEN** 超管取消任意项目的 pending 任务
@@ -32,8 +32,19 @@
 - **WHEN** 超管对 failed 且 project_id 为空的任务点重试
 - **THEN** 返回新 job_id；旧行保持 failed
 
+### Requirement: 超管暂停与恢复
+平台超管 MUST 能对可暂停类型的 running 任务请求暂停，并对 paused 任务手动恢复（同一 job 续跑剩余）；MUST NOT 在租约回收后自动续跑可暂停类型。非超管 MUST 403。
+
+#### Scenario: 超管暂停批量预标
+- **WHEN** 超管对 running 的 `assist_batch` 点暂停
+- **THEN** 协作点后 status=paused
+
+#### Scenario: 超管手动恢复
+- **WHEN** 超管对 paused 任务点恢复
+- **THEN** 同一 job 重新入队 pending，续跑剩余项
+
 ### Requirement: 超管任务 UI
-平台后台 MUST 提供「任务」页：全站列表、筛选、取消/重试。非超管无法进入后台。
+平台后台 MUST 提供「任务」页：全站列表、筛选、取消/重试/暂停/恢复。非超管无法进入后台。
 
 #### Scenario: 打开超管任务页
 - **WHEN** 平台超管打开后台「任务」

@@ -41,6 +41,7 @@ class ProjectJobOut(BaseModel):
     created_by: str | None
     created_by_username: str | None = None
     cancel_requested: bool
+    pause_requested: bool = False
     attempt: int
     created_at: datetime
     started_at: datetime | None
@@ -100,6 +101,7 @@ def _out(
             umap.get(job.created_by) if job.created_by else None
         ),
         cancel_requested=bool(job.cancel_requested),
+        pause_requested=bool(getattr(job, "pause_requested", False)),
         attempt=job.attempt,
         created_at=job.created_at,
         started_at=job.started_at,
@@ -137,6 +139,7 @@ def _outs(
                 umap.get(j.created_by) if j.created_by else None
             ),
             cancel_requested=bool(j.cancel_requested),
+            pause_requested=bool(getattr(j, "pause_requested", False)),
             attempt=j.attempt,
             created_at=j.created_at,
             started_at=j.started_at,
@@ -251,6 +254,56 @@ def cancel_project_job(
         job_id,
         user.id,
         job.status,
+    )
+    return _out(db, job, user_id=user.id, membership=membership)
+
+
+@router.post(
+    "/projects/{project_id}/jobs/{job_id}/pause",
+    response_model=ProjectJobOut,
+)
+def pause_project_job(
+    project_id: UUID,
+    job_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    membership: Annotated[Membership, Depends(require_project_role(*ALL_ROLES))],
+    db: Annotated[Session, Depends(get_db)],
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> ProjectJobOut:
+    job = _project_job(db, project_id, job_id)
+    if not can_manage_job(membership, job, user.id):
+        raise ForbiddenError("无权暂停该任务")
+    job = jobs.pause(db, job)
+    logger.info(
+        "project_job_pause project_id=%s job_id=%s user_id=%s",
+        project_id,
+        job_id,
+        user.id,
+    )
+    return _out(db, job, user_id=user.id, membership=membership)
+
+
+@router.post(
+    "/projects/{project_id}/jobs/{job_id}/resume",
+    response_model=ProjectJobOut,
+)
+def resume_project_job(
+    project_id: UUID,
+    job_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    membership: Annotated[Membership, Depends(require_project_role(*ALL_ROLES))],
+    db: Annotated[Session, Depends(get_db)],
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> ProjectJobOut:
+    job = _project_job(db, project_id, job_id)
+    if not can_manage_job(membership, job, user.id):
+        raise ForbiddenError("无权恢复该任务")
+    job = jobs.resume(db, job)
+    logger.info(
+        "project_job_resume project_id=%s job_id=%s user_id=%s",
+        project_id,
+        job_id,
+        user.id,
     )
     return _out(db, job, user_id=user.id, membership=membership)
 

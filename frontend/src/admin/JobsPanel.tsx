@@ -10,6 +10,7 @@ import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import {
   JobDetailModal,
   JOB_TYPE_LABELS,
+  PAUSABLE_JOB_TYPES,
   formatWhen,
   jobDisplayName,
   statusLabel,
@@ -25,9 +26,11 @@ function formatDuration(job: ProjectJob, nowMs: number): string {
   if (Number.isNaN(start)) return '—'
   const end = job.finished_at
     ? new Date(job.finished_at).getTime()
-    : job.status === 'running' || job.cancel_requested
+    : job.status === 'running' || job.cancel_requested || job.pause_requested
       ? nowMs
-      : start
+      : job.status === 'paused' && job.updated_at
+        ? new Date(job.updated_at).getTime()
+        : start
   if (Number.isNaN(end) || end < start) return '—'
   const sec = Math.floor((end - start) / 1000)
   if (sec < 60) return `${sec}s`
@@ -119,10 +122,38 @@ export function JobsPanel() {
     void run(`cancel:${job.id}`, async () => {
       try {
         await api(`/v1/admin/jobs/${job.id}/cancel`, { method: 'POST' })
-        appToast.success('已请求取消')
+        appToast.success(
+          job.status === 'running' ? '已请求取消' : '已取消',
+        )
         await reload(page, true)
       } catch (e) {
         logError('admin_job_cancel_failed', e)
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const onPause = (job: ProjectJob) => {
+    void run(`pause:${job.id}`, async () => {
+      try {
+        await api(`/v1/admin/jobs/${job.id}/pause`, { method: 'POST' })
+        appToast.success('已请求暂停，当前项结束后生效')
+        await reload(page, true)
+      } catch (e) {
+        logError('admin_job_pause_failed', e)
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const onResume = (job: ProjectJob) => {
+    void run(`resume:${job.id}`, async () => {
+      try {
+        await api(`/v1/admin/jobs/${job.id}/resume`, { method: 'POST' })
+        appToast.success('已恢复，将继续剩余项')
+        await reload(0, true)
+      } catch (e) {
+        logError('admin_job_resume_failed', e)
         appToast.error(formatError(e))
       }
     })
@@ -146,7 +177,9 @@ export function JobsPanel() {
       <div className="lt-page-head">
         <div>
           <h1>后台任务</h1>
-          <p>全站异步作业（含无项目归属的历史行）。可查看参数、取消或重试。</p>
+          <p>
+            全站异步作业（含无项目归属的历史行）。可查看参数、取消、暂停/恢复或重试。取消为终态；可暂停类型进程中断后须手动恢复。
+          </p>
         </div>
       </div>
 
@@ -169,6 +202,7 @@ export function JobsPanel() {
               <option value="">全部</option>
               <option value="pending">排队</option>
               <option value="running">进行中</option>
+              <option value="paused">已暂停</option>
               <option value="succeeded">完成</option>
               <option value="failed">失败</option>
               <option value="cancelled">已取消</option>
@@ -242,8 +276,15 @@ export function JobsPanel() {
                 <tbody>
                   {items.map((j) => {
                     const canCancel =
-                      (j.status === 'pending' || j.status === 'running') &&
-                      !j.cancel_requested
+                      j.status === 'pending' ||
+                      j.status === 'paused' ||
+                      (j.status === 'running' && !j.cancel_requested)
+                    const canPause =
+                      j.status === 'running' &&
+                      !j.cancel_requested &&
+                      !j.pause_requested &&
+                      PAUSABLE_JOB_TYPES.has(j.job_type)
+                    const canResume = j.status === 'paused'
                     const canRetry =
                       j.status === 'failed' || j.status === 'cancelled'
                     return (
@@ -261,6 +302,11 @@ export function JobsPanel() {
                         </td>
                         <td>
                           {statusLabel(j.status)}
+                          {j.pause_requested && j.status === 'running' ? (
+                            <div className="lt-muted" style={{ fontSize: '0.8rem' }}>
+                              暂停中…
+                            </div>
+                          ) : null}
                           {j.error_message ? (
                             <div
                               className="lt-muted"
@@ -299,11 +345,34 @@ export function JobsPanel() {
                             >
                               {is(`detail:${j.id}`) ? '加载…' : '详情'}
                             </button>
+                            {canPause ? (
+                              <button
+                                type="button"
+                                className="lt-btn lt-btn-ghost"
+                                disabled={is(`pause:${j.id}`)}
+                                title="当前项结束后暂停；可稍后手动恢复剩余项"
+                                onClick={() => onPause(j)}
+                              >
+                                {is(`pause:${j.id}`) ? '处理中…' : '暂停'}
+                              </button>
+                            ) : null}
+                            {canResume ? (
+                              <button
+                                type="button"
+                                className="lt-btn lt-btn-ghost"
+                                disabled={is(`resume:${j.id}`)}
+                                title="继续跑剩余未完成项（不会自动恢复）"
+                                onClick={() => onResume(j)}
+                              >
+                                {is(`resume:${j.id}`) ? '处理中…' : '恢复'}
+                              </button>
+                            ) : null}
                             {canCancel ? (
                               <button
                                 type="button"
                                 className="lt-btn lt-btn-ghost"
                                 disabled={is(`cancel:${j.id}`)}
+                                title="结束任务，不可再恢复"
                                 onClick={() => onCancel(j)}
                               >
                                 {is(`cancel:${j.id}`) ? '处理中…' : '取消'}

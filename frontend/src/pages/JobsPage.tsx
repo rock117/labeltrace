@@ -11,6 +11,7 @@ import { ListPager } from '../components/ListPager'
 import {
   JobDetailModal,
   JOB_TYPE_LABELS,
+  PAUSABLE_JOB_TYPES,
   formatWhen,
   jobDisplayName,
   statusLabel,
@@ -27,9 +28,11 @@ function formatDuration(job: ProjectJob, nowMs: number): string {
   if (Number.isNaN(start)) return '—'
   const end = job.finished_at
     ? new Date(job.finished_at).getTime()
-    : job.status === 'running' || job.cancel_requested
+    : job.status === 'running' || job.cancel_requested || job.pause_requested
       ? nowMs
-      : start
+      : job.status === 'paused' && job.updated_at
+        ? new Date(job.updated_at).getTime()
+        : start
   if (Number.isNaN(end) || end < start) return '—'
   const sec = Math.floor((end - start) / 1000)
   if (sec < 60) return `${sec}s`
@@ -127,10 +130,44 @@ function JobsInner() {
         await api(`/v1/projects/${projectId}/jobs/${job.id}/cancel`, {
           method: 'POST',
         })
-        appToast.success('已请求取消')
+        appToast.success(
+          job.status === 'running' ? '已请求取消' : '已取消',
+        )
         await reload(page, true)
       } catch (e) {
         logError('project_job_cancel_failed', e)
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const onPause = (job: ProjectJob) => {
+    if (job.can_manage !== true) return
+    void run(`pause:${job.id}`, async () => {
+      try {
+        await api(`/v1/projects/${projectId}/jobs/${job.id}/pause`, {
+          method: 'POST',
+        })
+        appToast.success('已请求暂停，当前项结束后生效')
+        await reload(page, true)
+      } catch (e) {
+        logError('project_job_pause_failed', e)
+        appToast.error(formatError(e))
+      }
+    })
+  }
+
+  const onResume = (job: ProjectJob) => {
+    if (job.can_manage !== true) return
+    void run(`resume:${job.id}`, async () => {
+      try {
+        await api(`/v1/projects/${projectId}/jobs/${job.id}/resume`, {
+          method: 'POST',
+        })
+        appToast.success('已恢复，将继续剩余项')
+        await reload(0, true)
+      } catch (e) {
+        logError('project_job_resume_failed', e)
         appToast.error(formatError(e))
       }
     })
@@ -158,7 +195,7 @@ function JobsInner() {
         <div>
           <h1>后台任务</h1>
           <p>
-            本项目异步作业（导入、导出、抽帧、服务器加载等）。负责人可管理全部；标注员仅可取消/重试自己发起的；访客只读。
+            本项目异步作业（导入、导出、抽帧、批量预标等）。负责人可管理全部；标注员可取消/暂停/恢复/重试自己发起的；访客只读。取消为终态；批量预标等可暂停后手动恢复剩余项。
           </p>
         </div>
       </div>
@@ -182,6 +219,7 @@ function JobsInner() {
               <option value="">全部</option>
               <option value="pending">排队</option>
               <option value="running">进行中</option>
+              <option value="paused">已暂停</option>
               <option value="succeeded">完成</option>
               <option value="failed">失败</option>
               <option value="cancelled">已取消</option>
@@ -246,8 +284,17 @@ function JobsInner() {
                     const manage = j.can_manage === true
                     const canCancel =
                       manage &&
-                      (j.status === 'pending' || j.status === 'running') &&
-                      !j.cancel_requested
+                      (j.status === 'pending' ||
+                        j.status === 'paused' ||
+                        (j.status === 'running' && !j.cancel_requested))
+                    const canPause =
+                      manage &&
+                      j.status === 'running' &&
+                      !j.cancel_requested &&
+                      !j.pause_requested &&
+                      PAUSABLE_JOB_TYPES.has(j.job_type)
+                    const canResume =
+                      manage && j.status === 'paused'
                     const canRetry =
                       manage &&
                       (j.status === 'failed' || j.status === 'cancelled')
@@ -266,6 +313,11 @@ function JobsInner() {
                         </td>
                         <td>
                           {statusLabel(j.status)}
+                          {j.pause_requested && j.status === 'running' ? (
+                            <div className="lt-muted" style={{ fontSize: '0.8rem' }}>
+                              暂停中…
+                            </div>
+                          ) : null}
                           {j.error_message ? (
                             <div
                               className="lt-muted"
@@ -290,11 +342,34 @@ function JobsInner() {
                             >
                               {is(`detail:${j.id}`) ? '加载…' : '详情'}
                             </button>
+                            {canPause ? (
+                              <button
+                                type="button"
+                                className="lt-btn lt-btn-ghost"
+                                disabled={is(`pause:${j.id}`)}
+                                title="当前项结束后暂停；可稍后手动恢复剩余项"
+                                onClick={() => onPause(j)}
+                              >
+                                {is(`pause:${j.id}`) ? '处理中…' : '暂停'}
+                              </button>
+                            ) : null}
+                            {canResume ? (
+                              <button
+                                type="button"
+                                className="lt-btn lt-btn-ghost"
+                                disabled={is(`resume:${j.id}`)}
+                                title="继续跑剩余未完成项（不会自动恢复）"
+                                onClick={() => onResume(j)}
+                              >
+                                {is(`resume:${j.id}`) ? '处理中…' : '恢复'}
+                              </button>
+                            ) : null}
                             {canCancel ? (
                               <button
                                 type="button"
                                 className="lt-btn lt-btn-ghost"
                                 disabled={is(`cancel:${j.id}`)}
+                                title="结束任务，不可再恢复"
                                 onClick={() => onCancel(j)}
                               >
                                 {is(`cancel:${j.id}`) ? '处理中…' : '取消'}

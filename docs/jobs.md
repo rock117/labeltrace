@@ -10,11 +10,12 @@
 - HTTP：`POST /api/v1/jobs` 立即返回 `job_id`；`GET /api/v1/jobs/{id}` 轮询。
 - 失败：`status=failed` + `error_message`，并打 error 日志（含 `job_id` / `job_type`）。
 - 归属：工作区入队写入 `project_id` + `created_by`；成员在侧栏「任务」用
-  `GET/POST /api/v1/projects/{id}/jobs…` 列表、取消、重试（重试=新 job）。
+  `GET/POST /api/v1/projects/{id}/jobs…` 列表、取消、暂停/恢复、重试（重试=新 job）。
   权限：owner 管本项目全部；annotator 仅自己发起的；viewer 只读（以 `can_manage` 为准）。
-- 超管：`/api/v1/admin/jobs…` 全站列表（含无归属）；后台「任务」页可取消/重试任意任务。
-- 取消：pending 立即 `cancelled`；running 置 `cancel_requested`，claim/收尾时落 cancelled。
-- 通知：job 终态且有 `created_by` 时写入 `notifications`；工作区顶栏铃铛可见未读。
+- 超管：`/api/v1/admin/jobs…` 全站列表（含无归属）；后台「任务」页可取消/暂停/恢复/重试。
+- 取消：pending/paused 立即 `cancelled`（终态，不可恢复）；running 置 `cancel_requested`，收尾落 cancelled。
+- 暂停/恢复（`assist_batch` 等）：running 置 `pause_requested` → `paused`；租约过期对可暂停类型也落 `paused`，**不自动续跑**；须点「恢复」同 job 续跑剩余（批量预标按本 job 已写建议跳过）。
+- 通知：job 终态（succeeded/failed/cancelled）且有 `created_by` 时写入 `notifications`；`paused` 不发终态通知。
 
 ## 日后：独立 worker（仍可用 pg）
 

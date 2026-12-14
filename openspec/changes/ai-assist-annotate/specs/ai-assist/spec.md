@@ -58,6 +58,10 @@
 - **WHEN** 当前 `assist_batch` 的 `running` 数已达后台配置的同时运行上限（默认 10）
 - **THEN** 新入队的批量预标任务状态为 `pending`（排队），不新增其它状态；有空位后再变为 `running`
 
+#### Scenario: 批量预标可暂停并手动恢复剩余
+- **WHEN** 用户对 running 的批量预标点「暂停」，或 worker 进程挂掉导致租约过期
+- **THEN** status=paused（取消则为 cancelled 终态）；MUST NOT 自动续跑；用户点「恢复」后同一 job 跳过已写出建议的素材，继续剩余张
+
 #### Scenario: 全部成员且不限制张数
 - **WHEN** 用户选择范围「全部」、张数「不限制」并提交且数据集有成员
 - **THEN** 入队任务覆盖该数据集全部成员（不因默认 40 张截断）；`maxAssets` 省略

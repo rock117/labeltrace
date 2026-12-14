@@ -46,6 +46,7 @@ class AdminJobOut(BaseModel):
     created_by: str | None
     created_by_username: str | None = None
     cancel_requested: bool
+    pause_requested: bool = False
     attempt: int
     created_at: datetime
     started_at: datetime | None
@@ -99,6 +100,7 @@ def _out(
         created_by=job.created_by,
         created_by_username=created_by_username,
         cancel_requested=bool(job.cancel_requested),
+        pause_requested=bool(getattr(job, "pause_requested", False)),
         attempt=job.attempt,
         created_at=job.created_at,
         started_at=job.started_at,
@@ -226,6 +228,52 @@ def cancel_admin_job(
     job = jobs.cancel(db, job)
     logger.info(
         "admin_job_cancel job_id=%s actor=%s status=%s",
+        job_id,
+        actor.id,
+        job.status,
+    )
+    pmap, umap = _labels_for_jobs(db, [job])
+    return _out(
+        job,
+        project_name=pmap.get(str(job.project_id)) if job.project_id else None,
+        created_by_username=umap.get(job.created_by) if job.created_by else None,
+    )
+
+
+@router.post("/{job_id}/pause", response_model=AdminJobOut)
+def pause_admin_job(
+    job_id: UUID,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> AdminJobOut:
+    job = _get_job(db, job_id)
+    job = jobs.pause(db, job)
+    logger.info(
+        "admin_job_pause job_id=%s actor=%s status=%s",
+        job_id,
+        actor.id,
+        job.status,
+    )
+    pmap, umap = _labels_for_jobs(db, [job])
+    return _out(
+        job,
+        project_name=pmap.get(str(job.project_id)) if job.project_id else None,
+        created_by_username=umap.get(job.created_by) if job.created_by else None,
+    )
+
+
+@router.post("/{job_id}/resume", response_model=AdminJobOut)
+def resume_admin_job(
+    job_id: UUID,
+    actor: Annotated[CurrentUser, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> AdminJobOut:
+    job = _get_job(db, job_id)
+    job = jobs.resume(db, job)
+    logger.info(
+        "admin_job_resume job_id=%s actor=%s status=%s",
         job_id,
         actor.id,
         job.status,

@@ -67,6 +67,18 @@ def job_cancel_requested(db: Session, job_id: UUID) -> bool:
     return bool(job.cancel_requested)
 
 
+def job_pause_requested(db: Session, job_id: UUID) -> bool:
+    """Handler 协作点：是否应尽快收尾为 paused（取消优先）。"""
+    job = db.get(Job, job_id)
+    if job is None:
+        return False
+    if job.cancel_requested or job.status == "cancelled":
+        return False
+    if job.status == "paused":
+        return True
+    return bool(job.pause_requested)
+
+
 class JobService:
     def __init__(self, backend: JobBackend | None = None) -> None:
         self._backend = backend or get_job_backend()
@@ -93,6 +105,7 @@ class JobService:
             project_id=project_id,
             created_by=created_by,
             cancel_requested=False,
+            pause_requested=False,
         )
         db.add(job)
         db.commit()
@@ -114,17 +127,19 @@ class JobService:
         return db.get(Job, job_id)
 
     def cancel(self, db: Session, job: Job) -> Job:
-        """pending → cancelled；running → cancel_requested。"""
+        """pending/paused → cancelled；running → cancel_requested（终态，不可恢复）。"""
         now = datetime.now(timezone.utc)
-        if job.status == "pending":
+        if job.status in ("pending", "paused"):
+            status_was = job.status
             job.status = "cancelled"
             job.finished_at = now
             job.locked_by = None
             job.lease_until = None
             job.cancel_requested = False
+            job.pause_requested = False
             db.commit()
             db.refresh(job)
-            logger.info("job_cancelled_pending job_id=%s", job.id)
+            logger.info("job_cancelled status_was=%s job_id=%s", status_was, job.id)
             from app.services.notifications import notify_job_terminal
 
             notify_job_terminal(db, job)
@@ -132,6 +147,7 @@ class JobService:
             return job
         if job.status == "running":
             job.cancel_requested = True
+            job.pause_requested = False
             db.commit()
             db.refresh(job)
             logger.info("job_cancel_requested job_id=%s", job.id)
@@ -145,6 +161,55 @@ class JobService:
             details={"status": job.status},
         )
 
+    def pause(self, db: Session, job: Job) -> Job:
+        """running → pause_requested；可暂停类型在条目间隙收尾为 paused。"""
+        from app.jobs.pause import PAUSABLE_JOB_TYPES
+
+        if job.job_type not in PAUSABLE_JOB_TYPES:
+            raise ConflictError(
+                "该任务类型不支持暂停",
+                details={"job_type": job.job_type},
+            )
+        if job.status != "running":
+            raise ConflictError(
+                f"仅进行中的任务可暂停（当前 {job.status}）",
+                details={"status": job.status},
+            )
+        if job.cancel_requested:
+            raise ConflictError("任务已在取消中，无法暂停")
+        job.pause_requested = True
+        db.commit()
+        db.refresh(job)
+        logger.info("job_pause_requested job_id=%s job_type=%s", job.id, job.job_type)
+        return job
+
+    def resume(self, db: Session, job: Job) -> Job:
+        """paused → pending，同一 job 续跑剩余项；须手动调用，不自动恢复。"""
+        from app.jobs.pause import PAUSABLE_JOB_TYPES
+
+        if job.job_type not in PAUSABLE_JOB_TYPES:
+            raise ConflictError(
+                "该任务类型不支持恢复",
+                details={"job_type": job.job_type},
+            )
+        if job.status != "paused":
+            raise ConflictError(
+                f"仅已暂停的任务可恢复（当前 {job.status}）",
+                details={"status": job.status},
+            )
+        job.status = "pending"
+        job.pause_requested = False
+        job.cancel_requested = False
+        job.locked_by = None
+        job.lease_until = None
+        job.finished_at = None
+        job.error_message = None
+        db.commit()
+        db.refresh(job)
+        logger.info("job_resumed_to_pending job_id=%s job_type=%s", job.id, job.job_type)
+        self._backend.enqueue(job.id, job.job_type, dict(job.payload or {}))
+        return job
+
     def retry(
         self,
         db: Session,
@@ -155,11 +220,12 @@ class JobService:
     ) -> Job:
         """对 failed/cancelled 新建一条同 type/payload/project 的任务。
 
-        工作区路径默认拒绝无 project_id；超管可 allow_orphan=True。
+        paused 请用 resume（同一任务续跑）；工作区路径默认拒绝无 project_id；
+        超管可 allow_orphan=True。
         """
         if job.status not in ("failed", "cancelled"):
             raise ConflictError(
-                "仅 failed / cancelled 任务可重试",
+                "仅 failed / cancelled 任务可重试；已暂停请用「恢复」",
                 details={"status": job.status},
             )
         if job.project_id is None and not allow_orphan:

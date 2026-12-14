@@ -20,7 +20,8 @@ _TABLE = (
     "指向本表，ON DELETE SET NULL。"
     "project_id / created_by 为工作区归属（逻辑对应 projects / users，无数据库外键）；"
     "name 为任务显示名（入队默认类型中文名，可覆盖）；"
-    "cancel_requested 供 running 协作取消。"
+    "cancel_requested / pause_requested 供 running 协作取消/暂停；"
+    "paused 需手动恢复，进程挂掉（租约过期）对可恢复类型落 paused 不自动续跑。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 
@@ -51,7 +52,10 @@ class Job(SoftDeleteMixin, Base):
         nullable=False,
         default="pending",
         index=True,
-        comment="pending | running | succeeded | failed | cancelled；索引",
+        comment=(
+            "pending | running | paused | succeeded | failed | cancelled；索引。"
+            "paused 可手动恢复续跑剩余；cancelled 为终态不可恢复"
+        ),
     )
     payload: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, comment="入队参数"
@@ -94,6 +98,16 @@ class Job(SoftDeleteMixin, Base):
         default=False,
         server_default=text("false"),
         comment="running 时协作取消请求；pending 取消直接写 status=cancelled",
+    )
+    pause_requested: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+        comment=(
+            "running 时协作暂停请求；handler 在条目间隙收尾为 paused；"
+            "与 cancel_requested 互斥时优先取消"
+        ),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

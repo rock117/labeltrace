@@ -84,6 +84,12 @@ export function downloadProgressDetail(job: ProjectJob): string | null {
 
 export function progressText(job: ProjectJob): string {
   if (job.cancel_requested && job.status === 'running') return '取消中…'
+  if (job.pause_requested && job.status === 'running') return '暂停中…'
+  if (job.status === 'paused') {
+    const detail =
+      batchProgressDetail(job) || downloadProgressDetail(job)
+    return detail ? `已暂停 · ${detail}` : '已暂停'
+  }
 
   const detail =
     batchProgressDetail(job) || downloadProgressDetail(job)

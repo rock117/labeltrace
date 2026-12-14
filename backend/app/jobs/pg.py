@@ -124,14 +124,15 @@ class PgJobBackend(JobBackend):
                 )
             else:
                 pending_gate = "status = 'pending'"
-            # 回收过期租约 + 抢一条 pending/过期 running
+            # 回收过期租约 + 抢一条 pending/过期 running（不含 paused）
             row = db.execute(
                 text(
                     f"""
                     WITH candidate AS (
-                      SELECT id FROM jobs
+                      SELECT id, status AS prev_status FROM jobs
                       WHERE is_deleted = 0
                         AND status <> 'cancelled'
+                        AND status <> 'paused'
                         AND (
                           {pending_gate}
                           OR (
@@ -154,7 +155,8 @@ class PgJobBackend(JobBackend):
                     FROM candidate
                     WHERE j.id = candidate.id
                     RETURNING j.id, j.job_type, j.payload, j.attempt,
-                              j.cancel_requested,
+                              j.cancel_requested, j.pause_requested,
+                              candidate.prev_status,
                               (SELECT COUNT(*)::int FROM jobs r
                                WHERE r.is_deleted = 0
                                  AND r.status = 'running'
@@ -176,6 +178,8 @@ class PgJobBackend(JobBackend):
             payload = dict(row["payload"] or {})
             attempt = row["attempt"]
             cancel_requested = bool(row["cancel_requested"])
+            pause_requested = bool(row["pause_requested"])
+            prev_status = str(row["prev_status"] or "")
             running_of_type = int(row["running_of_type"] or 0)
 
             # 二次校验：受限类型若已超限（理论上 advisory lock 下不应发生），
@@ -183,9 +187,11 @@ class PgJobBackend(JobBackend):
             from app.services.job_concurrency import max_running_for_type
 
             limit = max_running_for_type(db, job_type)
-            if limit is not None and running_of_type > limit:
-                # 回收过期 running 时 running_of_type 不增加，不会进这里；
-                # 仅防御 pending 超抢。
+            if (
+                limit is not None
+                and running_of_type > limit
+                and prev_status == "pending"
+            ):
                 db.execute(
                     text(
                         """
@@ -218,6 +224,31 @@ class PgJobBackend(JobBackend):
                 )
                 return False
 
+            from app.jobs.pause import PAUSABLE_JOB_TYPES
+
+            # 可暂停类型：租约过期回收 → 落 paused，不自动续跑（须手动恢复）
+            if (
+                prev_status == "running"
+                and job_type in PAUSABLE_JOB_TYPES
+                and not cancel_requested
+            ):
+                self._mark_paused(
+                    db,
+                    job_id,
+                    result_patch={
+                        "phase": "paused",
+                        "pause_reason": "worker_lease_expired",
+                        "message": "进程中断，已暂停；请手动恢复以继续剩余项",
+                    },
+                )
+                db.commit()
+                logger.info(
+                    "job_paused_after_lease_expire job_type=%s job_id=%s",
+                    job_type,
+                    job_id,
+                )
+                return True
+
             db.commit()
             tokens = bind_context(job_id=job_id)
             if cancel_requested:
@@ -227,6 +258,24 @@ class PgJobBackend(JobBackend):
                     attempt,
                 )
                 self._mark_cancelled(db, job_id)
+                db.close()
+                db = None  # type: ignore[assignment]
+                return True
+            if pause_requested and job_type in PAUSABLE_JOB_TYPES:
+                logger.info(
+                    "job_claim_pause_finalize job_type=%s attempt=%s",
+                    job_type,
+                    attempt,
+                )
+                self._mark_paused(
+                    db,
+                    job_id,
+                    result_patch={
+                        "phase": "paused",
+                        "pause_reason": "pause_requested",
+                        "message": "已暂停；请手动恢复以继续剩余项",
+                    },
+                )
                 db.close()
                 db = None  # type: ignore[assignment]
                 return True
@@ -256,6 +305,8 @@ class PgJobBackend(JobBackend):
     def _execute(
         self, job_id: UUID, job_type: str, payload: dict[str, Any]
     ) -> None:
+        from app.jobs.pause import JobPaused
+
         handler = get_handler(job_type)
         db = SessionLocal()
         try:
@@ -273,17 +324,26 @@ class PgJobBackend(JobBackend):
                 self._mark_cancelled(db, job_id)
                 logger.info("job_cancelled_after_run job_type=%s", job_type)
                 return
+            if job.pause_requested or job.status == "paused":
+                self._mark_paused(db, job_id, result_patch=result or {})
+                logger.info("job_paused_after_run job_type=%s", job_type)
+                return
             job.status = "succeeded"
             job.progress = 1.0
             job.result = result or {}
             job.finished_at = datetime.now(timezone.utc)
             job.locked_by = None
             job.lease_until = None
+            job.pause_requested = False
             db.commit()
             logger.info("job_succeeded job_type=%s", job_type)
             from app.services.notifications import notify_job_terminal
 
             notify_job_terminal(db, job)
+        except JobPaused as paused:
+            db.rollback()
+            self._mark_paused(db, job_id, result_patch=paused.result)
+            logger.info("job_paused_by_handler job_type=%s", job_type)
         except Exception as exc:
             logger.exception("job_failed job_type=%s", job_type)
             db.rollback()
@@ -293,9 +353,37 @@ class PgJobBackend(JobBackend):
             ):
                 self._mark_cancelled(db, job_id)
                 return
+            if job is not None and job.pause_requested:
+                self._mark_paused(db, job_id)
+                return
             self._mark_failed(db, job_id, str(exc))
         finally:
             db.close()
+
+    def _mark_paused(
+        self,
+        db: Any,
+        job_id: UUID,
+        *,
+        result_patch: dict[str, Any] | None = None,
+    ) -> None:
+        job = db.get(Job, job_id)
+        if job is None:
+            logger.error("job_mark_paused_missing job_id=%s", job_id)
+            return
+        job.status = "paused"
+        job.pause_requested = False
+        job.cancel_requested = False
+        job.locked_by = None
+        job.lease_until = None
+        job.finished_at = None
+        if result_patch:
+            base = dict(job.result or {}) if isinstance(job.result, dict) else {}
+            base.update(result_patch)
+            if "phase" not in base:
+                base["phase"] = "paused"
+            job.result = base
+        db.commit()
 
     def _mark_cancelled(self, db: Any, job_id: UUID) -> None:
         job = db.get(Job, job_id)
@@ -304,6 +392,7 @@ class PgJobBackend(JobBackend):
             return
         job.status = "cancelled"
         job.cancel_requested = False
+        job.pause_requested = False
         job.finished_at = datetime.now(timezone.utc)
         job.locked_by = None
         job.lease_until = None

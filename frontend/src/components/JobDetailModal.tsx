@@ -25,9 +25,13 @@ function jobDisplayName(job: ProjectJob): string {
   return n || typeLabel(job.job_type)
 }
 
+/** 与后端 PAUSABLE_JOB_TYPES 对齐：可暂停并手动恢复续跑 */
+export const PAUSABLE_JOB_TYPES = new Set(['assist_batch', 'model_train'])
+
 function statusLabel(s: string): string {
   if (s === 'pending') return '排队'
   if (s === 'running') return '进行中'
+  if (s === 'paused') return '已暂停'
   if (s === 'succeeded') return '完成'
   if (s === 'failed') return '失败'
   if (s === 'cancelled') return '已取消'
@@ -165,6 +169,7 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
             <dd style={{ margin: 0 }}>
               {statusLabel(job.status)}
               {job.cancel_requested ? ' · 取消中' : ''}
+              {job.pause_requested && !job.cancel_requested ? ' · 暂停中' : ''}
             </dd>
             <dt className="lt-muted">进度</dt>
             <dd style={{ margin: 0, wordBreak: 'break-word' }}>

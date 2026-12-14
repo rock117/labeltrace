@@ -23,7 +23,8 @@ from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import SessionLocal
 from app.db.soft_delete import mark_deleted
-from app.jobs.service import job_cancel_requested
+from app.jobs.pause import JobPaused
+from app.jobs.service import job_cancel_requested, job_pause_requested
 from app.models.annotation import Annotation
 from app.models.asset import Asset
 from app.models.assist_suggestion import AssistSuggestion
@@ -54,6 +55,20 @@ def _touch_assist_batch_job(
         db.commit()
     finally:
         db.close()
+
+
+def _assist_batch_done_asset_ids(
+    db: Session, *, dataset_id: UUID, job_id: UUID
+) -> set[UUID]:
+    """本任务已成功写出建议的素材（用于暂停/崩溃后手动恢复跳过）。"""
+    rows = db.scalars(
+        select(AssistSuggestion.asset_id).where(
+            AssistSuggestion.dataset_id == dataset_id,
+            AssistSuggestion.job_id == job_id,
+            AssistSuggestion.is_deleted == 0,
+        )
+    ).all()
+    return {UUID(str(a)) for a in rows}
 
 
 def _decode_bgr(raw: bytes) -> np.ndarray:
@@ -566,6 +581,7 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
     total = len(asset_ids)
     done = 0
     failed = 0
+    skipped = 0
     dataset_name = str(payload.get("dataset_name") or "").strip() or None
     if not dataset_name:
         db = SessionLocal()
@@ -575,11 +591,25 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
         finally:
             db.close()
 
+    # 手动恢复 / 同 job 续跑：跳过本 job 已写出建议的素材
+    db = SessionLocal()
+    try:
+        already = _assist_batch_done_asset_ids(
+            db, dataset_id=dataset_id, job_id=job_id
+        )
+    finally:
+        db.close()
+    skipped = len(already)
+    done = skipped
+
     def _snapshot(*, phase: str = "running") -> dict[str, Any]:
         processed = done + failed
+        # done 含跳过的已成功项；展示「已处理/总数」
         msg = f"已完成 {processed}/{total}" + (
             f"（失败 {failed}）" if failed else ""
         )
+        if skipped and phase in ("running", "paused"):
+            msg = f"{msg} · 已跳过 {skipped}"
         if dataset_name:
             msg = f"「{dataset_name}」· {msg}"
         return {
@@ -588,18 +618,27 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
             "dataset_name": dataset_name,
             "done": done,
             "failed": failed,
+            "skipped": skipped,
             "processed": processed,
             "total": total,
             "message": msg,
         }
 
-    _touch_assist_batch_job(job_id, progress=0.0, result=_snapshot())
+    _touch_assist_batch_job(
+        job_id,
+        progress=(done / total) if total else 0.0,
+        result=_snapshot(),
+    )
 
     for aid in asset_ids:
+        if aid in already:
+            continue
         db = SessionLocal()
         try:
             if job_cancel_requested(db, job_id):
                 raise ConflictError("任务已取消")
+            if job_pause_requested(db, job_id):
+                raise JobPaused(_snapshot(phase="paused"))
         finally:
             db.close()
         try:
@@ -628,7 +667,10 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
             finally:
                 db.close()
             done += 1
+            already.add(aid)
         except ConflictError:
+            raise
+        except JobPaused:
             raise
         except Exception:
             failed += 1
@@ -641,4 +683,13 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
             progress=(processed / total) if total else 1.0,
             result=_snapshot(),
         )
+        # 本张结束后再查一次暂停（协作点）
+        db = SessionLocal()
+        try:
+            if job_cancel_requested(db, job_id):
+                raise ConflictError("任务已取消")
+            if job_pause_requested(db, job_id):
+                raise JobPaused(_snapshot(phase="paused"))
+        finally:
+            db.close()
     return _snapshot(phase="done")

@@ -628,6 +628,8 @@ export type ProjectJob = {
   created_by: string | null
   created_by_username?: string | null
   cancel_requested: boolean
+  /** running 时协作暂停；收尾后 status=paused */
+  pause_requested?: boolean
   attempt: number
   created_at: string
   started_at: string | null
