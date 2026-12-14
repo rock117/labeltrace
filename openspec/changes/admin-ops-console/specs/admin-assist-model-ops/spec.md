@@ -59,7 +59,7 @@
 - **THEN** 系统登记 `source=ml_model` 的目录项且标注台可选（slug 可自动生成）；列表 MUST 来自项目 `ml_models`，MUST NOT 与运维 ENV 权重混列为同一来源
 
 ### Requirement: 官方预设一键安装
-平台超管 MUST 能从服务端维护的官方预设列表浏览 X-AnyLabeling 同源模型动物园（固定有界 JSON，按 `provider` 分组；含 `runnable` 标记）。对 **runnable** 项 MUST 能入队后台任务（`job_type=assist_preset_install`，`mode=install`）下载权重并登记为启用的辅助模型目录项（`source=preset`）；任务成功后标注台 MUST 可选用（enabled=true）。对尚未接入推理的项 MUST 仍展示下载 URL，并 MUST 支持入队仅下载（`mode=download`）或复制地址；MUST NOT 将其登记为可跑目录项。重复安装同 slug MUST 在入队前拒绝。下载为长 IO，MUST 由 Job worker 执行且不跨长 IO 持有 HTTP Depends 会话；进度 MUST 可在后台「任务」查看，并可取消（文件间隙与下载分块协作取消）。下载进行中 job.result MUST 尽量提供可读字节进度（已下载 / 总大小若可知、当前文件名）；总大小未知时仍 MUST 上报已下载字节，MUST NOT 假装有精确总长。
+平台超管 MUST 能从服务端维护的官方预设列表浏览 X-AnyLabeling 同源模型动物园（固定有界 JSON，按 `provider` 分组；含 `runnable` 标记）。对 **runnable** 项 MUST 能入队后台任务（`job_type=assist_preset_install`，`mode=install`）下载权重并登记为启用的辅助模型目录项（`source=preset`）；任务成功后标注台 MUST 可选用（enabled=true）。对尚未接入推理的项 MUST 仍展示下载 URL，并 MUST 支持入队仅下载（`mode=download`）或复制地址；MUST NOT 将其登记为可跑目录项。重复安装同 slug MUST 在入队前拒绝。下载为长 IO，MUST 由 Job worker 执行且不跨长 IO 持有 HTTP Depends 会话；进度 MUST 可在后台「任务」查看，并可取消（文件间隙与下载分块协作取消）。下载进行中 job.result MUST 尽量提供可读字节进度（已下载 / 总大小若可知、当前文件名）；总大小未知时仍 MUST 上报已下载字节，MUST NOT 假装有精确总长。入队 payload 与进行中/完成 result MUST 带 `download_urls`（filename + url）；任务详情 UI MUST 单独展示「下载地址」列表（可点开外链），不得只埋在 JSON 原文里才看得见。
 
 #### Scenario: 下载并启用后可选用
 - **WHEN** 超管对未安装且 runnable 的官方预设点击安装（下载并启用）
@@ -68,6 +68,14 @@
 #### Scenario: 下载任务可见字节进度
 - **WHEN** 官方预设下载任务正在拉取且服务端能获知 Content-Length
 - **THEN** 任务进度含百分比，且结果摘要可见已下载与总大小（或等价可读文案）以及下载速度
+
+#### Scenario: 任务详情可见下载地址
+- **WHEN** 超管打开 `assist_preset_install` 任务详情（排队中、进行中或已完成）
+- **THEN** 详情中单独列出各权重文件名与完整下载 URL（来自 payload / result 的 `download_urls`；若入队时未写入则按 slug 从官方预设补全）
+
+#### Scenario: 重试后详情仍可见下载地址
+- **WHEN** 超管对失败或已取消的官方模型下载任务点击重试
+- **THEN** 新任务 payload 含 `download_urls`（可从原 payload/result 或预设 slug 补全）；打开新任务详情仍可见下载地址
 
 #### Scenario: 未接入推理不可启用
 - **WHEN** 超管对 runnable=false 的预设请求安装登记

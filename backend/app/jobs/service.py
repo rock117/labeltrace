@@ -158,10 +158,17 @@ class JobService:
             )
         if job.project_id is None and not allow_orphan:
             raise ConflictError("无项目归属的任务不可在工作区重试")
+        payload = dict(job.payload or {})
+        if job.job_type == "assist_preset_install":
+            from app.services.assist_presets import enrich_assist_preset_job_payload
+
+            payload = enrich_assist_preset_job_payload(
+                payload, result=job.result if isinstance(job.result, dict) else None
+            )
         return self.enqueue(
             db,
             job.job_type,
-            dict(job.payload or {}),
+            payload,
             project_id=job.project_id,
             created_by=created_by,
         )

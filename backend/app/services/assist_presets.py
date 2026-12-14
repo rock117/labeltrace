@@ -287,6 +287,79 @@ def _materialize_blob_weights(
     return out_names
 
 
+def _download_url_entries(files: list[PresetFile]) -> list[dict[str, str]]:
+    """任务详情展示用：文件名 + 下载 URL。"""
+    return [
+        {"filename": f.filename, "url": f.url}
+        for f in files
+        if (f.url or "").strip()
+    ]
+
+
+def _coerce_download_url_entries(raw: Any) -> list[dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        filename = str(item.get("filename") or "").strip() or (
+            url.rsplit("/", 1)[-1] or url
+        )
+        out.append({"filename": filename, "url": url})
+    return out
+
+
+def resolve_assist_preset_download_urls(
+    payload: dict[str, Any] | None,
+    result: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """从 payload / result / 预设 slug 解析权重下载地址（详情与重试补全用）。"""
+    for bag in (result, payload):
+        if not isinstance(bag, dict):
+            continue
+        found = _coerce_download_url_entries(bag.get("download_urls"))
+        if found:
+            return found
+        current_url = str(bag.get("current_url") or "").strip()
+        if current_url:
+            current = str(bag.get("current") or "").strip() or (
+                current_url.rsplit("/", 1)[-1] or current_url
+            )
+            return [{"filename": current, "url": current_url}]
+
+    slug = ""
+    if isinstance(payload, dict):
+        slug = str(payload.get("slug") or "").strip()
+    if not slug and isinstance(result, dict):
+        slug = str(result.get("slug") or "").strip()
+    if slug:
+        preset = get_preset(slug)
+        if preset is not None:
+            return _download_url_entries(direct_download_files(preset))
+    return []
+
+
+def enrich_assist_preset_job_payload(
+    payload: dict[str, Any] | None,
+    *,
+    result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """返回带 download_urls 的 payload 副本（不写库）。"""
+    out = dict(payload or {})
+    if _coerce_download_url_entries(out.get("download_urls")):
+        return out
+    urls = resolve_assist_preset_download_urls(out, result)
+    if urls:
+        out["download_urls"] = urls
+    return out
+
+
 def _download_file_list(
     job_id: UUID,
     *,
@@ -297,6 +370,7 @@ def _download_file_list(
     """按文件下载；job.result 含字节进度（大小 / 已下）。DB 仅短会话更新。"""
     total = len(files)
     downloaded: list[str] = []
+    url_entries = _download_url_entries(files)
     # 开局探测各文件 Content-Length（失败则为 None）
     sizes: list[int | None] = []
     for f in files:
@@ -313,6 +387,8 @@ def _download_file_list(
                     "slug": slug,
                     "phase": "probe",
                     "current": f.filename,
+                    "current_url": f.url,
+                    "download_urls": url_entries,
                     "done": 0,
                     "total": total,
                     "message": f"探测大小：{f.filename}",
@@ -341,6 +417,8 @@ def _download_file_list(
                     "slug": slug,
                     "phase": "download",
                     "current": f.filename,
+                    "current_url": f.url,
+                    "download_urls": url_entries,
                     "done": i,
                     "total": total,
                     "file_downloaded_bytes": 0,
@@ -379,6 +457,7 @@ def _download_file_list(
             _i: int = i,
             _before: int = bytes_before,
             _fname: str = f.filename,
+            _furl: str = f.url,
         ) -> None:
             now = time.monotonic()
             dt_win = now - float(speed_state["mark_t"])
@@ -420,6 +499,8 @@ def _download_file_list(
                         "slug": slug,
                         "phase": "download",
                         "current": _fname,
+                        "current_url": _furl,
+                        "download_urls": url_entries,
                         "done": _i,
                         "total": total,
                         "file_downloaded_bytes": got,
@@ -521,6 +602,7 @@ def run_assist_preset_job(job_id: UUID, payload: dict[str, Any]) -> dict[str, An
             "mode": mode,
             "slug": slug,
             "downloaded": downloaded,
+            "download_urls": _download_url_entries(targets) if targets else [],
             "files_ready": True,
             "assist_model_id": str(mid),
             "display_name": display,
@@ -563,6 +645,7 @@ def run_assist_preset_job(job_id: UUID, payload: dict[str, Any]) -> dict[str, An
                     "slug": preset.slug,
                     "phase": "register",
                     "downloaded": downloaded,
+                    "download_urls": _download_url_entries(direct),
                     "total": len(direct),
                 },
             )
@@ -575,6 +658,7 @@ def run_assist_preset_job(job_id: UUID, payload: dict[str, Any]) -> dict[str, An
         "mode": mode,
         "slug": preset.slug,
         "downloaded": downloaded,
+        "download_urls": _download_url_entries(direct),
         "files_ready": True,
         "assist_model_id": assist_model_id,
         "display_name": preset.display_name,

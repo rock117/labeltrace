@@ -43,6 +43,52 @@ function prettyJson(v: unknown): string {
   }
 }
 
+function asRecord(v: unknown): Record<string, unknown> | null {
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    return v as Record<string, unknown>
+  }
+  return null
+}
+
+type DownloadUrlEntry = { filename: string; url: string }
+
+/** 从 payload / result 取出模型下载地址列表。 */
+function extractDownloadUrls(job: ProjectJob): DownloadUrlEntry[] {
+  const buckets = [asRecord(job.result), asRecord(job.payload)]
+  const out: DownloadUrlEntry[] = []
+  const seen = new Set<string>()
+
+  for (const bag of buckets) {
+    if (!bag) continue
+    const list = bag.download_urls
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue
+        const row = item as Record<string, unknown>
+        const url = typeof row.url === 'string' ? row.url.trim() : ''
+        if (!url || seen.has(url)) continue
+        seen.add(url)
+        const filename =
+          typeof row.filename === 'string' && row.filename.trim()
+            ? row.filename.trim()
+            : url.split('/').pop() || url
+        out.push({ filename, url })
+      }
+    }
+    const currentUrl =
+      typeof bag.current_url === 'string' ? bag.current_url.trim() : ''
+    if (currentUrl && !seen.has(currentUrl)) {
+      seen.add(currentUrl)
+      const current =
+        typeof bag.current === 'string' && bag.current.trim()
+          ? bag.current.trim()
+          : currentUrl.split('/').pop() || currentUrl
+      out.push({ filename: current, url: currentUrl })
+    }
+  }
+  return out
+}
+
 type Props = {
   open: boolean
   job: ProjectJob | null
@@ -51,6 +97,7 @@ type Props = {
 }
 
 export function JobDetailModal({ open, job, loading, onClose }: Props) {
+  const downloadUrls = job ? extractDownloadUrls(job) : []
   return (
     <Modal
       open={open}
@@ -123,6 +170,37 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
             <dt className="lt-muted">结束</dt>
             <dd style={{ margin: 0 }}>{formatWhen(job.finished_at)}</dd>
           </dl>
+
+          {downloadUrls.length > 0 ? (
+            <div>
+              <div className="lt-muted" style={{ marginBottom: 4 }}>
+                下载地址
+              </div>
+              <ul
+                style={{
+                  margin: 0,
+                  padding: '0.6rem 0.75rem',
+                  listStyle: 'none',
+                  background: 'var(--lt-surface-2, rgba(0,0,0,0.04))',
+                  borderRadius: 6,
+                  fontSize: '0.82rem',
+                  display: 'grid',
+                  gap: '0.55rem',
+                }}
+              >
+                {downloadUrls.map((u) => (
+                  <li key={u.url} style={{ wordBreak: 'break-all' }}>
+                    <div style={{ fontWeight: 600, marginBottom: 2 }}>
+                      {u.filename}
+                    </div>
+                    <a href={u.url} target="_blank" rel="noreferrer">
+                      {u.url}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {job.error_message ? (
             <div>

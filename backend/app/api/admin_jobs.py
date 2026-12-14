@@ -63,6 +63,19 @@ class AdminJobsPage(BaseModel):
     offset: int
 
 
+def _payload_for_out(job: Job, *, include_payload: bool) -> dict[str, Any] | None:
+    if not include_payload:
+        return None
+    payload = dict(job.payload or {})
+    if job.job_type == "assist_preset_install":
+        from app.services.assist_presets import enrich_assist_preset_job_payload
+
+        payload = enrich_assist_preset_job_payload(
+            payload, result=job.result if isinstance(job.result, dict) else None
+        )
+    return payload
+
+
 def _out(
     job: Job,
     *,
@@ -87,7 +100,7 @@ def _out(
         finished_at=job.finished_at,
         updated_at=job.updated_at,
         result=job.result,
-        payload=dict(job.payload or {}) if include_payload else None,
+        payload=_payload_for_out(job, include_payload=include_payload),
     )
 
 

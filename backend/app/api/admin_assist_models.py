@@ -527,6 +527,9 @@ def _enqueue_preset_job(
             "slug": preset.slug,
             "actor_id": actor.id,
             "display_name": preset.display_name,
+            "download_urls": [
+                {"filename": f.filename, "url": f.url} for f in direct
+            ],
         },
         project_id=None,
         created_by=actor.id,
