@@ -85,7 +85,8 @@ export function AssistBatchModal({
 
   const detectIsGrounding = useMemo(() => {
     const m = detectModels.find((x) => x.id === modelId)
-    return (m?.xal_type || '').toLowerCase() === 'grounding_dino'
+    const xt = (m?.xal_type || '').toLowerCase()
+    return xt === 'grounding_dino' || xt === 'wevisone_vl'
   }, [detectModels, modelId])
 
   useEffect(() => {

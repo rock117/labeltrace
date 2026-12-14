@@ -15,6 +15,7 @@ DETECT_XAL_TYPES: dict[str, str] = {
     "rtdetr": "RT-DETR",
     "rtdetrv2": "RT-DETRv2",
     "grounding_dino": "开放词汇检测（GroundingDINO）",
+    "wevisone_vl": "开放词汇检测（WeVisOne-VL 等外部 Runner）",
 }
 
 SEGMENT_XAL_TYPES: dict[str, str] = {

@@ -548,7 +548,8 @@ function AnnotateInner() {
 
   const detectIsGrounding = useMemo(() => {
     const m = detectModels.find((x) => x.id === detectModelId)
-    return (m?.xal_type || '').toLowerCase() === 'grounding_dino'
+    const xt = (m?.xal_type || '').toLowerCase()
+    return xt === 'grounding_dino' || xt === 'wevisone_vl'
   }, [detectModels, detectModelId])
 
   const defaultGroundingPrompt = useMemo(

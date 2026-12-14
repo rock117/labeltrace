@@ -126,6 +126,9 @@ class AssistModelOut(BaseModel):
     xal_type: str | None = None
     provider: str = "local"
     provider_options: dict | None = None
+    launch_command: str | None = Field(
+        None, description="由 python_bin+adapter+model_path 拼出的推荐启动命令"
+    )
     source: str
     storage_backend: str | None
     storage_key: str | None
@@ -183,6 +186,8 @@ MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
 
 def _out(row: AssistModel) -> AssistModelOut:
+    from app.assist.external_runner import build_launch_command
+
     opts = row.provider_options if isinstance(row.provider_options, dict) else None
     return AssistModelOut(
         id=row.id,
@@ -195,6 +200,7 @@ def _out(row: AssistModel) -> AssistModelOut:
         xal_type=row.xal_type,
         provider=(row.provider or "local"),
         provider_options=opts,
+        launch_command=build_launch_command(opts),
         source=row.source or "path",
         storage_backend=row.storage_backend,
         storage_key=row.storage_key,
@@ -291,22 +297,33 @@ def create_assist_model(
     provider = (body.provider or "local").strip() or "local"
     if provider in ("http", "external"):
         raise ValidationAppError("勿使用 http / external 作为 Provider id")
-    # 本接口仅登记远程；本机权重走 upload / from-ml-model / preset
+    # 本接口登记远程 HTTP / 外部 Runner；本机权重走 upload / from-ml-model / preset
     if provider == "local":
         raise ValidationAppError(
             "本机权重请用「上传 / 从模型库引入 / 官方预设」；"
-            "本接口仅用于登记远程（provider≠local，source=remote）"
+            "本接口仅用于登记远程 HTTP 或外部 Runner（provider≠local）"
         )
-    opts = (
+    from app.assist.external_runner import (
+        normalize_external_options,
+        resolve_http_catalog_source,
+        validate_runner_paths,
+    )
+
+    opts = normalize_external_options(
         body.provider_options
         if isinstance(body.provider_options, dict)
         else None
-    )
-    base = ""
-    if opts:
-        base = str(opts.get("base_url") or opts.get("baseUrl") or "").strip()
-    if not base:
-        raise ValidationAppError("远程模型须在 providerOptions 中填写 base_url")
+    ) or None
+    source = resolve_http_catalog_source(opts)
+    if source == "external_runner":
+        # 本机路径必须存在，否则禁止入库；base_url 由 normalize 写 127.0.0.1
+        validate_runner_paths(opts)
+    else:
+        base = str((opts or {}).get("base_url") or "").strip()
+        if not base:
+            raise ValidationAppError(
+                "远程 HTTP 须在 providerOptions 中填写 base_url"
+            )
     row = AssistModel(
         id=uuid4(),
         slug=_validate_slug(body.slug)
@@ -317,7 +334,7 @@ def create_assist_model(
         weight_path=body.weight_path.strip(),
         weight_url=(body.weight_url or "").strip() or None,
         description=(body.description or "").strip() or None,
-        source="remote",
+        source=source,
         xal_type=xt,
         provider=provider,
         provider_options=opts,
@@ -396,33 +413,42 @@ def patch_assist_model(
         if new_provider in ("http", "external"):
             raise ValidationAppError("勿使用 http / external 作为 Provider id")
         row.provider = new_provider
-        # source 枚举：upload|ml_model|preset|remote（无 path）
+        # source：upload|ml_model|preset|remote|external_runner（无 path）
         if new_provider != "local":
-            row.source = "remote"
-        elif (row.source or "") == "remote":
-            # 远程改本机：有 Blob/项目引用则归 upload/ml_model，否则拒绝
+            from app.assist.external_runner import resolve_http_catalog_source
+
+            row.source = resolve_http_catalog_source(row.provider_options)
+        elif (row.source or "") in ("remote", "external_runner"):
+            # HTTP/Runner 改本机：有 Blob/项目引用则归 upload/ml_model，否则拒绝
             if row.ml_model_id is not None:
                 row.source = "ml_model"
             elif row.storage_key:
                 row.source = "upload"
             else:
                 raise ValidationAppError(
-                    "远程项无本机权重，不能改回本地；"
+                    "远程 / 外部 Runner 项无本机权重，不能改回本地；"
                     "请新建「上传 / 模型库 / 预设」条目"
                 )
     if "provider_options" in data:
+        from app.assist.external_runner import (
+            normalize_external_options,
+            resolve_http_catalog_source,
+        )
+
         po = data["provider_options"]
-        row.provider_options = po if isinstance(po, dict) else None
+        row.provider_options = (
+            normalize_external_options(po) if isinstance(po, dict) else None
+        ) or None
         if (row.provider or "local") != "local":
-            opts = po if isinstance(po, dict) else None
-            base = ""
-            if opts:
-                base = str(
-                    opts.get("base_url") or opts.get("baseUrl") or ""
-                ).strip()
-            if not base:
+            from app.assist.external_runner import validate_runner_paths
+
+            opts = row.provider_options if isinstance(row.provider_options, dict) else {}
+            row.source = resolve_http_catalog_source(opts)
+            if row.source == "external_runner":
+                validate_runner_paths(opts)
+            elif not str(opts.get("base_url") or "").strip():
                 raise ValidationAppError(
-                    "远程模型须在 providerOptions 中填写 base_url"
+                    "远程 HTTP 须在 providerOptions 中填写 base_url"
                 )
     if "is_default" in data and data["is_default"] is not None:
         want = bool(data["is_default"])

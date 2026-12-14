@@ -97,9 +97,12 @@ class AssistModel(SoftDeleteMixin, Base):
         default="upload",
         server_default=text("'upload'"),
         comment=(
-            "权重/集成来源枚举（索引）：upload | ml_model | preset | remote；"
+            "权重/集成来源枚举（索引）："
+            "upload | ml_model | preset | remote | external_runner；"
             "upload=后台上传；ml_model=项目模型库；preset=官方预设；"
-            "remote=远程 HTTP（provider≠local）；已废弃 path，勿再写入"
+            "remote=远程 HTTP（任意 base_url）；"
+            "external_runner=外部 Runner（python_bin 起 sidecar，推理仍走 base_url）；"
+            "已废弃 path，勿再写入"
         ),
     )
     storage_backend: Mapped[str | None] = mapped_column(
@@ -155,8 +158,11 @@ class AssistModel(SoftDeleteMixin, Base):
         JSONB,
         nullable=True,
         comment=(
-            "Provider 配置 JSON：如 driver=http_json、base_url、timeout_s、"
-            "api_key_env、remote_model_id；可空；密钥只写 ENV 名"
+            "Provider 配置 JSON：远程 HTTP 含 driver=http_json、base_url、"
+            "timeout_s、api_key_env、remote_model_id；"
+            "外部 Runner 含 python_bin、model_path、adapter、device、dtype、"
+            "listen_port（系统写 base_url=http://127.0.0.1:listen_port，"
+            "勿要求用户填 base_url；路径勿写死；密钥只写 ENV 名）；可空"
         ),
     )
     created_at: Mapped[datetime] = mapped_column(

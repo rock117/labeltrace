@@ -24,9 +24,14 @@ KINDS = frozenset({"detect", "segment"})
 # - upload：后台上传权重
 # - ml_model：从项目模型库引入
 # - preset：官方预设安装
-# - remote：远程 HTTP 推理（provider ≠ local）
-AssistModelSource = Literal["upload", "ml_model", "preset", "remote"]
-ASSIST_MODEL_SOURCES = frozenset({"upload", "ml_model", "preset", "remote"})
+# - remote：远程 HTTP（任意可达服务的 base_url；provider ≠ local）
+# - external_runner：外部 Runner（配置 python 起 assist_ext sidecar；推理仍经 base_url）
+AssistModelSource = Literal[
+    "upload", "ml_model", "preset", "remote", "external_runner"
+]
+ASSIST_MODEL_SOURCES = frozenset(
+    {"upload", "ml_model", "preset", "remote", "external_runner"}
+)
 # 标注台 / 后台目录可见 = 全部合法 source；推理只认目录启用项
 CATALOG_SOURCES = ASSIST_MODEL_SOURCES
 

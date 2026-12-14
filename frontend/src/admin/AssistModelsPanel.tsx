@@ -20,13 +20,15 @@ type AssistModelRow = {
   xal_type: string | null
   provider?: string
   provider_options?: Record<string, unknown> | null
+  /** 由 python_bin + adapter + model_path 拼出的推荐启动命令 */
+  launch_command?: string | null
   enabled: boolean
   is_default: boolean
   downloadable: boolean
   created_at: string
 }
 
-type InferBackend = 'local' | 'remote'
+type InferBackend = 'local' | 'remote' | 'runner'
 
 type AssistPage = {
   items: AssistModelRow[]
@@ -55,23 +57,20 @@ type MlPickPage = {
 }
 
 type Tab = 'list' | 'add'
-type AddSource = 'preset' | 'upload' | 'ml' | 'remote'
+type AddSource = 'preset' | 'upload' | 'ml' | 'remote' | 'runner'
 
 function providerLabel(row: {
+  source?: string | null
   provider?: string | null
   provider_options?: Record<string, unknown> | null
 }): string {
   const p = (row.provider || 'local').trim() || 'local'
   if (p === 'local') return '本地'
-  const opts = row.provider_options
-  const base =
-    opts && typeof opts === 'object'
-      ? String(opts.base_url || opts.baseUrl || '')
-      : ''
-  return base ? `远程 · ${p}` : `远程 · ${p}`
+  if (row.source === 'external_runner') return `外部 Runner · ${p}`
+  return `远程 · ${p}`
 }
 
-function buildRemoteOptions(opts: {
+function buildHttpOptions(opts: {
   baseUrl: string
   apiKeyEnv: string
   remoteModelId: string
@@ -86,6 +85,54 @@ function buildRemoteOptions(opts: {
   const t = Number(opts.timeoutS)
   if (Number.isFinite(t) && t > 0) out.timeout_s = t
   return out
+}
+
+function buildRunnerOptions(opts: {
+  timeoutS: string
+  pythonBin: string
+  modelPath: string
+  adapter: string
+  device: string
+  dtype: string
+  listenPort: string
+}): Record<string, unknown> {
+  // 不传 base_url：后端 normalize 为本机 http://127.0.0.1:listen_port
+  const out: Record<string, unknown> = {
+    driver: 'http_json',
+    python_bin: opts.pythonBin.trim(),
+    model_path: opts.modelPath.trim(),
+    adapter: opts.adapter.trim(),
+  }
+  const t = Number(opts.timeoutS)
+  if (Number.isFinite(t) && t > 0) out.timeout_s = t
+  if (opts.device.trim()) out.device = opts.device.trim()
+  if (opts.dtype.trim()) out.dtype = opts.dtype.trim()
+  const port = Number(opts.listenPort)
+  if (Number.isFinite(port) && port >= 1 && port <= 65535) {
+    out.listen_port = port
+  }
+  return out
+}
+
+/** 与后台 build_launch_command 对齐的预览（路径来自表单，勿写死）。 */
+function previewLaunchCommand(opts: {
+  pythonBin: string
+  modelPath: string
+  adapter: string
+  device: string
+  dtype: string
+  listenPort: string
+}): string | null {
+  const py = opts.pythonBin.trim()
+  const model = opts.modelPath.trim()
+  const adapter = opts.adapter.trim()
+  if (!py || !model || !adapter) return null
+  let port = 9101
+  const n = Number(opts.listenPort)
+  if (Number.isFinite(n) && n >= 1 && n <= 65535) port = n
+  const device = opts.device.trim() || 'cuda:0'
+  const dtype = opts.dtype.trim() || 'bfloat16'
+  return `${py} <labeltrace>/tools/assist_ext/server.py --adapter ${adapter} --model ${model} --device ${device} --dtype ${dtype} --host 127.0.0.1 --port ${port}`
 }
 
 type PresetFile = {
@@ -129,12 +176,26 @@ const DETECT_XAL_OPTIONS: { value: string; label: string }[] = [
   { value: 'rtdetr', label: 'RT-DETR' },
   { value: 'rtdetrv2', label: 'RT-DETRv2' },
   { value: 'grounding_dino', label: '开放词汇检测（GroundingDINO）' },
+  {
+    value: 'wevisone_vl',
+    label: '开放词汇检测（WeVisOne-VL / 外部 Runner）',
+  },
 ]
 const SEGMENT_XAL_OPTIONS: { value: string; label: string }[] = [
   { value: 'segment_anything_2', label: 'SAM2 点选' },
   { value: 'segment_anything', label: 'SAM1 点选' },
   { value: 'edge_sam', label: 'EdgeSAM 点选' },
 ]
+
+/** 外部 Runner「推理引擎」：界面文案；提交时写入 provider_options.adapter */
+const RUNNER_ENGINE_OPTIONS: { value: string; label: string; xalType: string }[] =
+  [
+    {
+      value: 'wevisone_vl',
+      label: 'WeVisOne-VL（开放词汇检测）',
+      xalType: 'wevisone_vl',
+    },
+  ]
 const XAL_LABEL: Record<string, string> = Object.fromEntries(
   [...DETECT_XAL_OPTIONS, ...SEGMENT_XAL_OPTIONS].map((o) => [o.value, o.label]),
 )
@@ -144,6 +205,7 @@ const SOURCE_LABEL: Record<string, string> = {
   ml_model: '项目模型',
   preset: '官方预设',
   remote: '远程 HTTP',
+  external_runner: '外部 Runner',
 }
 
 function formatTime(iso: string): string {
@@ -522,7 +584,11 @@ export function AssistModelsPanel() {
   const [editApiKeyEnv, setEditApiKeyEnv] = useState('')
   const [editRemoteModelId, setEditRemoteModelId] = useState('')
   const [editTimeoutS, setEditTimeoutS] = useState('60')
-
+  const [editPythonBin, setEditPythonBin] = useState('')
+  const [editModelPath, setEditModelPath] = useState('')
+  const [editEngine, setEditEngine] = useState(RUNNER_ENGINE_OPTIONS[0].value)
+  const [editDevice, setEditDevice] = useState('cuda:0')
+  const [editDtype, setEditDtype] = useState('bfloat16')
   const [addSource, setAddSource] = useState<AddSource>('preset')
   const [remoteKind, setRemoteKind] = useState<'detect' | 'segment'>('detect')
   const [remoteProviderId, setRemoteProviderId] = useState('remote_http')
@@ -530,6 +596,13 @@ export function AssistModelsPanel() {
   const [remoteApiKeyEnv, setRemoteApiKeyEnv] = useState('')
   const [remoteModelId, setRemoteModelId] = useState('')
   const [remoteTimeoutS, setRemoteTimeoutS] = useState('60')
+  const [remotePythonBin, setRemotePythonBin] = useState('')
+  const [remoteModelPath, setRemoteModelPath] = useState('')
+  const [remoteEngine, setRemoteEngine] = useState(
+    RUNNER_ENGINE_OPTIONS[0].value,
+  )
+  const [remoteDevice, setRemoteDevice] = useState('cuda:0')
+  const [remoteDtype, setRemoteDtype] = useState('bfloat16')
   const [remoteXalType, setRemoteXalType] = useState('yolo11')
   const [uploadKind, setUploadKind] = useState<'detect' | 'segment'>('detect')
   const [uploadXalType, setUploadXalType] = useState('yolo11')
@@ -650,6 +723,11 @@ export function AssistModelsPanel() {
     setRemoteApiKeyEnv('')
     setRemoteModelId('')
     setRemoteTimeoutS('60')
+    setRemotePythonBin('')
+    setRemoteModelPath('')
+    setRemoteEngine(RUNNER_ENGINE_OPTIONS[0].value)
+    setRemoteDevice('cuda:0')
+    setRemoteDtype('bfloat16')
     setRemoteXalType('yolo11')
   }
 
@@ -670,21 +748,39 @@ export function AssistModelsPanel() {
         ? row.provider_options
         : {}
     const isRemote = pid !== 'local'
-    setEditBackend(isRemote ? 'remote' : 'local')
-    setEditProviderId(isRemote ? pid : 'remote_http')
+    const isRunner =
+      row.source === 'external_runner' ||
+      Boolean(
+        opts.python_bin ||
+          opts.pythonBin ||
+          opts.adapter ||
+          opts.model_path ||
+          opts.modelPath,
+      )
+    setEditBackend(isRemote ? (isRunner ? 'runner' : 'remote') : 'local')
+    setEditProviderId(isRemote ? pid : isRunner ? 'assist_ext' : 'remote_http')
     setEditBaseUrl(String(opts.base_url || opts.baseUrl || ''))
     setEditApiKeyEnv(String(opts.api_key_env || opts.apiKeyEnv || ''))
     setEditRemoteModelId(
       String(opts.remote_model_id || opts.remoteModelId || ''),
     )
     setEditTimeoutS(String(opts.timeout_s || opts.timeoutS || 60))
+    setEditPythonBin(String(opts.python_bin || opts.pythonBin || ''))
+    setEditModelPath(String(opts.model_path || opts.modelPath || ''))
+    {
+      const raw = String(opts.adapter || '').trim()
+      const known = RUNNER_ENGINE_OPTIONS.some((o) => o.value === raw)
+      setEditEngine(known ? raw : RUNNER_ENGINE_OPTIONS[0].value)
+    }
+    setEditDevice(String(opts.device || 'cuda:0'))
+    setEditDtype(String(opts.dtype || 'bfloat16'))
   }
 
   async function saveEdit() {
     if (!editingId) return
     if (editBackend === 'remote') {
       if (!editProviderId.trim() || editProviderId.trim() === 'local') {
-        appToast.error('远程请填写具名 Provider id（勿用 local / http）')
+        appToast.error('请填写具名 Provider id（勿用 local / http）')
         return
       }
       if (
@@ -696,6 +792,16 @@ export function AssistModelsPanel() {
       }
       if (!editBaseUrl.trim()) {
         appToast.error('请填写远程 base_url')
+        return
+      }
+    }
+    if (editBackend === 'runner') {
+      if (
+        !editPythonBin.trim() ||
+        !editModelPath.trim() ||
+        !editEngine.trim()
+      ) {
+        appToast.error('外部 Runner 须填写 Python 路径、模型路径并选择推理引擎')
         return
       }
     }
@@ -711,9 +817,24 @@ export function AssistModelsPanel() {
         if (editBackend === 'local') {
           body.provider = 'local'
           body.providerOptions = null
+        } else if (editBackend === 'runner') {
+          const eng =
+            RUNNER_ENGINE_OPTIONS.find((o) => o.value === editEngine) ||
+            RUNNER_ENGINE_OPTIONS[0]
+          body.provider = 'assist_ext'
+          body.xalType = eng.xalType
+          body.providerOptions = buildRunnerOptions({
+            timeoutS: editTimeoutS,
+            pythonBin: editPythonBin,
+            modelPath: editModelPath,
+            adapter: eng.value,
+            device: editDevice,
+            dtype: editDtype,
+            listenPort: '9101',
+          })
         } else {
           body.provider = editProviderId.trim()
-          body.providerOptions = buildRemoteOptions({
+          body.providerOptions = buildHttpOptions({
             baseUrl: editBaseUrl,
             apiKeyEnv: editApiKeyEnv,
             remoteModelId: editRemoteModelId,
@@ -767,7 +888,7 @@ export function AssistModelsPanel() {
             weightPath: weight,
             xalType: remoteXalType || null,
             provider: remoteProviderId.trim(),
-            providerOptions: buildRemoteOptions({
+            providerOptions: buildHttpOptions({
               baseUrl: remoteBaseUrl,
               apiKeyEnv: remoteApiKeyEnv,
               remoteModelId: remoteModelId,
@@ -777,12 +898,64 @@ export function AssistModelsPanel() {
             isDefault,
           }),
         })
-        appToast.success('已添加远程模型')
+        appToast.success('已添加远程 HTTP 模型')
         resetAdd()
         setTab('list')
         await reload(0)
       } catch (err) {
         logError('admin_assist_remote_create_failed', err)
+        appToast.error(formatError(err))
+      }
+    })
+  }
+
+  async function createRunner() {
+    if (!displayName.trim()) {
+      appToast.error('请填写名称')
+      return
+    }
+    if (
+      !remotePythonBin.trim() ||
+      !remoteModelPath.trim() ||
+      !remoteEngine.trim()
+    ) {
+      appToast.error('须填写 Python 路径、模型路径并选择推理引擎')
+      return
+    }
+    await run('create-runner', async () => {
+      try {
+        const eng =
+          RUNNER_ENGINE_OPTIONS.find((o) => o.value === remoteEngine) ||
+          RUNNER_ENGINE_OPTIONS[0]
+        const weight = eng.value || 'assist_ext'
+        await api('/v1/admin/assist-models', {
+          method: 'POST',
+          body: JSON.stringify({
+            displayName: displayName.trim(),
+            description: description.trim() || null,
+            kind: remoteKind,
+            weightPath: weight,
+            xalType: eng.xalType,
+            provider: 'assist_ext',
+            providerOptions: buildRunnerOptions({
+              timeoutS: remoteTimeoutS,
+              pythonBin: remotePythonBin,
+              modelPath: remoteModelPath,
+              adapter: eng.value,
+              device: remoteDevice,
+              dtype: remoteDtype,
+              listenPort: '9101',
+            }),
+            enabled,
+            isDefault,
+          }),
+        })
+        appToast.success('已添加外部 Runner')
+        resetAdd()
+        setTab('list')
+        await reload(0)
+      } catch (err) {
+        logError('admin_assist_runner_create_failed', err)
         appToast.error(formatError(err))
       }
     })
@@ -1123,11 +1296,12 @@ export function AssistModelsPanel() {
                 <legend style={{ fontSize: 12, padding: '0 4px' }}>
                   推理后端
                 </legend>
-                <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
                   {(
                     [
                       ['local', '本机权重'],
-                      ['remote', '远程 HTTP JSON'],
+                      ['remote', '远程 HTTP'],
+                      ['runner', '外部 Runner'],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -1136,7 +1310,15 @@ export function AssistModelsPanel() {
                       className={
                         editBackend === id ? 'lt-btn lt-btn-primary' : 'lt-btn'
                       }
-                      onClick={() => setEditBackend(id)}
+                      onClick={() => {
+                        setEditBackend(id)
+                        if (id === 'runner' && !editProviderId.trim()) {
+                          setEditProviderId('assist_ext')
+                        }
+                        if (id === 'remote' && editProviderId === 'assist_ext') {
+                          setEditProviderId('remote_http')
+                        }
+                      }}
                     >
                       {label}
                     </button>
@@ -1151,8 +1333,8 @@ export function AssistModelsPanel() {
                         color: 'var(--lt-fg-muted)',
                       }}
                     >
-                      Provider id 为集成短名（如 acme_detect），勿用 http。契约见
-                      docs/guides/Assist-HTTP-JSON接口.md。密钥只写 ENV 名。
+                      任意可达的 HTTP 推理服务（外网/内网/本机均可）。契约见
+                      Assist-HTTP-JSON接口.md。
                     </p>
                     <label style={{ display: 'grid', gap: 4 }}>
                       <span>Provider id</span>
@@ -1201,6 +1383,123 @@ export function AssistModelsPanel() {
                         style={{ width: 96 }}
                       />
                     </label>
+                  </div>
+                ) : editBackend === 'runner' ? (
+                  <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 12,
+                        color: 'var(--lt-fg-muted)',
+                      }}
+                    >
+                      用本机配置的 python 跑 tools/assist_ext；路径勿写死。推理地址固定为本机
+                      127.0.0.1（无需填 base_url）。
+                    </p>
+                    <label style={{ display: 'grid', gap: 4 }}>
+                      <span>推理引擎</span>
+                      <select
+                        className="lt-input"
+                        value={editEngine}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          setEditEngine(v)
+                          const eng = RUNNER_ENGINE_OPTIONS.find(
+                            (o) => o.value === v,
+                          )
+                          if (eng) setEditXalType(eng.xalType)
+                        }}
+                        aria-label="推理引擎"
+                      >
+                        {RUNNER_ENGINE_OPTIONS.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label style={{ display: 'grid', gap: 4 }}>
+                      <span>Python 路径</span>
+                      <input
+                        className="lt-input"
+                        value={editPythonBin}
+                        onChange={(e) => setEditPythonBin(e.target.value)}
+                        placeholder="/data/wevisone/venv/bin/python"
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gap: 4 }}>
+                      <span>模型路径</span>
+                      <input
+                        className="lt-input"
+                        value={editModelPath}
+                        onChange={(e) => setEditModelPath(e.target.value)}
+                        placeholder="/data/wevisone/models/WeVisOne-VL-4B"
+                      />
+                    </label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                      <label style={{ display: 'grid', gap: 4 }}>
+                        <span>设备</span>
+                        <input
+                          className="lt-input"
+                          value={editDevice}
+                          onChange={(e) => setEditDevice(e.target.value)}
+                          placeholder="cuda:0"
+                          style={{ width: 120 }}
+                        />
+                      </label>
+                      <label style={{ display: 'grid', gap: 4 }}>
+                        <span>精度</span>
+                        <input
+                          className="lt-input"
+                          value={editDtype}
+                          onChange={(e) => setEditDtype(e.target.value)}
+                          placeholder="bfloat16"
+                          style={{ width: 120 }}
+                        />
+                      </label>
+                      <label style={{ display: 'grid', gap: 4 }}>
+                        <span>超时（秒）</span>
+                        <input
+                          className="lt-input"
+                          type="number"
+                          min={1}
+                          max={600}
+                          value={editTimeoutS}
+                          onChange={(e) => setEditTimeoutS(e.target.value)}
+                          style={{ width: 96 }}
+                        />
+                      </label>
+                    </div>
+                    {(() => {
+                      const cmd =
+                        previewLaunchCommand({
+                          pythonBin: editPythonBin,
+                          modelPath: editModelPath,
+                          adapter: editEngine,
+                          device: editDevice,
+                          dtype: editDtype,
+                          listenPort: '9101',
+                        }) ||
+                        items.find((r) => r.id === editingId)?.launch_command ||
+                        null
+                      if (!cmd) return null
+                      return (
+                        <label style={{ display: 'grid', gap: 4 }}>
+                          <span>推荐启动命令（本机执行）</span>
+                          <textarea
+                            className="lt-input"
+                            readOnly
+                            value={cmd}
+                            rows={3}
+                            style={{
+                              fontFamily: 'ui-monospace, monospace',
+                              fontSize: 12,
+                            }}
+                            onFocus={(e) => e.target.select()}
+                          />
+                        </label>
+                      )
+                    })()}
                   </div>
                 ) : (
                   <p
@@ -1395,6 +1694,7 @@ export function AssistModelsPanel() {
                 ['upload', '上传文件'],
                 ['ml', '从模型库选择'],
                 ['remote', '远程 HTTP'],
+                ['runner', '外部 Runner'],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -1408,6 +1708,19 @@ export function AssistModelsPanel() {
                   setPickedMlId(null)
                   setFile(null)
                   setDisplayName('')
+                  if (id === 'runner') {
+                    setRemoteProviderId('assist_ext')
+                    setRemoteXalType('wevisone_vl')
+                    setRemoteKind('detect')
+                    setRemoteEngine(RUNNER_ENGINE_OPTIONS[0].value)
+                    setRemoteBaseUrl('')
+                  } else if (id === 'remote') {
+                    setRemoteProviderId('remote_http')
+                    setRemoteXalType('yolo11')
+                    setRemoteEngine(RUNNER_ENGINE_OPTIONS[0].value)
+                    setRemotePythonBin('')
+                    setRemoteModelPath('')
+                  }
                 }}
               >
                 {label}
@@ -1439,9 +1752,9 @@ export function AssistModelsPanel() {
                   color: 'var(--lt-fg-muted)',
                 }}
               >
-                登记一台远程推理服务。Provider id 为集成短名（如 acme_detect），勿用
-                http / external。契约见 docs/guides/Assist-HTTP-JSON接口.md；密钥只写
-                ENV 名。
+                登记任意可达的 HTTP 推理服务（外网 / 内网 / 本机均可）。Provider
+                id 为集成短名（如 acme_detect），勿用 http /
+                external。契约见 Assist-HTTP-JSON接口.md；密钥只写 ENV 名。
               </p>
               <div style={{ display: 'flex', gap: 8 }}>
                 {(
@@ -1580,7 +1893,203 @@ export function AssistModelsPanel() {
                   }
                   onClick={() => void createRemote()}
                 >
-                  {is('create-remote') ? '提交中…' : '添加远程模型'}
+                  {is('create-remote') ? '提交中…' : '添加远程 HTTP'}
+                </button>
+              </div>
+            </div>
+          ) : addSource === 'runner' ? (
+            <div style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 13,
+                  color: 'var(--lt-fg-muted)',
+                }}
+              >
+                用本机独立 venv 的 python 启动{' '}
+                <code>tools/assist_ext</code>
+                （如 WeVisOne）。路径在此配置，勿写死。推理固定走本机
+                127.0.0.1，无需填 base_url（那是「远程 HTTP」的事）。
+              </p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(
+                  [
+                    ['detect', '检测'],
+                    ['segment', '分割（点选）'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={
+                      remoteKind === id ? 'lt-btn lt-btn-primary' : 'lt-btn'
+                    }
+                    onClick={() => {
+                      setRemoteKind(id)
+                      setRemoteXalType(
+                        id === 'segment'
+                          ? 'segment_anything_2'
+                          : 'wevisone_vl',
+                      )
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>名称</span>
+                <input
+                  className="lt-input"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="WeVisOne-VL"
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>推理引擎</span>
+                <select
+                  className="lt-input"
+                  value={remoteEngine}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setRemoteEngine(v)
+                    const eng = RUNNER_ENGINE_OPTIONS.find((o) => o.value === v)
+                    if (eng) setRemoteXalType(eng.xalType)
+                  }}
+                  aria-label="推理引擎"
+                  style={{ width: 'min(100%, 320px)' }}
+                >
+                  {RUNNER_ENGINE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>Python 路径</span>
+                <input
+                  className="lt-input"
+                  value={remotePythonBin}
+                  onChange={(e) => setRemotePythonBin(e.target.value)}
+                  placeholder="/data/wevisone/venv/bin/python"
+                  style={{ width: 'min(100%, 420px)' }}
+                />
+              </label>
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>模型路径</span>
+                <input
+                  className="lt-input"
+                  value={remoteModelPath}
+                  onChange={(e) => setRemoteModelPath(e.target.value)}
+                  placeholder="/data/wevisone/models/WeVisOne-VL-4B"
+                  style={{ width: 'min(100%, 420px)' }}
+                />
+              </label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                  <span>设备</span>
+                  <input
+                    className="lt-input"
+                    value={remoteDevice}
+                    onChange={(e) => setRemoteDevice(e.target.value)}
+                    placeholder="cuda:0"
+                    style={{ width: 120 }}
+                  />
+                </label>
+                <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                  <span>精度</span>
+                  <input
+                    className="lt-input"
+                    value={remoteDtype}
+                    onChange={(e) => setRemoteDtype(e.target.value)}
+                    placeholder="bfloat16"
+                    style={{ width: 120 }}
+                  />
+                </label>
+                <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                  <span>超时（秒）</span>
+                  <input
+                    className="lt-input"
+                    type="number"
+                    min={1}
+                    max={600}
+                    value={remoteTimeoutS}
+                    onChange={(e) => setRemoteTimeoutS(e.target.value)}
+                    style={{ width: 96 }}
+                  />
+                </label>
+              </div>
+              {(() => {
+                const cmd = previewLaunchCommand({
+                  pythonBin: remotePythonBin,
+                  modelPath: remoteModelPath,
+                  adapter: remoteEngine,
+                  device: remoteDevice,
+                  dtype: remoteDtype,
+                  listenPort: '9101',
+                })
+                if (!cmd) return null
+                return (
+                  <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                    <span>推荐启动命令（本机执行）</span>
+                    <textarea
+                      className="lt-input"
+                      readOnly
+                      value={cmd}
+                      rows={3}
+                      style={{
+                        fontFamily: 'ui-monospace, monospace',
+                        fontSize: 12,
+                        width: 'min(100%, 520px)',
+                      }}
+                      onFocus={(e) => e.target.select()}
+                    />
+                  </label>
+                )
+              })()}
+              <label style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+                <span>描述</span>
+                <textarea
+                  className="lt-input"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={2}
+                />
+              </label>
+              <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    onChange={(e) => setEnabled(e.target.checked)}
+                  />{' '}
+                  启用
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={isDefault}
+                    onChange={(e) => setIsDefault(e.target.checked)}
+                  />{' '}
+                  设为该类型默认
+                </label>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  className="lt-btn lt-btn-primary"
+                  disabled={
+                    is('create-runner') ||
+                    !displayName.trim() ||
+                    !remotePythonBin.trim() ||
+                    !remoteModelPath.trim() ||
+                    !remoteEngine.trim()
+                  }
+                  onClick={() => void createRunner()}
+                >
+                  {is('create-runner') ? '提交中…' : '添加外部 Runner'}
                 </button>
               </div>
             </div>

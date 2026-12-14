@@ -44,3 +44,25 @@
 #### Scenario: 运维配置不是推理冷启动兜底
 - **WHEN** 后台模型目录某 kind 无任何启用项（或无默认项且请求未带 modelId），即使 ASSIST_* / assist_config 已配置默认权重
 - **THEN** 建议/点选/批量预标 MUST 返回可读错误，要求先在「模型管理」添加并启用模型；MUST NOT 静默用 ENV/库内默认 id 加载
+
+### Requirement: 远程 HTTP 与外部 Runner 分列
+平台超管在「模型管理」添加/编辑时 MUST 将 **远程 HTTP** 与 **外部 Runner** 作为不同入口（分段控件可见），不得把 Runner 路径字段塞进「仅远程 HTTP」表单。
+
+- **远程 HTTP**（`source=remote`）：登记任意可达的 HTTP 推理服务；`provider_options` 以用户填写的 `base_url` 等为主，MUST NOT 要求 `python_bin`。
+- **外部 Runner**（`source=external_runner`）：配置本机独立 venv 的 `python_bin`、`model_path`、`adapter`（及可选 `device`/`dtype`）以启动 `tools/assist_ext`；路径 MUST NOT 写死在应用代码。表单 MUST NOT 要求用户填写 `base_url` 或端口；保存时系统 MUST 将调用地址规范为 `http://127.0.0.1:9101`（固定默认端口）。新增引擎以 adapter 注册扩展；界面用「推理引擎」展示，勿暴露 adapter 术语。
+
+#### Scenario: 添加远程 HTTP 不含 Runner 字段
+- **WHEN** 超管走「添加模型 → 远程 HTTP」并只填 Provider id 与 `base_url`
+- **THEN** 保存后 `source=remote`；`provider_options` 无 `python_bin`/`adapter`；`launch_command` 为 null
+
+#### Scenario: 配置 WeVisOne 类外部 Runner 无需 base_url
+- **WHEN** 超管走「添加模型 → 外部 Runner」，填写本机已存在的 `python_bin`（如 `/data/wevisone/venv/bin/python`）、已存在的 `model_path`、`adapter=wevisone_vl`，不填 `base_url`
+- **THEN** 保存后 `source=external_runner`；`provider_options.base_url` 为 `http://127.0.0.1:9101`（或与 `listen_port` 一致）；返回可读 `launch_command`；标注推理走本机回环地址，不在 LabelTrace 主进程加载该库
+
+#### Scenario: 外部 Runner 路径不存在则拒绝提交
+- **WHEN** 超管提交外部 Runner，且 `python_bin` 不是本机已有文件，或 `model_path` 在本机不存在
+- **THEN** API MUST 返回可读校验错误且 MUST NOT 写入/更新该目录项
+
+#### Scenario: 缺 Runner 三件套不捏造启动命令
+- **WHEN** 模型未同时配置 `python_bin`、`model_path`、`adapter`
+- **THEN** API 的 `launch_command` MUST 为 null；若仅有用户填写的 `base_url` 则按远程 HTTP（`source=remote`）可用

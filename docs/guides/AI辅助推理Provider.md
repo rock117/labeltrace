@@ -34,9 +34,26 @@ OpenSpec：`openspec/changes/assist-inference-provider/`。
 | 字段 | 说明 |
 |------|------|
 | `provider` | 集成 id，默认 `local` |
-| `provider_options` | JSON。远程常见键：`base_url`、`timeout_s`、`api_key_env`、`remote_model_id`、`driver`（如 `http_json`） |
-| `source` | 目录来源枚举：`upload` \| `ml_model` \| `preset` \| `remote`（远程 MUST 为 `remote`；已废弃 `path`）。详见 [智能标注模型说明](./智能标注模型说明.md) |
-| 原有权重字段 | `local` 仍用 `weight_path` / Blob；远程可将占位或远程模型 id 放在 options |
+| `provider_options` | JSON。**远程 HTTP**：用户填 `base_url`、`timeout_s`、`api_key_env`、`remote_model_id`、`driver=http_json`。**外部 Runner**：`python_bin`、`model_path`、`adapter`、可选 `device`/`dtype`/`listen_port`（禁止写死代码）；**勿填 base_url**，系统写 `http://127.0.0.1:{listen_port}` |
+| `launch_command` | 只读；仅外部 Runner 由三件套拼出推荐启动命令（缺任一则为 null） |
+| `source` | `upload` \| `ml_model` \| `preset` \| `remote` \| `external_runner`（已废弃 `path`）。详见 [智能标注模型说明](./智能标注模型说明.md) |
+| 原有权重字段 | `local` 仍用 `weight_path` / Blob；远程/Runner 可将占位放在 options |
+
+## 远程 HTTP vs 外部 Runner
+
+| | 远程 HTTP | 外部 Runner |
+|--|-----------|-------------|
+| 产品入口 | 添加模型 → **远程 HTTP** | 添加模型 → **外部 Runner** |
+| `source` | `remote` | `external_runner` |
+| 你配什么 | 任意可达的 **`base_url`** | **推理引擎** + Python 路径 + 模型路径（端口由系统默认 9101，界面不填） |
+| 谁起进程 | 对方/你自己已有服务 | 本机用配置的 python 起 `tools/assist_ext` |
+| 标注时 | HTTP 调你填的 `base_url` | HTTP 调本机 `127.0.0.1:listen_port`（主进程不 import 该库） |
+
+1. 超管走 **外部 Runner**，选 **推理引擎**（界面文案；内部写入 `adapter`，如 wevisone_vl），再填 Python 路径与模型路径。
+2. 提交时服务端校验：Python 路径须为本机已有文件，模型路径须为本机已有文件或目录；不存在则报错、不入库。
+3. 在本机执行推荐启动命令（见 `tools/assist_ext/README.md`）。
+4. 新引擎：在 `assist_ext/adapters/` 加模块并注册，后台「推理引擎」下拉增加对应项（勿让用户手填内部 id）。
+5. 若推理服务在别的机器、只给 HTTP 地址 → 用 **远程 HTTP**，不要用外部 Runner。
 
 ## 职责边界
 
@@ -53,9 +70,9 @@ OpenSpec：`openspec/changes/assist-inference-provider/`。
 
 ## 产品里怎么切换
 
-1. 超管 → **模型管理** → **添加模型** → **远程 HTTP**（或编辑已有行，切「本机权重 / 远程 HTTP JSON」）。
-2. 启用后，标注台建议 Tab / 批量弹窗下拉会出现该项，名称旁带 **· 远程**。
-3. 用户选哪条模型，就走该行的 Provider；本地与远程可同时在目录里启用。
+1. 超管 → **模型管理** → **添加模型** → **远程 HTTP** 或 **外部 Runner**（编辑时亦可切「本机权重 / 远程 HTTP / 外部 Runner」）。
+2. 启用后，标注台建议 Tab / 批量弹窗下拉会出现该项；远程标 **· 远程**，Runner 在列表「来源」为 **外部 Runner**。
+3. 用户选哪条模型，就走该行的 Provider；本地 / 远程 / Runner 可同时在目录里启用。
 
 ## 扩展一家新远程
 
