@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useBlocker, useSearchParams } from 'react-router-dom'
 import { useProjectPath } from '../hooks/useProjectPath'
 import { api, assetContentUrl, getToken } from '../lib/api'
 import type {
@@ -257,6 +257,7 @@ function AnnotateInner() {
   const baselineKeyRef = useRef('')
   const shapesRef = useRef<AnnotationShape[]>([])
   const dirtyRef = useRef(false)
+  const leaveGuardBusyRef = useRef(false)
   const selectedShapeRef = useRef<number | null>(null)
   const datasetRef = useRef<Dataset | null>(null)
   const assetRef = useRef<Asset | null>(null)
@@ -1041,7 +1042,7 @@ function AnnotateInner() {
       } else if (status === 'ready' || status === 'in_review') {
         appToast.success(`已随切图${status === 'ready' ? '就绪' : '交审'}`)
       } else {
-        appToast.success('已自动保存草稿')
+        appToast.success('已自动保存')
       }
       return true
     } catch (e) {
@@ -1065,14 +1066,44 @@ function AnnotateInner() {
     )
   }
 
-  /** 工作区切换数据集：先冲掉未保存，立刻进 loading，再写 storage + URL（换 id 清空 asset/version 子树）。 */
+  /**
+   * 离开标注台 / 切换数据集：未提交时先弹框，确认后再提交；
+   * 取消或提交失败则留在当前页。
+   */
+  const ensureSubmittedBeforeLeave = async (): Promise<boolean> => {
+    if (editLockedRef.current || !dirtyRef.current) return true
+    const ds = datasetRef.current
+    const a = assetRef.current
+    if (!ds || !a) return true
+    const confirmed = await appConfirm({
+      title: '尚未提交',
+      description:
+        '当前图片有未提交的标注改动。请先提交后再离开；取消则留在本页。',
+      confirmLabel: '提交并离开',
+    })
+    if (!confirmed) return false
+    const ok = await save(
+      completeStatusForMode(ds.review_mode, { asOwner: isOwnerRef.current }),
+      { silent: true, items: shapesRef.current },
+    )
+    if (!ok) {
+      await appAlert({
+        title: '提交失败',
+        description: '未能提交成功，请检查后重试，或留在本页继续编辑。',
+      })
+      return false
+    }
+    return true
+  }
+
+  /** 工作区切换数据集：先确认提交未保存，立刻进 loading，再写 storage + URL（换 id 清空 asset/version 子树）。 */
   const switchWorkspaceDataset = async (nextId: string) => {
     if (!projectId || !nextId || readOnly) return
     if (nextId === datasetParam) {
       setDatasetPickerOpen(false)
       return
     }
-    const ok = await flushOnNavigate()
+    const ok = await ensureSubmittedBeforeLeave()
     if (!ok) return
     const meta = datasetOptions.find((d) => d.id === nextId)
     const name = meta?.name || ''
@@ -1255,10 +1286,31 @@ function AnnotateInner() {
     return () => {
       window.removeEventListener('pagehide', onLeave)
       window.removeEventListener('beforeunload', onBeforeUnload)
-      // SPA 内跳转离开标注台时 beforeunload 不触发，卸载时补一次
+      // SPA 内跳转离开标注台时 beforeunload 不触发；若已通过弹框提交则 dirty=false，此处为空操作
       flushSubmitKeepalive()
     }
   }, [])
+
+  /** SPA 内点链接/返回键离开标注台：未提交则弹框，提交成功再放行。同页改 query（切图/筛选）不拦。 */
+  const leaveBlocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (editLockedRef.current || !dirtyRef.current) return false
+    return currentLocation.pathname !== nextLocation.pathname
+  })
+
+  useEffect(() => {
+    if (leaveBlocker.state !== 'blocked') return
+    if (leaveGuardBusyRef.current) return
+    leaveGuardBusyRef.current = true
+    void (async () => {
+      try {
+        const ok = await ensureSubmittedBeforeLeave()
+        if (ok) leaveBlocker.proceed?.()
+        else leaveBlocker.reset?.()
+      } finally {
+        leaveGuardBusyRef.current = false
+      }
+    })()
+  }, [leaveBlocker])
 
   const applyManifestPage = useCallback((manifest: VersionManifest) => {
     const entries = manifest.entries ?? []
@@ -1632,97 +1684,6 @@ function AnnotateInner() {
       appToast.error(formatError(e))
     } finally {
       setLoading(false)
-    }
-  }
-
-  /** 批量交审/提交：推进驳回待改（及当前未保存）到目标态。 */
-  const submitAllRejected = async () => {
-    if (editLocked || !dataset) return
-    const rejectedN = progress.rejected
-    const dirtyCurrent = dirty
-    if (rejectedN === 0 && !dirtyCurrent) {
-      appToast.info(
-        needsPeerReview
-          ? '没有驳回待改可交审；标完一张切下一张会自动交审'
-          : '没有驳回待改可提交',
-      )
-      return
-    }
-    const target = completeStatusForMode(dataset.review_mode, {
-      asOwner: isOwner,
-    })
-    const targetLabel = target === 'in_review' ? '待审' : '已就绪'
-    const actionLabel = target === 'in_review' ? '全部交审' : '提交全部'
-    const ok = await appConfirm({
-      title: actionLabel,
-      description:
-        `将把可见范围内所有「驳回待改」一次性提交为「${targetLabel}」` +
-        (dirtyCurrent ? '（含当前未保存改动，先保存本张）' : '') +
-        `。切图时有改动也会自动交审/提交；无需再存草稿。`,
-      confirmLabel: actionLabel,
-    })
-    if (!ok) return
-    setSaving(true)
-    try {
-      if (dirtyCurrent) {
-        const saved = await save(target, {
-          silent: true,
-          items: shapesRef.current,
-        })
-        if (!saved) return
-      }
-      const r = await api<{
-        updated: number
-        already_submitted: number
-        without_annotation: number
-      }>(`/v1/datasets/${dataset.id}/annotations/submit-rejected`, {
-        method: 'POST',
-      })
-      setMembers((prev) =>
-        prev.map((m) =>
-          m.annotation_status === 'rejected' || m.annotation_rejected
-            ? {
-                ...m,
-                annotation_status: target,
-                annotation_rejected: false,
-                reject_reason: null,
-              }
-            : m,
-        ),
-      )
-      let promoted = 0
-      setStatusCounts((c) => {
-        const remaining = c.rejected ?? 0
-        promoted = remaining
-        const next: DatasetMemberStatusCounts = {
-          ...c,
-          rejected: 0,
-          in_review: c.in_review ?? 0,
-          ready: c.ready ?? c.submitted ?? 0,
-        }
-        if (target === 'ready') {
-          next.ready = (next.ready ?? 0) + remaining
-          next.submitted = next.submitted + remaining
-        } else {
-          next.in_review = (next.in_review ?? 0) + remaining
-        }
-        return next
-      })
-      const filter = memberFilterRef.current
-      if (filter === 'rejected') {
-        setMembersTotal(0)
-      } else if (filter === target && promoted > 0) {
-        setMembersTotal((t) => t + promoted)
-      }
-      appToast.success(
-        r.updated > 0
-          ? `已交审/提交 ${r.updated} 张为${targetLabel}`
-          : '没有需要推进的驳回待改',
-      )
-    } catch (e) {
-      appToast.error(formatError(e))
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -2877,8 +2838,8 @@ function AnnotateInner() {
                 disabled={saving}
                 title={
                   needsPeerReview
-                    ? '交审本张（待审，由负责人通过）'
-                    : '提交本张（已就绪）'
+                    ? '交审本张（待审）。切下一张有改动时也会自动交审'
+                    : '提交本张（已就绪）。切下一张有改动时也会自动提交'
                 }
                 onClick={() =>
                   void save(
@@ -2948,22 +2909,6 @@ function AnnotateInner() {
                   </button>
                 </>
               ) : null}
-              <button
-                type="button"
-                className="lt-btn"
-                disabled={
-                  saving || (progress.rejected === 0 && !dirty)
-                }
-                title={
-                  needsPeerReview
-                    ? '把全部驳回待改交审（→ 待审）；新图切下一张会自动交审'
-                    : '把全部驳回待改提交为已就绪'
-                }
-                onClick={() => void submitAllRejected()}
-              >
-                {needsPeerReview ? '全部交审' : '提交全部'}
-                {progress.rejected > 0 ? ` ${progress.rejected}` : ''}
-              </button>
             </>
           ) : null}
         </div>

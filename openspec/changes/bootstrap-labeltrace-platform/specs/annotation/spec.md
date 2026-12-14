@@ -164,10 +164,10 @@
 - 未处理 →（负责人本人提交 / 切图）→ `ready`（免自审）
 - `in_review` →（负责人通过）→ `ready`
 - `in_review` →（负责人驳回，可选 `reject_reason`）→ `rejected`
-- `rejected` →（标注员交审 / 切图收口 / 批量交审）→ `in_review`
+- `rejected` →（标注员交审 / 切图收口）→ `in_review`
 - 负责人可将范围内全部 `in_review` 批量通过或批量驳回（服务端范围接口，禁止前端拼 id）
 
-产品主路径：切换成员或离开标注台时，有未保存改动 SHALL 按上表自动写入目标态。MUST NOT 提供「仅存草稿」入口。
+产品主路径：切换成员或离开标注台时，有未保存改动 SHALL 按上表自动写入目标态。标注台顶栏只保留单张「提交」/「交审」（停在本张时用）；MUST NOT 再提供「提交全部 / 全部交审」入口（驳回待改改完后切图即可再交）。MUST NOT 提供「仅存草稿」入口。
 
 AI 预标与人工标注共用本状态机。
 
@@ -183,8 +183,8 @@ AI 预标与人工标注共用本状态机。
 
 #### Scenario: 审核开启时负责人自己标注免审
 - **GIVEN** 数据集 `review_mode=on` 且当前用户为项目 `owner`
-- **WHEN** 其交本张、切图自动保存或批量交审驳回待改
-- **THEN** 状态为 `ready`（不是 `in_review`）；标注台主按钮文案为「提交」/「提交全部」，不得对本人标注展示「交审」
+- **WHEN** 其交本张或切图自动保存
+- **THEN** 状态为 `ready`（不是 `in_review`）；标注台主按钮文案为「提交」，不得对本人标注展示「交审」
 
 #### Scenario: owner 通过待审
 - **GIVEN** 成员标注为 `in_review`
@@ -260,15 +260,12 @@ AI 预标与人工标注共用本状态机。
 - **WHEN** 用户按某状态筛选并点击上一张/下一张
 - **THEN** 导航仅在该筛选结果内移动
 
-### Requirement: 批量交审与批量审核
-系统 SHALL 提供服务端范围接口：
-- **批量交审/提交**：将可见范围内 `rejected`（及遗留 draft）推进为下一站（`review_mode=off` 或 owner → `ready`；`on` 且非 owner → `in_review`）；UI 文案「全部交审」或「提交全部」。新图主路径靠切图自动交审，无需草稿攒批。
+### Requirement: 批量审核（负责人）
+系统 SHALL 提供服务端范围接口（禁止前端拼 id）：
 - **批量通过**：owner 将数据集内全部 `in_review` → `ready`。
 - **批量驳回**：owner 将数据集内全部 `in_review` → `rejected`（可选统一 `reject_reason`）。
 
-#### Scenario: 批量交审驳回待改
-- **WHEN** 标注员触发全部交审且存在若干 `rejected`
-- **THEN** 这些记录变为 `in_review`，驳回元数据清空
+产品标注台可为上述动作提供「全部通过 / 全部驳回」。标注员侧批量交审不作为产品入口；改完后切图或点单张「交审」即可。服务端 MAY 保留 `submit-rejected` 供兼容调用。
 
 #### Scenario: 批量通过待审
 - **WHEN** owner 触发全部通过且存在若干 `in_review`
