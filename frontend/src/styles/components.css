@@ -1104,6 +1104,31 @@
   flex-shrink: 0;
 }
 
+.lt-annotate-assignee-filter {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+}
+
+.lt-annotate-assignee-filter .lt-input {
+  min-width: 7.5rem;
+  max-width: 11rem;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.82rem;
+}
+
+.lt-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .lt-annotate-topbar-title {
   display: flex;
   align-items: baseline;

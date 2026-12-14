@@ -11,6 +11,7 @@ import type {
   DatasetAssetsPage,
   DatasetClass,
   DatasetMemberStatusCounts,
+  ProjectMember,
   Version,
   VersionManifest,
   VersionManifestEntry,
@@ -239,6 +240,11 @@ function AnnotateInner() {
   const [memberScope, setMemberScope] = useState<'mine' | 'all'>(() =>
     parseMemberScope(params.get('scope')),
   )
+  /** owner 按分配人筛：users.id | unassigned | ''=不限；URL ?assignee= */
+  const [assigneeFilter, setAssigneeFilter] = useState(
+    () => (params.get('assignee') || '').trim(),
+  )
+  const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([])
   /** 胶片右键菜单 */
   const [filmMenu, setFilmMenu] = useState<{
     memberIndex: number
@@ -886,12 +892,18 @@ function AnnotateInner() {
             return
           }
           const urlFilter = parseMemberFilter(params.get('filter'))
-          const urlScope = parseMemberScope(params.get('scope'))
+          const urlAssignee = (params.get('assignee') || '').trim()
+          // 带 assignee 时视为看「全部」里某人的图，勿再 mine
+          const urlScope = urlAssignee
+            ? 'all'
+            : parseMemberScope(params.get('scope'))
           setMemberFilter(urlFilter)
           setMemberScope(urlScope)
+          setAssigneeFilter(urlAssignee)
           const scopeMine = !isOwner || urlScope === 'mine'
           const qs = new URLSearchParams()
           if (scopeMine) qs.set('mine', '1')
+          else if (isOwner && urlAssignee) qs.set('assignee', urlAssignee)
           qs.set('ann_status', urlFilter === 'all' ? 'all' : urlFilter)
           qs.set('limit', String(MEMBER_PAGE_SIZE))
           qs.set('offset', '0')
@@ -938,10 +950,33 @@ function AnnotateInner() {
     versionParam,
     projectId,
     memberScope,
+    assigneeFilter,
     me?.id,
     isOwner,
     rolesLoading,
   ])
+
+  useEffect(() => {
+    if (!projectId || !isOwner || editLocked) {
+      setProjectMembers([])
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      try {
+        const rows = await api<ProjectMember[]>(
+          `/v1/projects/${projectId}/members`,
+        )
+        if (!cancelled) setProjectMembers(rows)
+      } catch (err) {
+        logError('annotate_project_members_failed', err)
+        if (!cancelled) setProjectMembers([])
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, isOwner, editLocked])
 
   const save = async (
     status: AnnStatus = 'draft',
@@ -1235,6 +1270,7 @@ function AnnotateInner() {
       const scopeMine = !isOwner || memberScope === 'mine'
       const qs = new URLSearchParams()
       if (scopeMine) qs.set('mine', '1')
+      else if (isOwner && assigneeFilter) qs.set('assignee', assigneeFilter)
       qs.set('ann_status', ann)
       qs.set('limit', String(MEMBER_PAGE_SIZE))
       qs.set('offset', String(pageIndex * MEMBER_PAGE_SIZE))
@@ -1253,6 +1289,7 @@ function AnnotateInner() {
       readOnly,
       isOwner,
       memberScope,
+      assigneeFilter,
       memberFilter,
       versionParam,
       applyManifestPage,
@@ -1503,6 +1540,7 @@ function AnnotateInner() {
       const scopeMine = !isOwner || memberScope === 'mine'
       const findQs = new URLSearchParams()
       if (scopeMine) findQs.set('mine', '1')
+      else if (isOwner && assigneeFilter) findQs.set('assignee', assigneeFilter)
       findQs.set('ann_status', 'none')
       findQs.set('limit', '1')
       findQs.set('offset', '0')
@@ -2326,6 +2364,12 @@ function AnnotateInner() {
 
   if (members.length === 0) {
     const mineEmpty = !readOnly && (memberScope === 'mine' || !isOwner)
+    const assigneeEmpty = !readOnly && isOwner && Boolean(assigneeFilter)
+    const assigneeLabel =
+      assigneeFilter === 'unassigned'
+        ? '未分配'
+        : projectMembers.find((m) => m.user_id === assigneeFilter)?.username ||
+          '该成员'
     return (
       <>
         <div style={{ padding: '1.25rem' }}>
@@ -2333,16 +2377,20 @@ function AnnotateInner() {
             title={
               readOnly
                 ? '该版本没有成员'
-                : mineEmpty
-                  ? '没有分给你的图片'
-                  : '数据集没有可标注成员'
+                : assigneeEmpty
+                  ? `没有「${assigneeLabel}」的图片`
+                  : mineEmpty
+                    ? '没有分给你的图片'
+                    : '数据集没有可标注成员'
             }
             description={
               readOnly
                 ? '此快照为空。'
-                : mineEmpty
-                  ? '请让负责人分配图片给你，或切换到「全部」查看整集。'
-                  : '请先将审查保留帧或图片加入数据集；也可切换到其他数据集。'
+                : assigneeEmpty
+                  ? '可改选分配人，或切回「全部成员」。'
+                  : mineEmpty
+                    ? '请让负责人分配图片给你，或切换到「全部」查看整集。'
+                    : '请先将审查保留帧或图片加入数据集；也可切换到其他数据集。'
             }
             action={
               <div
@@ -2360,11 +2408,37 @@ function AnnotateInner() {
                   <button
                     type="button"
                     className="lt-btn lt-btn-primary"
-                    onClick={() =>
-                      setMemberScope((s) => (s === 'mine' ? 'all' : 'mine'))
-                    }
+                    onClick={() => {
+                      if (assigneeEmpty || memberScope === 'mine') {
+                        setAssigneeFilter('')
+                        setMemberScope('all')
+                        setParams(
+                          (prev) => {
+                            const n = new URLSearchParams(prev)
+                            n.delete('assignee')
+                            n.delete('scope')
+                            return n
+                          },
+                          { replace: true },
+                        )
+                      } else {
+                        setAssigneeFilter('')
+                        setMemberScope('mine')
+                        setParams(
+                          (prev) => {
+                            const n = new URLSearchParams(prev)
+                            n.delete('assignee')
+                            n.set('scope', 'mine')
+                            return n
+                          },
+                          { replace: true },
+                        )
+                      }
+                    }}
                   >
-                    {memberScope === 'mine' ? '查看全部图片' : '只看分给我的'}
+                    {assigneeEmpty || memberScope === 'mine'
+                      ? '查看全部图片'
+                      : '只看分给我的'}
                   </button>
                 ) : null}
                 <Link
@@ -2443,35 +2517,114 @@ function AnnotateInner() {
         </span>
         <span
           className="lt-annotate-topbar-meta"
-          title="当前第几张 / 本集总数"
+          title="当前第几张 / 本集总数；当前图分配人"
         >
           {`${membersPage * MEMBER_PAGE_SIZE + index + 1}/${Math.max(membersTotal, 1)}`}
+          {members[index]?.assignee_username
+            ? ` · ${members[index].assignee_username}`
+            : members[index]
+              ? ' · 未分配'
+              : ''}
           {dirty && !editLocked ? ' · 编辑中' : ''}
         </span>
         <div className="lt-annotate-topbar-actions">
           {isOwner && !editLocked ? (
-            <button
-              type="button"
-              className="lt-btn"
-              onClick={() => {
-                const next = memberScope === 'mine' ? 'all' : 'mine'
-                setMemberFilter('all')
-                setMemberScope(next)
-                setParams(
-                  (prev) => {
-                    const n = new URLSearchParams(prev)
-                    if (next === 'all') n.delete('scope')
-                    else n.set('scope', next)
-                    n.delete('filter')
-                    return n
-                  },
-                  { replace: true },
-                )
-              }}
-              title="筛选：全部图片 / 只看分给我的"
-            >
-              {memberScope === 'mine' ? '只看我的' : '全部图片'}
-            </button>
+            <>
+              <div
+                className="lt-seg"
+                role="group"
+                aria-label="图片范围"
+              >
+                <button
+                  type="button"
+                  className={
+                    memberScope === 'mine' && !assigneeFilter
+                      ? 'lt-seg-item active'
+                      : 'lt-seg-item'
+                  }
+                  onClick={() => {
+                    setMemberFilter('all')
+                    setMemberScope('mine')
+                    setAssigneeFilter('')
+                    setParams(
+                      (prev) => {
+                        const n = new URLSearchParams(prev)
+                        n.set('scope', 'mine')
+                        n.delete('assignee')
+                        n.delete('filter')
+                        return n
+                      },
+                      { replace: true },
+                    )
+                  }}
+                  title="只看分给我的"
+                >
+                  只看我的
+                </button>
+                <button
+                  type="button"
+                  className={
+                    memberScope === 'all' || assigneeFilter
+                      ? 'lt-seg-item active'
+                      : 'lt-seg-item'
+                  }
+                  onClick={() => {
+                    setMemberFilter('all')
+                    setMemberScope('all')
+                    setParams(
+                      (prev) => {
+                        const n = new URLSearchParams(prev)
+                        n.delete('scope')
+                        n.delete('filter')
+                        return n
+                      },
+                      { replace: true },
+                    )
+                  }}
+                  title="查看数据集全部图片（可再按分配人筛）"
+                >
+                  全部
+                </button>
+              </div>
+              {memberScope === 'all' || assigneeFilter ? (
+                <label
+                  className="lt-annotate-assignee-filter"
+                  title="按分配人筛选当前胶片"
+                >
+                  <span className="lt-sr-only">分配人</span>
+                  <select
+                    className="lt-input"
+                    value={assigneeFilter}
+                    aria-label="按分配人筛选"
+                    onChange={(e) => {
+                      const v = e.target.value
+                      setMemberFilter('all')
+                      setMemberScope('all')
+                      setAssigneeFilter(v)
+                      setParams(
+                        (prev) => {
+                          const n = new URLSearchParams(prev)
+                          n.delete('scope')
+                          n.delete('filter')
+                          if (v) n.set('assignee', v)
+                          else n.delete('assignee')
+                          return n
+                        },
+                        { replace: true },
+                      )
+                    }}
+                  >
+                    <option value="">全部成员</option>
+                    <option value="unassigned">未分配</option>
+                    {projectMembers.map((w) => (
+                      <option key={w.user_id} value={w.user_id}>
+                        {w.username}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </>
           ) : null}
           {readOnly ? (
             <>

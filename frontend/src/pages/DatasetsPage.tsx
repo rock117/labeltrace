@@ -1250,7 +1250,13 @@ function DatasetsInner() {
                 去素材库
               </Link>
               <Link
-                to={pp(`/annotate?dataset=${active.id}`)}
+                to={pp(
+                  `/annotate?dataset=${active.id}${
+                    filterAssignee
+                      ? `&assignee=${encodeURIComponent(filterAssignee)}`
+                      : ''
+                  }`,
+                )}
                 className="lt-btn lt-btn-primary"
               >
                 打开标注台
@@ -2428,7 +2434,11 @@ function DatasetsInner() {
                   {pickedMembers.size === 1 ? (
                     <Link
                       to={pp(
-                        `/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}`,
+                        `/annotate?dataset=${active.id}&asset=${[...pickedMembers][0]}${
+                          filterAssignee
+                            ? `&assignee=${encodeURIComponent(filterAssignee)}`
+                            : ''
+                        }`,
                       )}
                       className="lt-btn lt-btn-primary"
                     >
@@ -2856,7 +2866,13 @@ function DatasetsInner() {
               const assetId = memberMenu.member.asset_id
               setMemberMenu(null)
               window.open(
-                pp(`/annotate?dataset=${active.id}&asset=${assetId}`),
+                pp(
+                  `/annotate?dataset=${active.id}&asset=${assetId}${
+                    filterAssignee
+                      ? `&assignee=${encodeURIComponent(filterAssignee)}`
+                      : ''
+                  }`,
+                ),
                 '_blank',
                 'noopener,noreferrer',
               )
