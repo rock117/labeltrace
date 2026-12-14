@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -1267,16 +1268,16 @@ def list_members(
     # 旧客户端 submitted ≡ ready
     want = "ready" if ann_status == "submitted" else ann_status
     assist_want = assist or "all"
-    built: list[
-        tuple[
-            DatasetAsset,
-            Literal["in_review", "rejected", "ready"] | None,
-            bool,
-            bool,
-            bool,
-            str | None,
-        ]
-    ] = []
+    @dataclass(frozen=True, slots=True)
+    class _BuiltRow:
+        row: DatasetAsset
+        status: Literal["in_review", "rejected", "ready"] | None
+        has_sug: bool
+        accepted: bool
+        rejected_flag: bool
+        reason: str | None
+
+    built: list[_BuiltRow] = []
     counts = DatasetMemberStatusCounts()
     for r in rows:
         raw = status_map.get(r.asset_id)
@@ -1333,7 +1334,16 @@ def list_members(
                 for it in items
             ):
                 continue
-        built.append((r, st, has_sug, accepted, rejected_flag, reason))
+        built.append(
+            _BuiltRow(
+                row=r,
+                status=st,
+                has_sug=has_sug,
+                accepted=accepted,
+                rejected_flag=rejected_flag,
+                reason=reason,
+            )
+        )
 
     total = len(built)
     page_offset = offset
@@ -1341,8 +1351,8 @@ def list_members(
         focus_idx = next(
             (
                 i
-                for i, (row, _, _, _, _) in enumerate(built)
-                if row.asset_id == focus_asset_id
+                for i, item in enumerate(built)
+                if item.row.asset_id == focus_asset_id
             ),
             None,
         )
@@ -1352,35 +1362,35 @@ def list_members(
     name_map = usernames_for_ids(
         db,
         [
-            r.assignee_user_id
-            for r, _, _, _, _, _ in page_rows
-            if r.assignee_user_id
+            item.row.assignee_user_id
+            for item in page_rows
+            if item.row.assignee_user_id
         ],
     )
     out: list[DatasetAssetOut] = []
-    for r, st, has_sug, accepted, rejected_flag, reason in page_rows:
-        asset = db.get(Asset, r.asset_id)
+    for item in page_rows:
+        asset = db.get(Asset, item.row.asset_id)
         if asset is None:
             continue
         preview = _preview_shapes_from_items(
-            items_by_asset.get(r.asset_id) or [],
+            items_by_asset.get(item.row.asset_id) or [],
             class_meta=class_meta,
         )
         out.append(
             _asset_out(
-                r.asset_id,
-                r.split,
+                item.row.asset_id,
+                item.row.split,
                 asset.media_kind,
                 asset.filename,
-                annotation_status=st,
-                annotation_rejected=rejected_flag,
-                reject_reason=reason if rejected_flag else None,
-                assignee_user_id=r.assignee_user_id,
-                assignee_username=name_map.get(r.assignee_user_id)
-                if r.assignee_user_id
+                annotation_status=item.status,
+                annotation_rejected=item.rejected_flag,
+                reject_reason=item.reason if item.rejected_flag else None,
+                assignee_user_id=item.row.assignee_user_id,
+                assignee_username=name_map.get(item.row.assignee_user_id)
+                if item.row.assignee_user_id
                 else None,
-                has_assist_suggestion=has_sug,
-                assist_accepted=accepted,
+                has_assist_suggestion=item.has_sug,
+                assist_accepted=item.accepted,
                 preview_shapes=preview,
             )
         )
