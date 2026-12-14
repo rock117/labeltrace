@@ -290,8 +290,9 @@ def get_version(
 class VersionManifestStatusCounts(BaseModel):
     all: int = 0
     none: int = 0
-    draft: int = 0
+    draft: int = 0  # 已废弃，恒 0
     in_review: int = 0
+    rejected: int = 0
     ready: int = 0
     submitted: int = 0  # 兼容 = ready
 
@@ -305,19 +306,20 @@ class VersionManifestPage(BaseModel):
 
 
 def _manifest_entry_status(entry: dict[str, Any]) -> str:
-    from app.services.ann_status import normalize_ann_status
+    from app.services.ann_status import coerce_ann_status
 
     st = entry.get("annotationStatus") or entry.get("annotation_status")
-    norm = normalize_ann_status(str(st) if st else None)
+    norm = coerce_ann_status(str(st) if st else None)
     if norm == "ready":
         return "ready"
     if norm == "in_review":
         return "in_review"
-    if norm == "draft":
-        return "draft"
+    if norm == "rejected":
+        return "rejected"
     items = ((entry.get("shapes") or {}).get("items")) or []
     if items:
-        return "draft"
+        # 历史快照 draft/未知 → 按有框计为就绪展示
+        return "ready"
     return "none"
 
 
@@ -330,7 +332,15 @@ def get_manifest(
     offset: Annotated[int, Query(ge=0)] = 0,
     focus_asset_id: Annotated[str | None, Query()] = None,
     ann_status: Annotated[
-        Literal["all", "none", "draft", "in_review", "ready", "submitted"],
+        Literal[
+            "all",
+            "none",
+            "in_review",
+            "rejected",
+            "ready",
+            "submitted",
+            "draft",
+        ],
         Query(),
     ] = "all",
 ) -> VersionManifestPage:
@@ -346,6 +356,8 @@ def get_manifest(
     raw_entries = list((v.manifest or {}).get("entries") or [])
     counts = VersionManifestStatusCounts()
     want = "ready" if ann_status == "submitted" else ann_status
+    if want == "draft":
+        want = "none"  # 已废弃
     filtered: list[Any] = []
     for e in raw_entries:
         if not isinstance(e, dict):
@@ -354,8 +366,8 @@ def get_manifest(
         counts.all += 1
         if key == "none":
             counts.none += 1
-        elif key == "draft":
-            counts.draft += 1
+        elif key == "rejected":
+            counts.rejected += 1
         elif key == "in_review":
             counts.in_review += 1
         else:

@@ -38,6 +38,7 @@ from app.models.dataset_asset import DatasetAsset
 from app.models.frame_extract_job import FrameExtractJob
 from app.models.membership import Membership
 from app.services.assignment import (
+    apply_assignee,
     default_owner_assignee_id,
     must_list_mine_only,
     resolve_assignee_user_id,
@@ -170,9 +171,12 @@ class DatasetAssetOut(BaseModel):
     split: str
     media_kind: str
     filename: str
-    annotation_status: Literal["draft", "in_review", "ready"] | None = None
-    # 驳回待改：status=draft 且 rejected_at 非空
+    annotation_status: (
+        Literal["in_review", "rejected", "ready"] | None
+    ) = None
+    # 兼容：status=rejected
     annotation_rejected: bool = False
+    reject_reason: str | None = None
     assignee_user_id: str | None = None
     assignee_username: str | None = None
     has_assist_suggestion: bool = False
@@ -183,16 +187,15 @@ class DatasetAssetOut(BaseModel):
 class DatasetMemberStatusCounts(BaseModel):
     all: int = 0
     none: int = 0
-    draft: int = 0
+    draft: int = 0  # 已废弃，恒 0（兼容旧客户端）
     in_review: int = 0
+    rejected: int = 0
     ready: int = 0
     submitted: int = 0  # 兼容：等于 ready
     ready_empty: int = 0
     has_assist_suggestion: int = 0
     assist_accepted: int = 0
-    # draft 且 rejected_at 非空（含在 draft 计数内）
-    rejected: int = 0
-    # 未处理 + 未驳回草稿
+    # 未处理（无工作标注）
     todo_annotate: int = 0
 
 
@@ -382,8 +385,11 @@ def _asset_out(
     media_kind: str,
     filename: str,
     *,
-    annotation_status: Literal["draft", "in_review", "ready"] | None = None,
+    annotation_status: (
+        Literal["in_review", "rejected", "ready"] | None
+    ) = None,
     annotation_rejected: bool = False,
+    reject_reason: str | None = None,
     assignee_user_id: str | None = None,
     assignee_username: str | None = None,
     has_assist_suggestion: bool = False,
@@ -397,6 +403,7 @@ def _asset_out(
         filename=filename,
         annotation_status=annotation_status,
         annotation_rejected=annotation_rejected,
+        reject_reason=reject_reason,
         assignee_user_id=assignee_user_id,
         assignee_username=assignee_username,
         has_assist_suggestion=has_assist_suggestion,
@@ -790,6 +797,7 @@ def _upsert_one_dataset_asset(
     split: Split,
     default_assignee: str | None,
     name_map: dict[str, str],
+    actor_user_id: str | None = None,
 ) -> tuple[DatasetAssetOut, Literal["inserted", "existing"]]:
     """单条加入或恢复；已在集中则原样返回。"""
     from app.db.soft_delete import INCLUDE_DELETED, restore_deleted
@@ -806,19 +814,26 @@ def _upsert_one_dataset_asset(
     if existing is not None and existing.is_deleted == 1:
         restore_deleted(existing)
         existing.split = split
-        existing.assignee_user_id = default_assignee
+        apply_assignee(
+            existing,
+            assignee_user_id=default_assignee,
+            actor_user_id=actor_user_id,
+        )
         assignee_uid = default_assignee
         out_split = split
         kind: Literal["inserted", "existing"] = "inserted"
     elif existing is None:
-        db.add(
-            DatasetAsset(
-                dataset_id=dataset_id,
-                asset_id=asset.id,
-                split=split,
-                assignee_user_id=default_assignee,
-            )
+        row = DatasetAsset(
+            dataset_id=dataset_id,
+            asset_id=asset.id,
+            split=split,
         )
+        apply_assignee(
+            row,
+            assignee_user_id=default_assignee,
+            actor_user_id=actor_user_id,
+        )
+        db.add(row)
         assignee_uid = default_assignee
         out_split = split
         kind = "inserted"
@@ -872,6 +887,7 @@ def add_assets(
             split=body.split,
             default_assignee=default_assignee,
             name_map=name_map,
+            actor_user_id=user.id,
         )
         out.append(row)
     db.commit()
@@ -946,6 +962,7 @@ def add_assets_from_library(
             split=body.split,
             default_assignee=default_assignee,
             name_map=name_map,
+            actor_user_id=user.id,
         )
         if kind == "inserted":
             inserted += 1
@@ -1022,8 +1039,12 @@ def patch_member(
     if "assignee_user_id" in body.model_fields_set:
         if not has_any_role(m, OWNER_ROLES):
             raise ForbiddenError("仅负责人可改任务分配")
-        row.assignee_user_id = resolve_assignee_user_id(
-            db, ds.project_id, body.assignee_user_id
+        apply_assignee(
+            row,
+            assignee_user_id=resolve_assignee_user_id(
+                db, ds.project_id, body.assignee_user_id
+            ),
+            actor_user_id=user.id,
         )
     db.commit()
     names = usernames_for_ids(
@@ -1067,7 +1088,11 @@ def assign_members(
         asset = db.get(Asset, aid)
         if asset is None:
             raise NotFoundError(f"素材不存在: {aid}")
-        row.assignee_user_id = target
+        apply_assignee(
+            row,
+            assignee_user_id=target,
+            actor_user_id=user.id,
+        )
         out.append(
             _asset_out(
                 aid,
@@ -1089,32 +1114,29 @@ def assign_members(
 
 
 def _ann_status_of(
-    raw: tuple[str, bool] | None,
-) -> Literal["draft", "in_review", "ready"] | None:
+    raw: tuple[str, bool, bool] | None,
+) -> Literal["in_review", "rejected", "ready"] | None:
+    """raw: (status, has_shapes, has_rejected_at)。无记录 → None。"""
     if raw is None:
         return None
-    st, has_shapes = raw
-    from app.services.ann_status import normalize_ann_status
+    st, _has_shapes, has_rej = raw
+    from app.services.ann_status import coerce_ann_status
+    from datetime import datetime, timezone
 
-    norm = normalize_ann_status(st)
-    if norm == "ready":
-        return "ready"
-    if norm == "in_review":
-        return "in_review"
-    if norm == "draft" or has_shapes:
-        return "draft"
-    return None
+    # coerce 只需 rejected_at 是否非空
+    fake_at = datetime.now(timezone.utc) if has_rej else None
+    return coerce_ann_status(st, rejected_at=fake_at)
 
 
 def _member_status_key(
-    ann_status: Literal["draft", "in_review", "ready"] | None,
-) -> Literal["none", "draft", "in_review", "ready"]:
+    ann_status: Literal["in_review", "rejected", "ready"] | None,
+) -> Literal["none", "in_review", "rejected", "ready"]:
     if ann_status == "ready":
         return "ready"
     if ann_status == "in_review":
         return "in_review"
-    if ann_status == "draft":
-        return "draft"
+    if ann_status == "rejected":
+        return "rejected"
     return "none"
 
 
@@ -1128,13 +1150,13 @@ def list_members(
         Literal[
             "all",
             "none",
-            "draft",
             "in_review",
+            "rejected",
             "ready",
             "submitted",
             "ready_empty",
             "todo_annotate",
-            "rejected",
+            "draft",  # 已废弃：等同 none（无匹配）
         ],
         Query(),
     ] = "all",
@@ -1159,7 +1181,7 @@ def list_members(
     source_kind / extract_job_id / import_id：按素材来源筛选（显式字段，不猜测）。
     assist: suggestion=当前有未处理建议；accepted=曾接受过 AI。
     ann_status=ready_empty：就绪且 shapes.items 为空（无目标）。
-    ann_status=todo_annotate：未处理或未驳回草稿；rejected：draft 且 rejected_at 非空。
+    ann_status=todo_annotate：仅未处理（无工作标注）；rejected：status=rejected。
     class_id：仅保留工作区标注 shapes 中至少含该 classId 的成员；与其它筛选 AND 联合。
     若传 focus_asset_id，则忽略传入的 offset，改为返回包含该素材的那一页。
     """
@@ -1202,8 +1224,8 @@ def list_members(
 
     rows = list(db.scalars(q).all())
     asset_ids = [r.asset_id for r in rows]
-    # status, has_shapes, rejected
-    status_map: dict[UUID, tuple[str, bool, bool]] = {}
+    # status, has_shapes, has_rejected_at, reject_reason
+    status_map: dict[UUID, tuple[str, bool, bool, str | None]] = {}
     items_by_asset: dict[UUID, list] = {}
     suggest_ids: set[UUID] = set()
     if asset_ids:
@@ -1217,8 +1239,13 @@ def list_members(
             if not isinstance(items, list):
                 items = []
             items_by_asset[ann.asset_id] = items
-            rejected = ann.rejected_at is not None
-            status_map[ann.asset_id] = (ann.status or "", bool(items), rejected)
+            rejected = ann.rejected_at is not None or (ann.status or "") == "rejected"
+            status_map[ann.asset_id] = (
+                ann.status or "",
+                bool(items),
+                rejected,
+                getattr(ann, "reject_reason", None),
+            )
         for sug in db.scalars(
             select(AssistSuggestion).where(
                 AssistSuggestion.dataset_id == dataset_id,
@@ -1243,35 +1270,31 @@ def list_members(
     built: list[
         tuple[
             DatasetAsset,
-            Literal["draft", "in_review", "ready"] | None,
+            Literal["in_review", "rejected", "ready"] | None,
             bool,
             bool,
             bool,
+            str | None,
         ]
     ] = []
     counts = DatasetMemberStatusCounts()
     for r in rows:
         raw = status_map.get(r.asset_id)
         has_shapes = bool(raw[1]) if raw is not None else False
-        is_rejected = bool(raw[2]) if raw is not None else False
         st = _ann_status_of(
-            (raw[0], raw[1]) if raw is not None else None
+            (raw[0], raw[1], raw[2]) if raw is not None else None
         )
         key = _member_status_key(st)
         has_sug = r.asset_id in suggest_ids
         accepted = r.assist_accepted_at is not None
-        # 仅 draft 上的 rejected_at 算驳回待改
-        rejected_flag = bool(is_rejected and key == "draft")
+        rejected_flag = key == "rejected"
+        reason = raw[3] if raw is not None else None
         counts.all += 1
         if key == "none":
             counts.none += 1
             counts.todo_annotate += 1
-        elif key == "draft":
-            counts.draft += 1
-            if rejected_flag:
-                counts.rejected += 1
-            else:
-                counts.todo_annotate += 1
+        elif key == "rejected":
+            counts.rejected += 1
         elif key == "in_review":
             counts.in_review += 1
         else:
@@ -1288,12 +1311,11 @@ def list_members(
             if key != "ready" or has_shapes:
                 continue
         elif want == "todo_annotate":
-            if key == "none":
-                pass
-            elif key == "draft" and not rejected_flag:
-                pass
-            else:
+            if key != "none":
                 continue
+        elif want == "draft":
+            # 已废弃
+            continue
         elif want == "rejected":
             if not rejected_flag:
                 continue
@@ -1311,7 +1333,7 @@ def list_members(
                 for it in items
             ):
                 continue
-        built.append((r, st, has_sug, accepted, rejected_flag))
+        built.append((r, st, has_sug, accepted, rejected_flag, reason))
 
     total = len(built)
     page_offset = offset
@@ -1329,10 +1351,14 @@ def list_members(
     page_rows = built[page_offset : page_offset + limit]
     name_map = usernames_for_ids(
         db,
-        [r.assignee_user_id for r, _, _, _, _ in page_rows if r.assignee_user_id],
+        [
+            r.assignee_user_id
+            for r, _, _, _, _, _ in page_rows
+            if r.assignee_user_id
+        ],
     )
     out: list[DatasetAssetOut] = []
-    for r, st, has_sug, accepted, rejected_flag in page_rows:
+    for r, st, has_sug, accepted, rejected_flag, reason in page_rows:
         asset = db.get(Asset, r.asset_id)
         if asset is None:
             continue
@@ -1348,6 +1374,7 @@ def list_members(
                 asset.filename,
                 annotation_status=st,
                 annotation_rejected=rejected_flag,
+                reject_reason=reason if rejected_flag else None,
                 assignee_user_id=r.assignee_user_id,
                 assignee_username=name_map.get(r.assignee_user_id)
                 if r.assignee_user_id

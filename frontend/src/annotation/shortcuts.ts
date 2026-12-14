@@ -23,7 +23,8 @@ export type ShortcutActionId =
   | 'edit.copy'
   | 'edit.paste'
   | 'edit.delete'
-  | 'edit.saveDraft'
+  | 'review.approve'
+  | 'review.reject'
   | 'view.fit'
   | 'ui.shortcuts'
 
@@ -33,6 +34,7 @@ export type ShortcutGroup =
   | 'edit'
   | 'view'
   | 'assist'
+  | 'review'
   | 'ui'
 
 /** 一条键位：mod = Ctrl（Win/Linux）或 ⌘（mac） */
@@ -175,11 +177,18 @@ export const SHORTCUT_ACTIONS: ShortcutActionDef[] = [
     fixedAliases: [{ key: 'Backspace' }],
   },
   {
-    id: 'edit.saveDraft',
-    label: '保存草稿',
-    group: 'edit',
+    id: 'review.approve',
+    label: '通过待审',
+    group: 'review',
     remappable: true,
-    defaultChord: { key: 's', mod: true },
+    defaultChord: { key: 'a' },
+  },
+  {
+    id: 'review.reject',
+    label: '驳回待审',
+    group: 'review',
+    remappable: true,
+    defaultChord: { key: 'r' },
   },
   {
     id: 'view.fit',
@@ -245,6 +254,7 @@ export const SHORTCUT_GROUP_LABEL: Record<ShortcutGroup, string> = {
   edit: '编辑',
   view: '视图',
   assist: 'AI 辅助',
+  review: '审核',
   ui: '界面',
 }
 

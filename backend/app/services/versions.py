@@ -163,7 +163,9 @@ def _build_manifest(db: Session, dataset_id: UUID) -> dict[str, Any]:
             "filename": asset.filename,
             "shapes": (ann.shapes if ann else {"format": "xyxy_abs", "items": []}),
             "annotationStatus": (
-                (normalize_ann_status(ann.status) if ann else None) or "draft"
+                (
+                    normalize_ann_status(ann.status) if ann else None
+                ) or "ready"
             ),
         }
         if asset.media_kind == "frame":
@@ -390,16 +392,21 @@ def apply_version_to_workspace(
         if not isinstance(shapes, dict):
             shapes = {"format": "xyxy_abs", "items": []}
 
+        from app.services.assignment import apply_assignee
+
         member = db.get(DatasetAsset, (ver.dataset_id, asset_id))
         if member is None:
-            db.add(
-                DatasetAsset(
-                    dataset_id=ver.dataset_id,
-                    asset_id=asset_id,
-                    split=split,
-                    assignee_user_id=default_assignee,
-                )
+            row = DatasetAsset(
+                dataset_id=ver.dataset_id,
+                asset_id=asset_id,
+                split=split,
             )
+            apply_assignee(
+                row,
+                assignee_user_id=default_assignee,
+                actor_user_id=user_id,
+            )
+            db.add(row)
             added += 1
         else:
             overwritten += 1
@@ -410,20 +417,32 @@ def apply_version_to_workspace(
                 Annotation.asset_id == asset_id,
             )
         )
+        # 载入工作区：无草稿态；按审核模式落到就绪或待审以便继续改/审
+        from app.services.ann_status import complete_status_for_mode
+
+        ds_row = db.get(Dataset, ver.dataset_id)
+        target = complete_status_for_mode(
+            getattr(ds_row, "review_mode", None) if ds_row else None,
+            as_owner=True,
+        )
         if ann is None:
             db.add(
                 Annotation(
                     dataset_id=ver.dataset_id,
                     asset_id=asset_id,
                     shapes=shapes,
-                    status="draft",
+                    status=target,
                     updated_by=user_id,
                 )
             )
         else:
             ann.shapes = shapes
-            ann.status = "draft"
+            ann.status = target
             ann.updated_by = user_id
+            ann.rejected_at = None
+            ann.rejected_by = None
+            if hasattr(ann, "reject_reason"):
+                ann.reject_reason = None
 
     db.commit()
     logger.info(

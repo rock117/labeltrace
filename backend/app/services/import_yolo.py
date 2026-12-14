@@ -800,16 +800,21 @@ def run_dataset_import(import_id: UUID) -> dict[str, Any]:
                 db.flush()
                 created += 1
 
+            from app.services.assignment import apply_assignee
+
             member = db.get(DatasetAsset, (ds.id, asset.id))
             if member is None:
-                db.add(
-                    DatasetAsset(
-                        dataset_id=ds.id,
-                        asset_id=asset.id,
-                        split=img.split,
-                        assignee_user_id=default_assignee,
-                    )
+                row = DatasetAsset(
+                    dataset_id=ds.id,
+                    asset_id=asset.id,
+                    split=img.split,
                 )
+                apply_assignee(
+                    row,
+                    assignee_user_id=default_assignee,
+                    actor_user_id=imp.created_by,
+                )
+                db.add(row)
             else:
                 member.split = img.split
 

@@ -495,19 +495,35 @@ def accept_suggestions(
         allowed_class_ids=allowed,
     )
     if ann is None:
+        # 无草稿态：采纳后按数据集审核模式落到交审/就绪目标
+        from app.models.dataset import Dataset
+        from app.services.ann_status import complete_status_for_mode
+        from app.services.assignment import is_project_owner
+        from app.auth.deps import get_membership
+
+        ds = db.get(Dataset, dataset_id)
+        m = (
+            get_membership(db, ds.project_id, user_id)
+            if ds is not None
+            else None
+        )
+        owner = bool(m and is_project_owner(m))
+        target = complete_status_for_mode(
+            getattr(ds, "review_mode", None) if ds else None,
+            as_owner=owner,
+        )
         ann = Annotation(
             dataset_id=dataset_id,
             asset_id=asset_id,
             shapes=shapes,
-            status="draft",
+            status=target,
             updated_by=user_id,
         )
         db.add(ann)
     else:
         ann.shapes = shapes
         ann.updated_by = user_id
-        # 采纳即进入编辑态；已就绪/待审须降为 draft，与人工改框一致
-        ann.status = "draft"
+        # 保留原状态（待审/就绪/驳回）；仅更新框
 
     # 移除已接受的建议项；若全接受则软删行
     if indices is None:

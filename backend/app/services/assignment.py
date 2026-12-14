@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
@@ -12,6 +13,24 @@ from app.core.errors import ForbiddenError, ValidationAppError
 from app.models.dataset_asset import DatasetAsset
 from app.models.membership import Membership
 from app.models.user import User
+
+
+def apply_assignee(
+    row: DatasetAsset,
+    *,
+    assignee_user_id: str | None,
+    actor_user_id: str | None,
+    at: datetime | None = None,
+) -> None:
+    """写入/清空 assignee，并同步 assigned_at / assigned_by（指派时间与指派人）。"""
+    row.assignee_user_id = assignee_user_id
+    if assignee_user_id:
+        row.assigned_at = at or datetime.now(timezone.utc)
+        row.assigned_by_user_id = (actor_user_id or "").strip() or None
+    else:
+        row.assigned_at = None
+        row.assigned_by_user_id = None
+
 
 
 def is_project_owner(m: Membership) -> bool:

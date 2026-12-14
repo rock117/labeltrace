@@ -139,22 +139,37 @@
 - **WHEN** 建议生成时类名尚不在词表（`classId` 空、仅有 `labelHint`），用户随后创建并启用同名类别再接受该建议
 - **THEN** 系统按当前词表将 `labelHint` 解析为 `classId` 并写入标注；不得要求用户必须重新跑一遍建议（若仍无法解析则仍报错）
 
-#### Scenario: 采纳建议后进入进行中
+#### Scenario: 采纳建议后保留或落到交出口
 - **WHEN** 用户采纳一条或多条 AI 建议写入工作标注
-- **THEN** 该成员工作标注 `status` 为 `draft`（若原先为 `ready` / `in_review` 亦降为 `draft`）；进度与胶片角标同步为进行中
+- **THEN** 若该成员已有 `ready` / `in_review` / `rejected` 则保留原状态只更新 shapes；若尚无记录则按角色与 `review_mode` 写入交本张目标态（`ready` 或 `in_review`）
 
 ### Requirement: 标注状态（单一发版就绪态）
-工作标注 `status` SHALL 为以下之一：`draft`（进行中）、`in_review`（待审）、`ready`（**唯一**可发版就绪态）。无工作标注记录视为未处理（UI 可称未标注，不是库内 status 值）。历史值 `submitted` MUST 视为 `ready`（迁移与读兼容）。
+工作标注 `status` SHALL 为以下之一：
+- **`in_review`（待审）**：已交审，等待负责人审核（仅 `review_mode=on` 路径出现）
+- **`rejected`（驳回待改）**：负责人驳回，须修改后再交审
+- **`ready`（已就绪）**：**唯一**可发版态
 
-发版就绪 **只认** `ready`，不得另设并行的「已提交 / 已通过」双门槛。
+无工作标注记录视为**未处理**（不是库内 status）。**不得**再使用用户可见的 `draft` 状态；历史 `draft` 迁移：有驳回元数据 → `rejected`，否则 → `ready`。历史 `submitted` MUST 视为 `ready`。
 
-数据集 `review_mode`（见 datasets）：
-- **`off`（默认）**：交本张 / 切图自动保存写入 `ready`（短路，不出现待审）。
-- **`on`**：交本张 / 切图自动保存写入 `in_review`；仅项目 `owner` 可将 `in_review` **通过**为 `ready`，或 **驳回**为 `draft`（shapes 保留，并写入 `rejected_at`；再次交审/就绪或通过时清空）。非 owner 写入 `ready` MUST 拒绝。
+发版就绪 **只认** `ready`。
 
-产品主路径：用户在工作区标注台**切换成员或离开标注台**时，若当前图有未保存改动，SHALL 按上表自动写入目标状态（`off`→`ready`，`on`→`in_review`）。用户仍可显式「仅存草稿」写入 `draft`。
+#### 状态转换（总表）
 
-AI 预标与人工标注共用本状态机；来源元数据另计，不新增发版态。
+**审核关（`review_mode=off`）**
+- 未处理 →（提交 / 切图收口）→ `ready`
+- （无 `in_review` / `rejected` 主路径）
+
+**审核开（`review_mode=on`）**
+- 未处理 →（标注员交审 / 切图收口）→ `in_review`
+- 未处理 →（负责人本人提交 / 切图）→ `ready`（免自审）
+- `in_review` →（负责人通过）→ `ready`
+- `in_review` →（负责人驳回，可选 `reject_reason`）→ `rejected`
+- `rejected` →（标注员交审 / 切图收口 / 批量交审）→ `in_review`
+- 负责人可将范围内全部 `in_review` 批量通过或批量驳回（服务端范围接口，禁止前端拼 id）
+
+产品主路径：切换成员或离开标注台时，有未保存改动 SHALL 按上表自动写入目标态。MUST NOT 提供「仅存草稿」入口。
+
+AI 预标与人工标注共用本状态机。
 
 #### Scenario: 无审核时提交即就绪
 - **GIVEN** 数据集 `review_mode=off`
@@ -166,24 +181,29 @@ AI 预标与人工标注共用本状态机；来源元数据另计，不新增�
 - **WHEN** 标注员交本张或切图自动保存
 - **THEN** 状态为 `in_review`（不是 `ready`）
 
+#### Scenario: 审核开启时负责人自己标注免审
+- **GIVEN** 数据集 `review_mode=on` 且当前用户为项目 `owner`
+- **WHEN** 其交本张、切图自动保存或批量交审驳回待改
+- **THEN** 状态为 `ready`（不是 `in_review`）；标注台主按钮文案为「提交」/「提交全部」，不得对本人标注展示「交审」
+
 #### Scenario: owner 通过待审
 - **GIVEN** 成员标注为 `in_review`
 - **WHEN** owner 通过
-- **THEN** 状态变为 `ready`，shapes 不变
+- **THEN** 状态变为 `ready`，shapes 不变；产品 SHOULD 自动跳到下一张待审
 
 #### Scenario: owner 驳回待审
 - **GIVEN** 成员标注为 `in_review`
-- **WHEN** owner 驳回
-- **THEN** 状态变为 `draft`，`rejected_at` 非空，shapes 保留供修改；待办计入「驳回待改」
+- **WHEN** owner 驳回（可填原因）
+- **THEN** 状态变为 `rejected`，`rejected_at` / `rejected_by` 非空，可选 `reject_reason`；shapes 保留；待办计入「驳回待改」；标注台展示驳回原因；SHOULD 跳到下一张待审
 
 #### Scenario: 非 owner 不得直接就绪（审核开启时）
 - **GIVEN** `review_mode=on` 且用户仅有 annotator
 - **WHEN** 其尝试将标注写为 `ready`
 - **THEN** 系统拒绝
 
-#### Scenario: 仅存草稿
-- **WHEN** 用户显式选择仅存草稿
-- **THEN** 当前改动保存为 `draft`（不算发版就绪）
+#### Scenario: 不得再写入 draft
+- **WHEN** 客户端请求将标注 status 写为 `draft`
+- **THEN** 系统拒绝
 
 ### Requirement: 未标注与无目标（负样本）区分
 系统 MUST 区分「尚未处理」与「已确认无检测目标」：
@@ -200,11 +220,11 @@ AI 预标与人工标注共用本状态机；来源元数据另计，不新增�
 - **THEN** 发版条件仍视为未完成；MUST NOT 等同于已确认无目标
 
 #### Scenario: 有框则不是未标注
-- **WHEN** 某成员工作标注中已有几何项（无论 draft / in_review / ready）
+- **WHEN** 某成员工作标注中已有几何项（无论 in_review / rejected / ready）
 - **THEN** 进度与筛选不得将其列为未标注
 
 ### Requirement: 标注进度可见
-工作区标注台 SHALL 展示进度：未处理、进行中（draft）、待审（`in_review`；仅 `review_mode=on` 时展示该项）、已就绪（`ready`）与总成员数。胶片条 MUST 能区分上述状态，支持按状态筛选，以及跳转到下一张未处理成员。`ready` 且无框 SHOULD 显示为无目标。主操作按钮按角色与当前状态只展示下一步（存草稿 / 交审或提交 / 通过 / 驳回），不得一次堆出全部动作。胶片缩略图 SHOULD 提供右键菜单覆盖常见状态操作（标为无目标、改回草稿、提交/交审；审核开启且为负责人时含通过/驳回），避免为凑操作堆满顶栏。
+工作区标注台 SHALL 展示进度：未处理、驳回待改（`rejected`）、待审（`in_review`；仅 `review_mode=on`）、已就绪（`ready`）与总成员数。胶片条 MUST 能区分上述状态并支持筛选与跳到下一未处理。`ready` 且无框 SHOULD 显示为无目标。主操作按角色只展示下一步（交审或提交 / 通过 / 驳回 / 批量）；不得提供「草稿」按钮。胶片右键覆盖标为无目标、提交/交审；开审核且负责人含通过/驳回。
 
 #### Scenario: 胶片右键标为无目标
 - **WHEN** 用户在可写标注台上对胶片某成员右键选择「标为无目标」（有框时须确认清空）
@@ -212,7 +232,7 @@ AI 预标与人工标注共用本状态机；来源元数据另计，不新增�
 
 #### Scenario: 看到阶段进度
 - **WHEN** 用户打开含若干成员的数据集工作区标注台
-- **THEN** 界面显示未处理 / 进行中 /（若开启审核）待审 / 已就绪数量
+- **THEN** 界面显示未处理 /（若有）驳回待改 /（若开启审核）待审 / 已就绪数量
 
 #### Scenario: 审核关闭时不展示待审筛选项
 - **GIVEN** `review_mode=off`
@@ -228,28 +248,31 @@ AI 预标与人工标注共用本状态机；来源元数据另计，不新增�
 - **THEN** 前端成员状态与该标注一致（至少不再显示为未标注）；若列表滞后导致状态桶变化，进度计数一并纠正
 
 #### Scenario: 状态变更后进度与筛选总数一致
-- **GIVEN** 胶片条按某状态筛选（如未处理 / 进行中 / 待审）
-- **WHEN** 用户保存、交审、通过、驳回或采纳建议使当前成员离开该状态桶
-- **THEN** 进度各桶计数更新，且该筛选下的成员总数（分页分母）同步减少；本地胶片不再把该成员算进当前筛选结果
+- **GIVEN** 胶片条按某状态筛选（如未处理 / 待审 / 驳回待改）
+- **WHEN** 用户交审、通过、驳回或采纳建议使当前成员离开该状态桶
+- **THEN** 进度各桶计数更新，且该筛选下的成员总数（分页分母）同步减少
 
 #### Scenario: 跳到下一张未标注
 - **WHEN** 用户触发「下一张未标注」且后方仍有未处理成员
-- **THEN** 标注台打开该成员，并将筛选切到「未处理」且按该筛选重拉成员页（分页总数为未处理数）
+- **THEN** 标注台打开该成员，并将筛选切到「未处理」且按该筛选重拉成员页
 
 #### Scenario: 上一张下一张遵循当前筛选
 - **WHEN** 用户按某状态筛选并点击上一张/下一张
 - **THEN** 导航仅在该筛选结果内移动
 
-#### Scenario: 一键推进全部草稿
-- **WHEN** 用户在工作区标注台触发批量推进全部草稿
-- **THEN** 所有 `draft` 按 `review_mode` 变为 `ready`（off）或 `in_review`（on）；无标注记录的成员不受影响
+### Requirement: 批量交审与批量审核
+系统 SHALL 提供服务端范围接口：
+- **批量交审/提交**：将可见范围内 `rejected`（及遗留 draft）推进为下一站（`review_mode=off` 或 owner → `ready`；`on` 且非 owner → `in_review`）；UI 文案「全部交审」或「提交全部」。新图主路径靠切图自动交审，无需草稿攒批。
+- **批量通过**：owner 将数据集内全部 `in_review` → `ready`。
+- **批量驳回**：owner 将数据集内全部 `in_review` → `rejected`（可选统一 `reject_reason`）。
 
-### Requirement: 批量推进草稿
-系统 SHALL 支持将数据集工作区内所有 `draft` 标注一次性推进为下一站（`review_mode=off` → `ready`；`on` → `in_review`），不修改 shapes；无标注记录的成员 MUST NOT 被凭空创建。产品 UI SHALL 提供对应入口：审核关时文案为「提交全部」，审核开时为「全部交审」（MUST NOT 使用易误解为「设为草稿」的「推进草稿」）。单张审核关时提交按钮文案为「提交」（语义为就绪）。
+#### Scenario: 批量交审驳回待改
+- **WHEN** 标注员触发全部交审且存在若干 `rejected`
+- **THEN** 这些记录变为 `in_review`，驳回元数据清空
 
-#### Scenario: 一键推进全部草稿
-- **WHEN** 用户触发批量推进且存在若干 draft
-- **THEN** 这些记录状态变为上表目标态，进度相应更新
+#### Scenario: 批量通过待审
+- **WHEN** owner 触发全部通过且存在若干 `in_review`
+- **THEN** 这些记录变为 `ready`
 
 ### Requirement: 工作区与版本浏览分离
 默认标注台绑定**数据集工作区**（实时可编辑）。按版本打开时 MUST 进入只读快照模式，展示该版本冻结的 shapes，不得写入工作区标注接口或改写版本快照。

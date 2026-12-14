@@ -1685,7 +1685,6 @@ function DatasetsInner() {
                 [
                   { key: 'all', label: '全部', value: statusCounts.all, ann: 'all', assist: 'all' },
                   { key: 'none', label: '未标注', value: statusCounts.none, ann: 'none', assist: 'all' },
-                  { key: 'draft', label: '草稿', value: statusCounts.draft, ann: 'draft', assist: 'all' },
                   ...(reviewOn
                     ? [
                         {
@@ -1693,6 +1692,13 @@ function DatasetsInner() {
                           label: '待审',
                           value: statusCounts.in_review ?? 0,
                           ann: 'in_review',
+                          assist: 'all',
+                        },
+                        {
+                          key: 'rejected',
+                          label: '驳回待改',
+                          value: statusCounts.rejected ?? 0,
+                          ann: 'rejected',
                           assist: 'all',
                         },
                       ]
@@ -2461,9 +2467,11 @@ function DatasetsInner() {
                       >
                         <option value="all">全部状态</option>
                         <option value="none">未标注</option>
-                        <option value="draft">草稿</option>
                         {reviewOn ? (
-                          <option value="in_review">待审</option>
+                          <>
+                            <option value="in_review">待审</option>
+                            <option value="rejected">驳回待改</option>
+                          </>
                         ) : null}
                         <option value="ready">就绪</option>
                         <option value="ready_empty">无目标（就绪空框）</option>
@@ -2767,8 +2775,8 @@ function DatasetsInner() {
                               : '就绪'
                             : st === 'in_review'
                               ? '待审'
-                              : st === 'draft'
-                                ? '草稿'
+                              : st === 'rejected' || m.annotation_rejected
+                                ? '驳回待改'
                                 : '未标'
                         const stClass =
                           st === 'ready'
@@ -2777,8 +2785,8 @@ function DatasetsInner() {
                               : 'ready'
                             : st === 'in_review'
                               ? 'review'
-                              : st === 'draft'
-                                ? 'draft'
+                              : st === 'rejected' || m.annotation_rejected
+                                ? 'rejected'
                                 : 'none'
                         return (
                           <button

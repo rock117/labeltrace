@@ -286,9 +286,17 @@ export type DatasetAsset = {
   media_kind: string
   filename: string
   /** 工作区标注状态；无记录则为 null/undefined */
-  annotation_status?: 'draft' | 'in_review' | 'ready' | 'submitted' | null
-  /** 驳回待改（draft + rejected_at） */
+  annotation_status?:
+    | 'in_review'
+    | 'rejected'
+    | 'ready'
+    | 'submitted'
+    | 'draft'
+    | null
+  /** 驳回待改（status=rejected） */
   annotation_rejected?: boolean
+  /** 驳回原因（可空） */
+  reject_reason?: string | null
   assignee_user_id?: string | null
   assignee_username?: string | null
   /** 当前有未处理 AI 建议 */
@@ -302,14 +310,15 @@ export type DatasetAsset = {
 export type DatasetMemberStatusCounts = {
   all: number
   none: number
-  draft: number
+  /** @deprecated 恒 0 */
+  draft?: number
   in_review?: number
+  rejected?: number
   ready?: number
   /** 兼容旧字段，等于 ready */
   submitted: number
   /** 就绪且无 shapes */
   ready_empty?: number
-  rejected?: number
   todo_annotate?: number
   has_assist_suggestion?: number
   assist_accepted?: number
@@ -377,11 +386,14 @@ export type Annotation = {
   shapes: AnnotationShapes
   status: string
   rejected_at?: string | null
+  rejected_by?: string | null
+  reject_reason?: string | null
   updated_by: string
   updated_at: string | null
 }
 
 export type ProjectTodoKind = 'annotate_mine' | 'reject_mine' | 'review'
+export type ProjectTodoFromKind = 'assign' | 'reject' | 'submit'
 
 export type ProjectTodo = {
   kind: ProjectTodoKind
@@ -393,6 +405,10 @@ export type ProjectTodo = {
   href: string
   /** 进入当前待办态的最近时间；可空 */
   arrived_at?: string | null
+  /** assign=指派 / reject=驳回 / submit=交审 */
+  from_kind?: ProjectTodoFromKind | null
+  from_user_id?: string | null
+  from_username?: string | null
 }
 
 export type ProjectTodosPage = {

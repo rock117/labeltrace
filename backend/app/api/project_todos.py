@@ -30,10 +30,18 @@ class ProjectTodoOut(BaseModel):
     arrived_at: datetime | None = Field(
         None,
         description=(
-            "该聚合下进入当前待办态的最近时间："
-            "reject_mine=rejected_at；review=交审后的 updated_at；"
-            "annotate_mine=未驳回草稿的 created_at；纯未标注且无记录时可空"
+            "进入当前待办态的最近时间："
+            "annotate_mine=assigned_at（无则草稿 created_at）；"
+            "reject_mine=rejected_at；review=交审 updated_at"
         ),
+    )
+    from_kind: Literal["assign", "reject", "submit"] | None = Field(
+        None,
+        description="来源动作：assign=指派；reject=驳回；submit=交审",
+    )
+    from_user_id: str | None = None
+    from_username: str | None = Field(
+        None, description="来源人用户名（指派/驳回/交审）"
     )
 
 
@@ -87,6 +95,9 @@ def get_project_todos(
                 dataset_name=it.dataset_name,
                 href=it.href,
                 arrived_at=it.arrived_at,
+                from_kind=it.from_kind,
+                from_user_id=it.from_user_id,
+                from_username=it.from_username,
             )
             for it in page
         ],

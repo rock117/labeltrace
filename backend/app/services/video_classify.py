@@ -601,16 +601,21 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
                     )
                     write_db.add(asset)
                     write_db.flush()
+                from app.services.assignment import apply_assignee
+
                 member = write_db.get(DatasetAsset, (dataset_id, asset.id))
                 if member is None:
-                    write_db.add(
-                        DatasetAsset(
-                            dataset_id=dataset_id,
-                            asset_id=asset.id,
-                            split="unassigned",
-                            assignee_user_id=assignee,
-                        )
+                    row = DatasetAsset(
+                        dataset_id=dataset_id,
+                        asset_id=asset.id,
+                        split="unassigned",
                     )
+                    apply_assignee(
+                        row,
+                        assignee_user_id=assignee,
+                        actor_user_id=created_by,
+                    )
+                    write_db.add(row)
                 ann = write_db.scalar(
                     select(Annotation).where(
                         Annotation.dataset_id == dataset_id,

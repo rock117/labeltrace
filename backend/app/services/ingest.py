@@ -485,6 +485,7 @@ def _replace_dataset_member_by_source(
     new_asset: Asset,
     split: str,
     assignee: str | None,
+    actor_user_id: str | None = None,
 ) -> None:
     """按 (source_root, source_path) 替换同根同相对路径的旧成员。
 
@@ -520,19 +521,28 @@ def _replace_dataset_member_by_source(
         (dataset_id, new_asset.id),
         execution_options=INCLUDE_DELETED,
     )
+    from app.services.assignment import apply_assignee
+
     if member is not None and member.is_deleted == 1:
         restore_deleted(member)
         member.split = split
-        member.assignee_user_id = assignee
-    elif member is None:
-        db.add(
-            DatasetAsset(
-                dataset_id=dataset_id,
-                asset_id=new_asset.id,
-                split=split,
-                assignee_user_id=assignee,
-            )
+        apply_assignee(
+            member,
+            assignee_user_id=assignee,
+            actor_user_id=actor_user_id,
         )
+    elif member is None:
+        row = DatasetAsset(
+            dataset_id=dataset_id,
+            asset_id=new_asset.id,
+            split=split,
+        )
+        apply_assignee(
+            row,
+            assignee_user_id=assignee,
+            actor_user_id=actor_user_id,
+        )
+        db.add(row)
     else:
         member.split = split
 
@@ -796,6 +806,7 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                     new_asset=asset,
                     split=row["split"],
                     assignee=assignee,
+                    actor_user_id=run.created_by,
                 )
                 if existed is None:
                     stats["membersAdded"] = int(stats["membersAdded"]) + 1

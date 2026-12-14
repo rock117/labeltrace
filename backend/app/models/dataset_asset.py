@@ -19,7 +19,7 @@ _TABLE = (
     "唯一约束 uq_dataset_asset(dataset_id, asset_id) 与主键同列。"
     "关系：dataset_id → datasets.id ON DELETE RESTRICT；"
     "asset_id → assets.id ON DELETE RESTRICT；"
-    "assignee_user_id 逻辑对应 users.id 的字符串，无外键；"
+    "assignee_user_id / assigned_by_user_id 逻辑对应 users.id 字符串，无外键；"
     "assist_accepted_at 为成员级「曾接受 AI」显式标记，无外键。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
@@ -62,6 +62,21 @@ class DatasetAsset(SoftDeleteMixin, Base):
         nullable=True,
         index=True,
         comment="标注负责人，存 users.id 字符串；空表示未分配；索引；无外键",
+    )
+    assigned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment=(
+            "最近一次写入非空 assignee 的时间；清空分配时置空；"
+            "待办「到达时间」依据；非主键/外键"
+        ),
+    )
+    assigned_by_user_id: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+        comment=(
+            "最近一次指派人，存 users.id 字符串；清空分配时置空；无外键"
+        ),
     )
     assist_accepted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

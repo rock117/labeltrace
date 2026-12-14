@@ -807,6 +807,10 @@
   background: rgba(51, 65, 85, 0.88);
 }
 
+.lt-ds-pic-status-rejected {
+  background: rgba(185, 28, 28, 0.9);
+}
+
 .lt-ds-pic-status-none {
   background: rgba(71, 85, 105, 0.75);
 }
@@ -2016,6 +2020,22 @@
 
 .lt-filmstrip-mark.draft {
   background: color-mix(in srgb, var(--lt-fg-muted) 75%, #000);
+}
+
+.lt-filmstrip-mark.rejected {
+  background: color-mix(in srgb, var(--lt-danger, #c45) 70%, #000);
+}
+
+.lt-annotate-reject-banner {
+  flex-shrink: 0;
+  margin: 0 0 0.35rem;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: var(--lt-fg);
+  background: color-mix(in srgb, var(--lt-danger, #c45) 18%, var(--lt-panel));
+  border: 1px solid color-mix(in srgb, var(--lt-danger, #c45) 45%, var(--lt-border));
+  border-radius: 6px;
 }
 
 .lt-filmstrip-mark.none {

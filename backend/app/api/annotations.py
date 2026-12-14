@@ -1,4 +1,4 @@
-"""标注 PUT/GET / 审核通过驳回 / 批量推进草稿。"""
+"""标注 PUT/GET / 审核通过驳回 / 批量交审与批量审核。"""
 
 from __future__ import annotations
 
@@ -26,13 +26,14 @@ from app.models.annotation import Annotation
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
 from app.services.ann_status import (
-    STATUS_DRAFT,
     STATUS_IN_REVIEW,
     STATUS_READY,
+    STATUS_REJECTED,
+    coerce_ann_status,
     is_ready,
     normalize_ann_status,
     normalize_review_mode,
-    promote_draft_target,
+    promote_batch_target,
 )
 from app.services.assignment import (
     can_annotate_member,
@@ -43,14 +44,16 @@ from app.services.assignment import (
 router = APIRouter(tags=["annotations"])
 logger = get_logger("labeltrace.api.annotations")
 
+_REASON_MAX = 2000
+
 
 class AnnotationPut(BaseModel):
     shapes: dict[str, Any] = Field(
         ...,
         description='{"format":"xyxy_abs","items":[...]}',
     )
-    # submitted 为 ready 的兼容别名
-    status: Literal["draft", "in_review", "ready", "submitted"] = "draft"
+    # submitted=ready 兼容；draft 已废弃（请求会被拒绝）
+    status: Literal["in_review", "rejected", "ready", "submitted"] = "ready"
 
 
 class AnnotationOut(BaseModel):
@@ -59,14 +62,22 @@ class AnnotationOut(BaseModel):
     shapes: dict[str, Any]
     status: str
     rejected_at: datetime | None = None
+    rejected_by: str | None = None
+    reject_reason: str | None = None
     updated_by: str
     updated_at: datetime | None = None
 
 
-class SubmitDraftsOut(BaseModel):
+class BatchOut(BaseModel):
     updated: int
-    already_submitted: int  # 已非 draft（ready / in_review）
-    without_annotation: int
+    already: int = 0
+    # 兼容旧字段名
+    already_submitted: int = 0
+    without_annotation: int = 0
+
+
+class RejectBody(BaseModel):
+    reason: str | None = Field(None, max_length=_REASON_MAX)
 
 
 def _empty_shapes() -> dict[str, Any]:
@@ -74,22 +85,40 @@ def _empty_shapes() -> dict[str, Any]:
 
 
 def _out(ann: Annotation) -> AnnotationOut:
-    st = normalize_ann_status(ann.status) or STATUS_DRAFT
+    st = coerce_ann_status(ann.status, rejected_at=ann.rejected_at) or STATUS_READY
     return AnnotationOut(
         dataset_id=ann.dataset_id,
         asset_id=ann.asset_id,
         shapes=ann.shapes,
         status=st,
         rejected_at=ann.rejected_at,
+        rejected_by=ann.rejected_by,
+        reject_reason=ann.reject_reason,
         updated_by=ann.updated_by,
         updated_at=ann.updated_at,
     )
 
 
-def _apply_status_side_effects(ann: Annotation, status: str) -> None:
-    """交审/就绪清除驳回标记；保持 draft 不清除。"""
-    if status != STATUS_DRAFT:
-        ann.rejected_at = None
+def _clear_reject_meta(ann: Annotation) -> None:
+    ann.rejected_at = None
+    ann.rejected_by = None
+    ann.reject_reason = None
+
+
+def _apply_reject(
+    ann: Annotation,
+    *,
+    user_id: str,
+    reason: str | None,
+) -> None:
+    ann.status = STATUS_REJECTED
+    ann.rejected_at = datetime.now(timezone.utc)
+    ann.rejected_by = user_id
+    text = (reason or "").strip() or None
+    if text and len(text) > _REASON_MAX:
+        text = text[:_REASON_MAX]
+    ann.reject_reason = text
+    ann.updated_by = user_id
 
 
 def _resolve_write_status(
@@ -98,12 +127,16 @@ def _resolve_write_status(
     review_mode: str | None,
     owner: bool,
 ) -> str:
+    if requested == "draft":
+        raise ValidationAppError("已不再支持草稿状态，请交审或提交")
     st = normalize_ann_status(requested)
     if st is None:
         raise ValidationAppError(f"非法标注状态: {requested}")
     mode = normalize_review_mode(review_mode)
-    if st == STATUS_DRAFT:
-        return STATUS_DRAFT
+    if st == STATUS_REJECTED:
+        if mode == "off":
+            raise ValidationAppError("审核关闭时不可写入驳回态")
+        return STATUS_REJECTED
     if st == STATUS_IN_REVIEW:
         if mode == "off":
             return STATUS_READY
@@ -112,6 +145,24 @@ def _resolve_write_status(
     if mode == "on" and not owner:
         raise ForbiddenError("审核开启时仅负责人可标记就绪，请交审待审")
     return STATUS_READY
+
+
+def _member_scope(
+    db: Session,
+    *,
+    dataset_id: UUID,
+    m: Any,
+    owner: bool,
+    user_id: str,
+) -> list[UUID]:
+    rows = list(
+        db.scalars(
+            select(DatasetAsset).where(DatasetAsset.dataset_id == dataset_id)
+        ).all()
+    )
+    if not owner:
+        rows = [r for r in rows if can_annotate_member(m, r, user_id)]
+    return [r.asset_id for r in rows]
 
 
 @router.put(
@@ -158,7 +209,11 @@ def put_annotation(
             Annotation.asset_id == asset_id,
         )
     )
-    prev_status = normalize_ann_status(ann.status) if ann is not None else None
+    prev_status = (
+        coerce_ann_status(ann.status, rejected_at=ann.rejected_at)
+        if ann is not None
+        else None
+    )
     if ann is None:
         ann = Annotation(
             dataset_id=dataset_id,
@@ -172,11 +227,11 @@ def put_annotation(
         ann.shapes = shapes
         ann.status = status
         ann.updated_by = user.id
-    _apply_status_side_effects(ann, status)
+    if status != STATUS_REJECTED:
+        _clear_reject_meta(ann)
     db.commit()
     db.refresh(ann)
-    # 高频草稿保存不记审计；仅状态推进（交审/就绪）记一条
-    if status != STATUS_DRAFT and status != prev_status:
+    if status != prev_status:
         from app.services.system_events import record_audit
 
         record_audit(
@@ -229,11 +284,12 @@ def get_annotation(
         )
     )
     if ann is None:
+        # updated_at=null → 前端视为未处理；status 占位 ready 无业务含义
         return AnnotationOut(
             dataset_id=dataset_id,
             asset_id=asset_id,
             shapes=_empty_shapes(),
-            status=STATUS_DRAFT,
+            status=STATUS_READY,
             updated_by=user.id,
             updated_at=None,
         )
@@ -264,13 +320,13 @@ def approve_annotation(
     )
     if ann is None:
         raise NotFoundError("尚无标注，无法通过")
-    cur = normalize_ann_status(ann.status)
+    cur = coerce_ann_status(ann.status, rejected_at=ann.rejected_at)
     if cur == STATUS_READY:
         return _out(ann)
     if cur != STATUS_IN_REVIEW and normalize_review_mode(ds.review_mode) == "on":
         raise ValidationAppError("仅待审标注可通过；请先交审")
     ann.status = STATUS_READY
-    ann.rejected_at = None
+    _clear_reject_meta(ann)
     ann.updated_by = user.id
     db.commit()
     db.refresh(ann)
@@ -300,6 +356,7 @@ def reject_annotation(
     asset_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    body: RejectBody | None = None,
 ) -> AnnotationOut:
     ds = db.get(Dataset, dataset_id)
     if ds is None:
@@ -315,11 +372,10 @@ def reject_annotation(
     )
     if ann is None:
         raise NotFoundError("尚无标注，无法驳回")
-    if normalize_ann_status(ann.status) != STATUS_IN_REVIEW:
+    if coerce_ann_status(ann.status, rejected_at=ann.rejected_at) != STATUS_IN_REVIEW:
         raise ValidationAppError("仅待审标注可驳回")
-    ann.status = STATUS_DRAFT
-    ann.rejected_at = datetime.now(timezone.utc)
-    ann.updated_by = user.id
+    reason = body.reason if body else None
+    _apply_reject(ann, user_id=user.id, reason=reason)
     db.commit()
     db.refresh(ann)
     logger.info(
@@ -334,21 +390,29 @@ def reject_annotation(
         actor_user_id=user.id,
         resource_type="annotation",
         resource_id=f"{dataset_id}|{asset_id}",
-        detail={"asset_id": str(asset_id)},
+        detail={
+            "asset_id": str(asset_id),
+            "reason": (ann.reject_reason or "")[:200] or None,
+        },
     )
     return _out(ann)
 
 
 @router.post(
     "/datasets/{dataset_id}/annotations/submit-drafts",
-    response_model=SubmitDraftsOut,
+    response_model=BatchOut,
+    deprecated=True,
 )
-def submit_all_drafts(
+@router.post(
+    "/datasets/{dataset_id}/annotations/submit-rejected",
+    response_model=BatchOut,
+)
+def submit_rejected_batch(
     dataset_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> SubmitDraftsOut:
-    """将 draft 推进为 ready（审核关）或 in_review（审核开）。"""
+) -> BatchOut:
+    """将可见范围内驳回待改（及遗留 draft）一次性交审/提交。"""
     ds = db.get(Dataset, dataset_id)
     if ds is None:
         raise NotFoundError("数据集不存在")
@@ -356,24 +420,16 @@ def submit_all_drafts(
     if m is None or not has_any_role(m, WRITE_ROLES):
         raise ForbiddenError("权限不足")
 
-    target = promote_draft_target(getattr(ds, "review_mode", None))
-    # 非 owner 在审核开启时只能推到 in_review
-    if target == STATUS_READY and not is_project_owner(m):
-        if normalize_review_mode(ds.review_mode) == "on":
-            target = STATUS_IN_REVIEW
-
-    rows = list(
-        db.scalars(
-            select(DatasetAsset).where(DatasetAsset.dataset_id == dataset_id)
-        ).all()
+    owner = is_project_owner(m)
+    target = promote_batch_target(
+        getattr(ds, "review_mode", None),
+        as_owner=owner,
     )
-    if not is_project_owner(m):
-        rows = [r for r in rows if can_annotate_member(m, r, user.id)]
-    member_ids = [r.asset_id for r in rows]
+    member_ids = _member_scope(
+        db, dataset_id=dataset_id, m=m, owner=owner, user_id=user.id
+    )
     if not member_ids:
-        return SubmitDraftsOut(
-            updated=0, already_submitted=0, without_annotation=0
-        )
+        return BatchOut(updated=0, already=0, without_annotation=0)
 
     anns = list(
         db.scalars(
@@ -390,10 +446,11 @@ def submit_all_drafts(
         ann = by_asset.get(aid)
         if ann is None:
             continue
-        cur = normalize_ann_status(ann.status)
-        if cur == STATUS_DRAFT:
+        cur = coerce_ann_status(ann.status, rejected_at=ann.rejected_at)
+        # 驳回待改；遗留 draft 亦推进
+        if cur == STATUS_REJECTED or ann.status == "draft":
             ann.status = target
-            ann.rejected_at = None
+            _clear_reject_meta(ann)
             ann.updated_by = str(user.id)
             updated += 1
         elif is_ready(ann.status) or cur == STATUS_IN_REVIEW:
@@ -404,8 +461,8 @@ def submit_all_drafts(
         from app.services.system_events import record_audit
 
         record_audit(
-            action="annotation.submit_drafts",
-            summary=f"批量提交草稿 {updated} 条→{target}（数据集 {ds.name}）",
+            action="annotation.submit_batch",
+            summary=f"批量交审/提交 {updated} 条→{target}（数据集 {ds.name}）",
             project_id=ds.project_id,
             actor_user_id=user.id,
             resource_type="dataset",
@@ -413,19 +470,129 @@ def submit_all_drafts(
             detail={
                 "updated": updated,
                 "target": target,
-                "already_submitted": already,
+                "already": already,
             },
         )
     logger.info(
-        "annotations_promote_drafts dataset_id=%s target=%s updated=%s already=%s without=%s",
+        "annotations_submit_batch dataset_id=%s target=%s updated=%s already=%s without=%s",
         dataset_id,
         target,
         updated,
         already,
         without,
     )
-    return SubmitDraftsOut(
+    return BatchOut(
         updated=updated,
+        already=already,
         already_submitted=already,
         without_annotation=without,
     )
+
+
+@router.post(
+    "/datasets/{dataset_id}/annotations/approve-in-review",
+    response_model=BatchOut,
+)
+def approve_in_review_batch(
+    dataset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> BatchOut:
+    """负责人：范围内全部待审 → 就绪。"""
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None or not is_project_owner(m):
+        raise ForbiddenError("仅负责人可批量通过")
+
+    anns = list(
+        db.scalars(
+            select(Annotation).where(Annotation.dataset_id == dataset_id)
+        ).all()
+    )
+    updated = 0
+    already = 0
+    for ann in anns:
+        cur = coerce_ann_status(ann.status, rejected_at=ann.rejected_at)
+        if cur == STATUS_IN_REVIEW:
+            ann.status = STATUS_READY
+            _clear_reject_meta(ann)
+            ann.updated_by = user.id
+            updated += 1
+        elif cur == STATUS_READY:
+            already += 1
+    if updated:
+        db.commit()
+        from app.services.system_events import record_audit
+
+        record_audit(
+            action="annotation.approve_batch",
+            summary=f"批量通过待审 {updated} 条（数据集 {ds.name}）",
+            project_id=ds.project_id,
+            actor_user_id=user.id,
+            resource_type="dataset",
+            resource_id=dataset_id,
+            detail={"updated": updated, "already": already},
+        )
+    logger.info(
+        "annotations_approve_batch dataset_id=%s updated=%s already=%s",
+        dataset_id,
+        updated,
+        already,
+    )
+    return BatchOut(updated=updated, already=already)
+
+
+@router.post(
+    "/datasets/{dataset_id}/annotations/reject-in-review",
+    response_model=BatchOut,
+)
+def reject_in_review_batch(
+    dataset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    body: RejectBody | None = None,
+) -> BatchOut:
+    """负责人：范围内全部待审 → 驳回待改（可选同一原因）。"""
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None or not is_project_owner(m):
+        raise ForbiddenError("仅负责人可批量驳回")
+
+    reason = body.reason if body else None
+    anns = list(
+        db.scalars(
+            select(Annotation).where(Annotation.dataset_id == dataset_id)
+        ).all()
+    )
+    updated = 0
+    for ann in anns:
+        cur = coerce_ann_status(ann.status, rejected_at=ann.rejected_at)
+        if cur == STATUS_IN_REVIEW:
+            _apply_reject(ann, user_id=user.id, reason=reason)
+            updated += 1
+    if updated:
+        db.commit()
+        from app.services.system_events import record_audit
+
+        record_audit(
+            action="annotation.reject_batch",
+            summary=f"批量驳回待审 {updated} 条（数据集 {ds.name}）",
+            project_id=ds.project_id,
+            actor_user_id=user.id,
+            resource_type="dataset",
+            resource_id=dataset_id,
+            detail={
+                "updated": updated,
+                "reason": (reason or "").strip()[:200] or None,
+            },
+        )
+    logger.info(
+        "annotations_reject_batch dataset_id=%s updated=%s",
+        dataset_id,
+        updated,
+    )
+    return BatchOut(updated=updated)

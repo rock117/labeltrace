@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
-import type { ProjectTodo, ProjectTodoKind, ProjectTodosPage } from '../lib/types'
+import type {
+  ProjectTodo,
+  ProjectTodoKind,
+  ProjectTodosPage,
+} from '../lib/types'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { appToast } from '../store/toastStore'
@@ -19,10 +23,22 @@ const KIND_LABEL: Record<ProjectTodoKind, string> = {
   review: '待我审核',
 }
 
+const FROM_KIND_LABEL: Record<string, string> = {
+  assign: '指派',
+  reject: '驳回',
+  submit: '交审',
+}
+
 function formatWhen(iso?: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString()
+}
+
+function formatFrom(it: ProjectTodo): string {
+  if (!it.from_username) return '—'
+  const act = it.from_kind ? FROM_KIND_LABEL[it.from_kind] || '' : ''
+  return act ? `${it.from_username}（${act}）` : it.from_username
 }
 
 function TodosInner() {
@@ -145,6 +161,7 @@ function TodosInner() {
                     <th>说明</th>
                     <th>数量</th>
                     <th title="进入当前待办态的最近时间">到达时间</th>
+                    <th title="指派人 / 驳回人 / 交审人（取最近一条）">来自</th>
                     <th>操作</th>
                   </tr>
                 </thead>
@@ -172,6 +189,15 @@ function TodosInner() {
                         <td className="mono">{it.count}</td>
                         <td className="mono" title={it.arrived_at || undefined}>
                           {formatWhen(it.arrived_at)}
+                        </td>
+                        <td
+                          title={
+                            it.from_username
+                              ? `${FROM_KIND_LABEL[it.from_kind || ''] || '来源'}：${it.from_username}`
+                              : undefined
+                          }
+                        >
+                          {formatFrom(it)}
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <Link to={to} className="lt-btn">

@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: 数据集审核模式
-系统 SHALL 为每个数据集持久化 `review_mode`：`off`（默认）或 `on`。`off`：标注交本张直接 `ready`。`on`：交本张进入 `in_review`，须 owner 通过后才为 `ready`（见 annotation）。创建默认 `off`；有写权限的 owner MUST 能在数据集设置中切换；切换 MUST NOT 自动改写已有标注 status（已 `ready` 的保持；已在 `in_review` 的在改为 `off` 后仍须人工处理或保持待审直至通过/驳回——实现 MAY 在关审核时将 `in_review` 提升为 `ready`，若提升 MUST 在 UI 说明）。
+系统 SHALL 为每个数据集持久化 `review_mode`：`off`（默认）或 `on`。`off`：标注交本张直接 `ready`。`on`：标注员交本张进入 `in_review`，owner 通过 → `ready`、驳回 → `rejected`；owner 本人交本张仍直接 `ready`（免自审，见 annotation）。创建默认 `off`；有写权限的 owner MUST 能在数据集设置中切换；切换 MUST NOT 自动改写已有标注 status（已 `ready` 的保持；已在 `in_review` 的在改为 `off` 后仍须人工处理或保持待审直至通过/驳回——实现 MAY 在关审核时将 `in_review` 提升为 `ready`，若提升 MUST 在 UI 说明）。
 
 #### Scenario: 默认关闭审核
 - **WHEN** 用户创建数据集且未指定审核模式
@@ -15,7 +15,7 @@
 
 #### Scenario: 开启审核
 - **WHEN** owner 将某数据集 `review_mode` 设为 `on`
-- **THEN** 此后交本张写入 `in_review` 而非直接 `ready`
+- **THEN** 此后标注员交本张写入 `in_review`；owner 本人交本张仍直接 `ready`
 
 ### Requirement: 创建数据集
 系统 SHALL 允许在项目内仅凭名称创建数据集。创建完成时 MUST 启用当时项目词表的全部已有类别；词表为空则启用列表为空。类别身份属于项目词表（见 project-workspace），不在创建数据集时新建。之后在项目中新建的类别 MUST 进入该项目每个数据集的启用集合。工作区勾选只表示用或不用，不向用户呈现编号。发版时才生成 `0..n-1`：手建类别按加入本数据集的先后，YOLO 导入按包内名字顺序。标注几何引用项目类别的稳定 `classId`。系统 SHALL 记录该数据集启用的标注类型集合（创建默认 `["rect"]`；有写权限成员可增删已注册类型，至少保留一类；停用某类型时若工作区标注仍含该 type MUST 拒绝）。系统 SHALL 记录创建时间与创建人（`created_at` / `created_by`；列表与详情可读回创建人用户名）。YOLO zip 导入可按包内名字复用或新建项目类别，并按包内顺序写入目标数据集（替换该数据集原先的启用列表）；导入/导出按任务类型选择 codec（见 dataset-import / dataset-versioning）。
@@ -199,10 +199,11 @@
 - **THEN** 列表与总数仅含符合条件的成员；筛选条件基于 Asset / DatasetAsset 显式字段，不得猜测归属
 
 ### Requirement: 成员任务分配
-系统 SHALL 允许将数据集成员分配给项目内可写成员（`owner` / `annotator`）。每个成员至多一名 `assignee`；`assignee` 为空表示未分配。不新增角色。
+系统 SHALL 允许将数据集成员分配给项目内可写成员（`owner` / `annotator`）。每个成员至多一名 `assignee`；`assignee` 为空表示未分配。不新增角色。写入非空 `assignee` 时 MUST 同时记录 `assigned_at` 与 `assigned_by_user_id`（指派时刻与指派人）；清空分配时 MUST 清空这两项。
 
 - **加入数据集默认**：新加入数据集的成员 MUST 默认将 `assignee` 设为一名项目 `owner`（优先为当前操作者若其为 owner，否则取该项目一名 owner），以免负责人再手动「全部分给自己」。清空分配后仍可为未分配。
 - **改分配**：仅 `owner` 可单条或批量指定/清空 `assignee`。
+- **待办到达**：项目「待办」中「待我标注」的到达时间 MUST 优先取该聚合下成员的最近 `assigned_at`；「来自」展示对应指派人。驳回待改展示驳回人（`rejected_by`）；待审展示交审人（`updated_by`）。
 - **可见性**：`owner`（及只读 `viewer`）可列出全部成员；仅有 `annotator`、无 `owner` 的成员列出时 MUST 只看到分给自己的成员。
 - **未分配**：非 `owner` 不得对未分配成员写入标注。
 - **转单**：将原分给 C 的成员改分给 A 后，A 的列表合并为一份（无独立「任务包」实体）；C 不再看到这些成员。

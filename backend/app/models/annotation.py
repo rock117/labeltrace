@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, func, text
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,7 +16,7 @@ _TABLE = (
     "工作区标注，按数据集与素材隔离；发版时冻结进 dataset_versions.manifest。"
     "主键：id。"
     "索引：dataset_id、asset_id；部分唯一索引 uq_annotation_dataset_asset(dataset_id, asset_id) WHERE is_deleted = 0；"
-    "部分索引 ix_annotations_rejected(dataset_id) WHERE rejected_at IS NOT NULL。"
+    "部分索引 ix_annotations_rejected(dataset_id) WHERE status = 'rejected'。"
     "关系：dataset_id → datasets.id ON DELETE RESTRICT；"
     "asset_id → assets.id ON DELETE RESTRICT。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
@@ -36,7 +36,7 @@ class Annotation(SoftDeleteMixin, Base):
         Index(
             "ix_annotations_rejected",
             "dataset_id",
-            postgresql_where=text("rejected_at IS NOT NULL"),
+            postgresql_where=text("status = 'rejected'"),
         ),
         {"comment": _TABLE},
     )
@@ -71,15 +71,34 @@ class Annotation(SoftDeleteMixin, Base):
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        default="draft",
-        comment="draft | in_review | ready；发版只认 ready",
+        default="ready",
+        comment=(
+            "in_review=待审；rejected=驳回待改；ready=已就绪（唯一可发版）。"
+            "已废弃 draft（迁移为 rejected 或 ready）；submitted 读作 ready。"
+            "无记录=未处理。"
+        ),
     )
     rejected_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
         comment=(
-            "最近一次审核驳回时间；非空且 status=draft 表示驳回待改；"
-            "交审/就绪/通过时清空；部分索引；非主键/外键"
+            "最近一次驳回时间；status=rejected 时非空；"
+            "交审/就绪/通过时清空；非主键/外键"
+        ),
+    )
+    rejected_by: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+        comment=(
+            "最近一次驳回人，存 users.id 字符串；与 rejected_at 同清同写；无外键"
+        ),
+    )
+    reject_reason: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment=(
+            "最近一次驳回原因（可空）；status=rejected 时可选填写；"
+            "交审/就绪/通过时清空；非主键/外键"
         ),
     )
     updated_by: Mapped[str] = mapped_column(
