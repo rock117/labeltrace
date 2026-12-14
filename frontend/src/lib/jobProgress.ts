@@ -32,13 +32,26 @@ export function batchProgressDetail(job: ProjectJob): string | null {
           ? r.done
           : null
   const failed = r && typeof r.failed === 'number' ? r.failed : 0
-  const countBit =
-    processed != null && total != null
-      ? `已完成 ${processed}/${total}` +
-        (failed > 0 ? `（失败 ${failed}）` : '')
-      : total != null
-        ? `共 ${total} 张`
-        : null
+  const done = r && typeof r.done === 'number' ? r.done : null
+  const lastError =
+    r && typeof r.last_error === 'string' ? r.last_error.trim() : ''
+  let countBit: string | null = null
+  if (processed != null && total != null) {
+    if (failed > 0 && (done == null || done === 0)) {
+      countBit = `失败 ${failed}/${total}`
+    } else if (failed > 0) {
+      countBit = `成功 ${done ?? processed - failed}/${total}（失败 ${failed}）`
+    } else {
+      countBit = `成功 ${done ?? processed}/${total}`
+    }
+    if (lastError) {
+      const short =
+        lastError.length > 80 ? `${lastError.slice(0, 77)}…` : lastError
+      countBit = `${countBit} · ${short}`
+    }
+  } else if (total != null) {
+    countBit = `共 ${total} 张`
+  }
   if (datasetName && countBit) return `「${datasetName}」· ${countBit}`
   if (datasetName) return `「${datasetName}」`
   return countBit

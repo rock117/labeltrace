@@ -322,12 +322,71 @@
 }
 
 .lt-table .lt-table-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
   white-space: nowrap;
-  text-align: right;
 }
 
 .lt-table .lt-table-actions .lt-btn {
-  margin-left: 6px;
+  margin-left: 0;
+}
+
+/* —— 列表页工具条（筛选 / 批量操作）：全局统一 —— */
+.lt-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.75rem;
+  margin-bottom: 0.65rem;
+}
+
+.lt-list-toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  color: var(--lt-fg);
+  white-space: nowrap;
+}
+
+.lt-list-toolbar-field > select,
+.lt-list-toolbar-field > .lt-input {
+  margin: 0;
+  min-height: 2rem;
+  box-sizing: border-box;
+}
+
+.lt-list-toolbar-field > .lt-input:not([type='checkbox']):not([type='radio']) {
+  width: 8.75rem;
+}
+
+.lt-list-toolbar-field > .lt-input[type='datetime-local'] {
+  width: 13.5rem;
+}
+
+.lt-list-toolbar-field > select {
+  min-width: 5.5rem;
+}
+
+.lt-list-toolbar-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+/** 筛选下方的批量/危险操作行 */
+.lt-list-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.75rem;
+  padding-top: 0.65rem;
+  margin-bottom: 0.75rem;
+  border-top: 1px solid var(--lt-border);
 }
 
 .lt-context-menu {

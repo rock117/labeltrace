@@ -582,6 +582,9 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
     done = 0
     failed = 0
     skipped = 0
+    last_error: str | None = None
+    # 同文案错误计数，便于「全挂同一原因」一眼看出
+    error_counts: dict[str, int] = {}
     dataset_name = str(payload.get("dataset_name") or "").strip() or None
     if not dataset_name:
         db = SessionLocal()
@@ -604,15 +607,23 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
 
     def _snapshot(*, phase: str = "running") -> dict[str, Any]:
         processed = done + failed
-        # done 含跳过的已成功项；展示「已处理/总数」
-        msg = f"已完成 {processed}/{total}" + (
-            f"（失败 {failed}）" if failed else ""
-        )
+        # done 含 resume 跳过的已成功项；文案区分成功/失败，勿用「已完成」冒充成功
+        if failed and done == 0:
+            msg = f"失败 {failed}/{total}"
+        elif failed:
+            msg = f"成功 {done}/{total}（失败 {failed}）"
+        else:
+            msg = f"成功 {done}/{total}"
         if skipped and phase in ("running", "paused"):
             msg = f"{msg} · 已跳过 {skipped}"
+        if last_error and failed:
+            short = (
+                last_error if len(last_error) <= 160 else last_error[:157] + "…"
+            )
+            msg = f"{msg} · {short}"
         if dataset_name:
             msg = f"「{dataset_name}」· {msg}"
-        return {
+        out: dict[str, Any] = {
             "phase": phase,
             "dataset_id": str(dataset_id),
             "dataset_name": dataset_name,
@@ -623,6 +634,15 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
             "total": total,
             "message": msg,
         }
+        if last_error:
+            out["last_error"] = last_error[:2000]
+        if error_counts:
+            # 最多保留几种不同错误，避免 result 膨胀
+            top = sorted(error_counts.items(), key=lambda x: -x[1])[:5]
+            out["error_counts"] = [
+                {"message": m, "count": c} for m, c in top
+            ]
+        return out
 
     _touch_assist_batch_job(
         job_id,
@@ -672,10 +692,17 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
             raise
         except JobPaused:
             raise
-        except Exception:
+        except Exception as exc:
             failed += 1
+            err_text = str(exc).strip() or type(exc).__name__
+            last_error = err_text
+            key = err_text if len(err_text) <= 240 else err_text[:237] + "…"
+            error_counts[key] = error_counts.get(key, 0) + 1
             logger.exception(
-                "assist_batch_item_failed job_id=%s asset_id=%s", job_id, aid
+                "assist_batch_item_failed job_id=%s asset_id=%s err=%s",
+                job_id,
+                aid,
+                err_text[:500],
             )
         processed = done + failed
         _touch_assist_batch_job(

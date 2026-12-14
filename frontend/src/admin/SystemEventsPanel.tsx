@@ -275,17 +275,9 @@ export function SystemEventsPanel() {
       </div>
 
       <section className="lt-panel" style={{ padding: '0.85rem' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '0.65rem',
-            alignItems: 'center',
-            marginBottom: '0.75rem',
-          }}
-        >
-          <label>
-            类型{' '}
+        <div className="lt-list-toolbar">
+          <label className="lt-list-toolbar-field">
+            类型
             <select
               value={draft.kind}
               onChange={(e) =>
@@ -297,19 +289,18 @@ export function SystemEventsPanel() {
               <option value="error">错误</option>
             </select>
           </label>
-          <label>
-            关键词{' '}
+          <label className="lt-list-toolbar-field">
+            关键词
             <input
               className="lt-input"
               value={draft.q}
               onChange={(e) => setDraft((d) => ({ ...d, q: e.target.value }))}
               onKeyDown={onFilterKeyDown}
               placeholder="summary / action"
-              style={{ width: 160, marginLeft: 4 }}
             />
           </label>
-          <label>
-            action{' '}
+          <label className="lt-list-toolbar-field">
+            action
             <input
               className="lt-input"
               value={draft.action}
@@ -318,11 +309,10 @@ export function SystemEventsPanel() {
               }
               onKeyDown={onFilterKeyDown}
               placeholder="dataset.create"
-              style={{ width: 140, marginLeft: 4 }}
             />
           </label>
-          <label>
-            用户{' '}
+          <label className="lt-list-toolbar-field">
+            用户
             <input
               className="lt-input"
               value={draft.actor}
@@ -331,11 +321,10 @@ export function SystemEventsPanel() {
               }
               onKeyDown={onFilterKeyDown}
               placeholder="用户名"
-              style={{ width: 120, marginLeft: 4 }}
             />
           </label>
-          <label>
-            项目名称{' '}
+          <label className="lt-list-toolbar-field">
+            项目名称
             <input
               className="lt-input"
               value={draft.project}
@@ -344,11 +333,10 @@ export function SystemEventsPanel() {
               }
               onKeyDown={onFilterKeyDown}
               placeholder="模糊匹配"
-              style={{ width: 160, marginLeft: 4 }}
             />
           </label>
-          <label>
-            request_id{' '}
+          <label className="lt-list-toolbar-field">
+            request_id
             <input
               className="lt-input"
               value={draft.requestId}
@@ -356,7 +344,7 @@ export function SystemEventsPanel() {
                 setDraft((d) => ({ ...d, requestId: e.target.value }))
               }
               onKeyDown={onFilterKeyDown}
-              style={{ width: 180, marginLeft: 4 }}
+              placeholder="请求 ID"
             />
           </label>
           <button
@@ -369,15 +357,7 @@ export function SystemEventsPanel() {
           </button>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '0.65rem',
-            alignItems: 'center',
-            marginBottom: '0.75rem',
-          }}
-        >
+        <div className="lt-list-toolbar-actions">
           <button
             type="button"
             className="lt-btn lt-btn-ghost"
@@ -388,27 +368,24 @@ export function SystemEventsPanel() {
               ? '删除中…'
               : `物理删除所选${selected.size ? `（${selected.size}）` : ''}`}
           </button>
-          <label>
-            早于{' '}
+          <label className="lt-list-toolbar-field">
+            早于
             <input
               className="lt-input"
               type="datetime-local"
               value={purgeBefore}
               onChange={(e) => setPurgeBefore(e.target.value)}
-              style={{ marginLeft: 4 }}
             />
           </label>
           <button
             type="button"
             className="lt-btn lt-btn-ghost"
             disabled={!purgeBefore || is('del:before')}
+            title="按时间清理沿用最近一次「搜索」的类型（未搜则全部）"
             onClick={hardDeleteBefore}
           >
             {is('del:before') ? '清理中…' : '按时间清理'}
           </button>
-          <span className="lt-muted" style={{ fontSize: '0.85rem' }}>
-            按时间清理沿用最近一次「搜索」的类型（未搜则全部）
-          </span>
         </div>
 
         {loading && total === 0 ? (
@@ -511,13 +488,7 @@ export function SystemEventsPanel() {
                           : '—'}
                       </td>
                       <td>
-                        <div
-                          style={{
-                            display: 'flex',
-                            gap: '0.35rem',
-                            flexWrap: 'wrap',
-                          }}
-                        >
+                        <div className="lt-table-actions">
                           <button
                             type="button"
                             className="lt-btn lt-btn-ghost"

@@ -186,21 +186,12 @@ export function UsersPanel() {
               : '新用户注册后需要管理员审核才能使用'}
           </span>
         </label>
-        <div
-          style={{
-            display: 'flex',
-            gap: 12,
-            flexWrap: 'wrap',
-            marginBottom: 12,
-            alignItems: 'center',
-          }}
-        >
-          <label>
+        <div className="lt-list-toolbar">
+          <label className="lt-list-toolbar-field">
             审核
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              style={{ marginLeft: 6 }}
             >
               {FILTERS.map((item) => (
                 <option key={item.value || 'all'} value={item.value}>
@@ -209,38 +200,35 @@ export function UsersPanel() {
               ))}
             </select>
           </label>
-          <label>
+          <label className="lt-list-toolbar-field">
             软删
             <select
               value={String(deleted)}
               onChange={(e) => setDeleted(Number(e.target.value))}
-              style={{ marginLeft: 6 }}
             >
               <option value="0">未删除</option>
               <option value="1">已软删除</option>
             </select>
           </label>
-          <label>
+          <label className="lt-list-toolbar-field">
             禁用
             <select
               value={disabledOnly}
               onChange={(e) =>
                 setDisabledOnly(e.target.value as '' | '0' | '1')
               }
-              style={{ marginLeft: 6 }}
             >
               <option value="">全部</option>
               <option value="0">未禁用</option>
               <option value="1">已禁用</option>
             </select>
           </label>
-          <label>
+          <label className="lt-list-toolbar-field">
             用户名
             <input
               className="lt-input"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              style={{ marginLeft: 6, width: 120 }}
             />
           </label>
         </div>

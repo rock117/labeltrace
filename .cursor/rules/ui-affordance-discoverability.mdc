@@ -24,3 +24,5 @@ alwaysApply: true
 
 1. 截一张静态图（不点不悬停）：用户能否看出还有另一种模式/操作？否 = 未完成。
 2. 新同事不看文档，3 秒内能否找到切换入口？否 = 未完成。
+
+列表页筛选条与表格布局的全局一致性见 rule `ui-list-consistency`（`lt-list-toolbar*` / `lt-table`）。

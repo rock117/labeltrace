@@ -13,6 +13,7 @@ import {
   JOB_TYPE_LABELS,
   PAUSABLE_JOB_TYPES,
   formatWhen,
+  jobDatasetName,
   jobDisplayName,
   statusLabel,
   typeLabel,
@@ -201,17 +202,9 @@ function JobsInner() {
       </div>
 
       <section className="lt-panel" style={{ padding: '0.85rem' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '0.65rem',
-            alignItems: 'center',
-            marginBottom: '0.75rem',
-          }}
-        >
-          <label>
-            状态{' '}
+        <div className="lt-list-toolbar">
+          <label className="lt-list-toolbar-field">
+            状态
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -225,8 +218,8 @@ function JobsInner() {
               <option value="cancelled">已取消</option>
             </select>
           </label>
-          <label>
-            类型{' '}
+          <label className="lt-list-toolbar-field">
+            类型
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
@@ -239,7 +232,7 @@ function JobsInner() {
               ))}
             </select>
           </label>
-          <label style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
+          <label className="lt-list-toolbar-check">
             <input
               type="checkbox"
               checked={mineOnly}
@@ -272,6 +265,8 @@ function JobsInner() {
                 <thead>
                   <tr>
                     <th>名称</th>
+                    <th>类型</th>
+                    <th>数据集</th>
                     <th>状态</th>
                     <th>进度</th>
                     <th>时长</th>
@@ -298,18 +293,20 @@ function JobsInner() {
                     const canRetry =
                       manage &&
                       (j.status === 'failed' || j.status === 'cancelled')
+                    const dsName = jobDatasetName(j)
                     return (
                       <tr key={j.id}>
                         <td style={{ fontWeight: 600, maxWidth: 220 }}>
-                          <div title={j.job_type}>{jobDisplayName(j)}</div>
-                          {jobDisplayName(j) !== typeLabel(j.job_type) ? (
-                            <div
-                              className="lt-muted"
-                              style={{ fontSize: '0.75rem', fontWeight: 400 }}
-                            >
-                              {typeLabel(j.job_type)}
-                            </div>
-                          ) : null}
+                          <div title={jobDisplayName(j)}>{jobDisplayName(j)}</div>
+                        </td>
+                        <td style={{ fontSize: '0.9rem' }} title={j.job_type}>
+                          {typeLabel(j.job_type)}
+                        </td>
+                        <td
+                          style={{ fontSize: '0.9rem', maxWidth: 160 }}
+                          title={dsName || undefined}
+                        >
+                          {j.job_type === 'assist_batch' ? dsName || '—' : '—'}
                         </td>
                         <td>
                           {statusLabel(j.status)}
@@ -333,7 +330,7 @@ function JobsInner() {
                         <td>{formatDuration(j, nowMs)}</td>
                         <td>{formatWhen(j.created_at)}</td>
                         <td>
-                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                          <div className="lt-table-actions">
                             <button
                               type="button"
                               className="lt-btn lt-btn-ghost"

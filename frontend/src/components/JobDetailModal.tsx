@@ -105,7 +105,7 @@ type Props = {
   onClose: () => void
 }
 
-function extractDatasetLabel(job: ProjectJob): {
+export function extractDatasetLabel(job: ProjectJob): {
   name: string | null
   id: string | null
 } {
@@ -122,6 +122,12 @@ function extractDatasetLabel(job: ProjectJob): {
     }
   }
   return { name, id }
+}
+
+/** 列表用：仅批量预标展示数据集名，其它类型为空。 */
+export function jobDatasetName(job: ProjectJob): string | null {
+  if (job.job_type !== 'assist_batch') return null
+  return extractDatasetLabel(job).name
 }
 
 export function JobDetailModal({ open, job, loading, onClose }: Props) {
@@ -249,26 +255,69 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
             </div>
           ) : null}
 
-          {job.error_message ? (
-            <div>
-              <div className="lt-muted" style={{ marginBottom: 4 }}>
-                错误
+          {(() => {
+            const r = asRecord(job.result)
+            const batchErr =
+              job.job_type === 'assist_batch' &&
+              r &&
+              typeof r.last_error === 'string'
+                ? r.last_error.trim()
+                : ''
+            const errCounts =
+              job.job_type === 'assist_batch' &&
+              r &&
+              Array.isArray(r.error_counts)
+                ? (r.error_counts as unknown[])
+                    .map((row) => {
+                      if (!row || typeof row !== 'object') return null
+                      const o = row as Record<string, unknown>
+                      const m =
+                        typeof o.message === 'string' ? o.message.trim() : ''
+                      const c = typeof o.count === 'number' ? o.count : 0
+                      return m && c > 0 ? { message: m, count: c } : null
+                    })
+                    .filter(Boolean) as { message: string; count: number }[]
+                : []
+            const topErr = job.error_message || batchErr
+            if (!topErr && errCounts.length === 0) return null
+            return (
+              <div>
+                <div className="lt-muted" style={{ marginBottom: 4 }}>
+                  错误
+                </div>
+                {topErr ? (
+                  <pre
+                    style={{
+                      margin: 0,
+                      padding: '0.6rem 0.75rem',
+                      background: 'var(--lt-surface-2, rgba(0,0,0,0.04))',
+                      borderRadius: 6,
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    {topErr}
+                  </pre>
+                ) : null}
+                {errCounts.length > 0 ? (
+                  <ul
+                    style={{
+                      margin: topErr ? '0.5rem 0 0' : 0,
+                      paddingLeft: '1.1rem',
+                      fontSize: '0.85rem',
+                    }}
+                  >
+                    {errCounts.map((e) => (
+                      <li key={`${e.count}:${e.message}`}>
+                        {e.count} 次 · {e.message}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
-              <pre
-                style={{
-                  margin: 0,
-                  padding: '0.6rem 0.75rem',
-                  background: 'var(--lt-surface-2, rgba(0,0,0,0.04))',
-                  borderRadius: 6,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  fontSize: '0.82rem',
-                }}
-              >
-                {job.error_message}
-              </pre>
-            </div>
-          ) : null}
+            )
+          })()}
 
           <div>
             <div className="lt-muted" style={{ marginBottom: 4 }}>
