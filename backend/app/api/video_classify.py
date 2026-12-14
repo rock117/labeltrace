@@ -31,7 +31,8 @@ logger = get_logger("labeltrace.api.video_classify")
 
 class SegmentCreate(BaseModel):
     video_asset_id: UUID
-    class_id: UUID
+    class_id: UUID | None = None
+    class_ids: list[UUID] = Field(default_factory=list)
     start_ms: int = Field(..., ge=0)
     end_ms: int = Field(..., ge=1)
     frame_stride: int = Field(default=1, ge=1)
@@ -39,6 +40,7 @@ class SegmentCreate(BaseModel):
 
 class SegmentPatch(BaseModel):
     class_id: UUID | None = None
+    class_ids: list[UUID] | None = None
     start_ms: int | None = Field(default=None, ge=0)
     end_ms: int | None = Field(default=None, ge=1)
     frame_stride: int | None = Field(default=None, ge=1)
@@ -49,6 +51,7 @@ class SegmentOut(BaseModel):
     dataset_id: UUID
     video_asset_id: UUID
     class_id: UUID
+    class_ids: list[UUID]
     start_ms: int
     end_ms: int
     frame_stride: int
@@ -60,6 +63,38 @@ class SegmentOut(BaseModel):
     created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class SampleEstimateItem(BaseModel):
+    segment_id: UUID
+    status: str
+    start_ms: int
+    end_ms: int
+    frame_stride: int
+    estimated_frames: int | None
+
+
+class SampleEstimateOut(BaseModel):
+    dataset_id: UUID
+    video_asset_id: UUID
+    fps: float | None
+    draft_count: int
+    estimable: bool
+    estimated_total: int | None
+    items: list[SampleEstimateItem]
+
+
+class SampleDraftsIn(BaseModel):
+    video_asset_id: UUID
+    # 若提供：先写回全部待入队段的 frame_stride 再入队
+    frame_stride: int | None = Field(default=None, ge=1)
+
+
+class SampleDraftsOut(BaseModel):
+    enqueued: int
+    skipped_ready: int
+    skipped_sampling: int
+    items: list[SegmentOut]
 
 
 def _require_dataset_member(
@@ -102,6 +137,65 @@ def list_segments(
     )
 
 
+@router.get(
+    "/datasets/{dataset_id}/video-classify-segments/sample-estimate",
+    response_model=SampleEstimateOut,
+)
+def sample_estimate(
+    dataset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    video_asset_id: Annotated[UUID, Query()],
+    frame_stride: Annotated[int | None, Query(ge=1)] = None,
+) -> SampleEstimateOut:
+    """预估该视频下草稿/失败段采样帧数（不落盘、不入队）。"""
+    _require_dataset_member(db, dataset_id, user)
+    raw = svc.estimate_sample_for_video(
+        db,
+        dataset_id=dataset_id,
+        video_asset_id=video_asset_id,
+        frame_stride=frame_stride,
+    )
+    return SampleEstimateOut(
+        dataset_id=raw["dataset_id"],
+        video_asset_id=raw["video_asset_id"],
+        fps=raw["fps"],
+        draft_count=raw["draft_count"],
+        estimable=raw["estimable"],
+        estimated_total=raw["estimated_total"],
+        items=[SampleEstimateItem(**it) for it in raw["items"]],
+    )
+
+
+@router.post(
+    "/datasets/{dataset_id}/video-classify-segments/sample-drafts",
+    response_model=SampleDraftsOut,
+)
+def sample_drafts(
+    dataset_id: UUID,
+    body: SampleDraftsIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    jobs: Annotated[JobService, Depends(get_job_service)],
+) -> SampleDraftsOut:
+    """范围入队：该视频下全部 draft|failed 段确认入库。"""
+    _require_dataset_member(db, dataset_id, user, write=True)
+    raw = svc.enqueue_sample_drafts(
+        db,
+        dataset_id=dataset_id,
+        video_asset_id=body.video_asset_id,
+        user_id=user.id,
+        enqueue_job=jobs.enqueue,
+        frame_stride=body.frame_stride,
+    )
+    return SampleDraftsOut(
+        enqueued=raw["enqueued"],
+        skipped_ready=raw["skipped_ready"],
+        skipped_sampling=raw["skipped_sampling"],
+        items=list(raw["items"]),
+    )
+
+
 @router.post(
     "/datasets/{dataset_id}/video-classify-segments",
     response_model=SegmentOut,
@@ -119,6 +213,7 @@ def create_segment(
         dataset_id=dataset_id,
         video_asset_id=body.video_asset_id,
         class_id=body.class_id,
+        class_ids=body.class_ids or None,
         start_ms=body.start_ms,
         end_ms=body.end_ms,
         frame_stride=body.frame_stride,
@@ -143,6 +238,7 @@ def patch_segment(
         segment_id=segment_id,
         user_id=user.id,
         class_id=body.class_id,
+        class_ids=body.class_ids,
         start_ms=body.start_ms,
         end_ms=body.end_ms,
         frame_stride=body.frame_stride,

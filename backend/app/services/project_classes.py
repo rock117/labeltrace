@@ -393,6 +393,18 @@ def update_project_class(
     return row
 
 
+def _segment_uses_class(db: Session, class_id: UUID) -> bool:
+    from app.models.video_classify_segment import VideoClassifySegment
+
+    needle = str(class_id)
+    hit = db.scalar(
+        select(VideoClassifySegment.id)
+        .where(VideoClassifySegment.class_ids.contains([needle]))
+        .limit(1)
+    )
+    return hit is not None
+
+
 def delete_project_class(
     db: Session,
     *,
@@ -416,6 +428,8 @@ def delete_project_class(
         raise ConflictError("类别仍被数据集选用，无法删除")
     if _annotation_uses_class(db, project_id, class_id):
         raise ConflictError("类别仍被标注引用，无法删除")
+    if _segment_uses_class(db, class_id):
+        raise ConflictError("类别仍被视频分类时间段引用，无法删除")
     if _version_uses_class(db, project_id, class_id):
         raise ConflictError("类别已写入已发版本，无法删除")
     from app.db.soft_delete import mark_deleted

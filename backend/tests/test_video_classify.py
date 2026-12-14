@@ -91,6 +91,22 @@ def test_video_classify_segment_overlap_and_sample(tmp_path: Path) -> None:
         seg_id = r1.json()["id"]
         assert r1.json()["status"] == "draft"
         assert r1.json()["frame_stride"] == 2
+        assert r1.json()["class_ids"] == [cid]
+
+        cls2 = client.post(
+            f"/api/v1/projects/{pid}/classes",
+            json={"name": "手套"},
+            headers=_h("vc"),
+        ).json()
+        cid2 = cls2["id"]
+        patched = client.patch(
+            f"/api/v1/video-classify-segments/{seg_id}",
+            headers=_h("vc"),
+            json={"class_ids": [cid, cid2]},
+        )
+        assert patched.status_code == 200, patched.text
+        assert patched.json()["class_ids"] == [cid, cid2]
+        assert patched.json()["class_id"] == cid
 
         r_overlap = client.post(
             f"/api/v1/datasets/{did}/video-classify-segments",
@@ -157,8 +173,10 @@ def test_video_classify_segment_overlap_and_sample(tmp_path: Path) -> None:
             headers=_h("vc"),
         ).json()
         items = ann.get("shapes", {}).get("items") or []
-        assert any(
-            i.get("type") == "classification" and i.get("classId") == cid
+        got = {
+            i.get("classId")
             for i in items
-        )
+            if i.get("type") == "classification"
+        }
+        assert got == {cid, cid2}
         assert ann.get("status") == "ready"

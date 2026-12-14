@@ -2997,6 +2997,17 @@ function AnnotateInner() {
                   <h3>
                     {activeTool === 'classification' ? '整图标签' : '类别'}
                   </h3>
+                  {activeTool === 'classification' && !editLocked ? (
+                    <p
+                      style={{
+                        margin: '0 0 6px',
+                        fontSize: 11,
+                        color: 'var(--lt-fg-subtle)',
+                      }}
+                    >
+                      点选类别即为本图打标签；再次点击取消。已选钉在上方。
+                    </p>
+                  ) : null}
                   {selectedShape != null &&
                   activeTool !== 'classification' &&
                   !editLocked ? (

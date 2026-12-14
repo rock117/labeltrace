@@ -1,4 +1,4 @@
-"""视频分类时间段：单标签，采样后加入数据集为 frame。"""
+"""视频分类时间段：同一时段可多标签，采样后加入数据集为 frame。"""
 
 from __future__ import annotations
 
@@ -13,13 +13,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
-    "数据集上对视频的分类时间段；每段恰好一个类别。"
-    "采样后产出 frame 加入数据集并写 classification。"
+    "数据集上对视频的分类时间段；每段至少一个类别（class_ids），"
+    "同一时间区间上的多个整图类写在同一段，段与段的时间不得重叠。"
+    "采样后产出 frame 加入数据集，并按 class_ids 各写一条 classification。"
     "主键：id。"
     "索引：dataset_id、video_asset_id、class_id、job_id、status。"
     "关系：dataset_id → datasets.id ON DELETE RESTRICT；"
     "video_asset_id → assets.id ON DELETE RESTRICT；"
-    "class_id → project_classes.id ON DELETE RESTRICT；"
+    "class_id → project_classes.id ON DELETE RESTRICT（与 class_ids 第一项同步）；"
+    "class_ids 无外键，删除类别前由服务校验是否仍被任一段引用；"
     "job_id → jobs.id ON DELETE SET NULL；"
     "assets.classify_segment_id 逻辑指向本表 id，无外键。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
@@ -56,7 +58,12 @@ class VideoClassifySegment(SoftDeleteMixin, Base):
         ForeignKey("project_classes.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
-        comment="外键 → project_classes.id，ON DELETE RESTRICT；段唯一类别；索引",
+        comment="外键 → project_classes.id，ON DELETE RESTRICT；索引；与 class_ids 第一项同步",
+    )
+    class_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        comment="本段全部类别 id（字符串 UUID），至少 1 个、去重保序；第一项等于 class_id。无外键。",
     )
     start_ms: Mapped[int] = mapped_column(
         Integer, nullable=False, comment="段起点毫秒（含）"

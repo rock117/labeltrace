@@ -81,12 +81,15 @@ export type ExtractJob = {
   created_by: string
 }
 
-/** 视频分类时间段（单标签；采样后加入数据集为 frame） */
+/** 视频分类时间段（同一时段可多标签；采样后加入数据集为 frame） */
 export type VideoClassifySegment = {
   id: string
   dataset_id: string
   video_asset_id: string
+  /** 与 class_ids[0] 同步，兼容旧读法 */
   class_id: string
+  /** 本段全部整图类，至少 1 个 */
+  class_ids?: string[]
   start_ms: number
   end_ms: number
   /** 段内每隔 N 帧取 1 帧；1=逐帧；无上限 */
@@ -97,6 +100,30 @@ export type VideoClassifySegment = {
   job_id: string | null
   created_by: string
   created_at?: string | null
+}
+
+export type VideoClassifySampleEstimate = {
+  dataset_id: string
+  video_asset_id: string
+  fps: number | null
+  draft_count: number
+  estimable: boolean
+  estimated_total: number | null
+  items: Array<{
+    segment_id: string
+    status: string
+    start_ms: number
+    end_ms: number
+    frame_stride: number
+    estimated_frames: number | null
+  }>
+}
+
+export type VideoClassifySampleDraftsOut = {
+  enqueued: number
+  skipped_ready: number
+  skipped_sampling: number
+  items: VideoClassifySegment[]
 }
 
 /** 项目级抽帧任务（批量加入数据集 / 抽帧素材页筛选） */

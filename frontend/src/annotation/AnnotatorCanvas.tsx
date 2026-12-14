@@ -935,21 +935,7 @@ export function AnnotatorCanvas({
           </button>
         </div>
       ) : null}
-      <div
-        style={{
-          position: 'absolute',
-          right: 10,
-          bottom: 10,
-          zIndex: 2,
-          fontSize: 11,
-          color: 'var(--lt-fg-muted)',
-          background: 'var(--lt-bg)',
-          border: '1px solid var(--lt-border)',
-          borderRadius: 6,
-          padding: '4px 8px',
-          pointerEvents: 'none',
-        }}
-      >
+      <div className="lt-annotate-zoom-hud" aria-hidden>
         {Math.round(zoom * 100)}% · Ctrl+滚轮缩放
         {activeTool === 'obb' ||
         (selectedIndex != null && shapes[selectedIndex]?.type === 'obb')

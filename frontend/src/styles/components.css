@@ -1448,6 +1448,20 @@
   padding: 0.35rem;
 }
 
+.lt-annotate-zoom-hud {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  font-size: 11px;
+  color: var(--lt-fg-muted);
+  background: var(--lt-bg);
+  border: 1px solid var(--lt-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  pointer-events: none;
+}
+
 .lt-annotate-side {
   background: var(--lt-bg-elevated);
   border: none;
@@ -1558,6 +1572,85 @@
   min-height: 0;
 }
 
+/* 整图分类：已选钉在列表上方（对齐 Roboflow 类表即标注面） */
+.lt-annotate-class-tagged {
+  flex-shrink: 0;
+  padding: 8px;
+  border: 1px solid var(--lt-border);
+  border-radius: 8px;
+  background: var(--lt-bg);
+}
+
+.lt-annotate-class-tagged-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--lt-fg-muted);
+  margin-bottom: 6px;
+}
+
+.lt-annotate-class-tagged-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lt-annotate-class-tagged-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--lt-chip-color, var(--lt-border)) 50%, var(--lt-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--lt-chip-color, var(--lt-accent)) 22%, var(--lt-bg));
+  color: var(--lt-fg);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: default;
+  text-align: left;
+}
+
+.lt-annotate-class-tagged-chip:not(:disabled) {
+  cursor: pointer;
+}
+
+.lt-annotate-class-tagged-chip:disabled {
+  opacity: 0.85;
+}
+
+.lt-annotate-class-tagged-swatch {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  background: var(--lt-chip-color, var(--lt-accent));
+}
+
+.lt-annotate-class-tagged-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lt-annotate-class-tagged-x {
+  margin-left: 2px;
+  font-weight: 500;
+  color: var(--lt-fg-muted);
+}
+
+.lt-annotate-class-tagged-empty {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--lt-fg-subtle);
+  border: 1px dashed var(--lt-border);
+  border-radius: 8px;
+}
+
 .lt-annotate-class-filter {
   width: 100%;
   font-size: 12px;
@@ -1598,6 +1691,19 @@
 
 .lt-annotate-class.active {
   background: var(--lt-accent-soft) !important;
+}
+
+.lt-annotate-class.tagged {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: color-mix(in srgb, var(--lt-accent-soft) 80%, var(--lt-bg)) !important;
+}
+
+.lt-annotate-class-check {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .lt-filmstrip-wrap {
@@ -2632,6 +2738,20 @@
   cursor: default;
 }
 
+.lt-vcls-seg.lt-vcls-seg-editable {
+  cursor: pointer;
+  overflow: visible;
+}
+
+.lt-vcls-seg.lt-vcls-seg-editable.is-resizing {
+  z-index: 3;
+  opacity: 1;
+}
+
+.lt-vcls-track.is-resizing {
+  cursor: ew-resize;
+}
+
 .lt-vcls-seg-draft {
   background-image: repeating-linear-gradient(
     -45deg,
@@ -2702,19 +2822,31 @@
 
 .lt-vcls-handle {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 8px;
+  top: -2px;
+  bottom: -2px;
+  width: 10px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
   cursor: ew-resize;
-  z-index: 2;
+  z-index: 3;
+  background: color-mix(in srgb, #fff 75%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--lt-fg) 35%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, #000 25%, transparent);
+}
+
+.lt-vcls-handle:hover,
+.lt-vcls-seg.is-resizing .lt-vcls-handle {
+  background: #fff;
 }
 
 .lt-vcls-handle.start {
-  left: -2px;
+  left: -4px;
 }
 
 .lt-vcls-handle.end {
-  right: -2px;
+  right: -4px;
 }
 
 .lt-vcls-hint {

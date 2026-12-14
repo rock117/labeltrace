@@ -29,6 +29,50 @@ logger = get_logger("labeltrace.video_classify")
 INTERNAL_FORMAT = "xyxy_abs"
 
 
+def _normalize_class_ids(
+    db: Session,
+    *,
+    project_id: UUID,
+    class_ids: list[UUID] | None,
+    class_id: UUID | None,
+) -> list[UUID]:
+    """去重保序。class_ids 优先；否则退回单个 class_id。至少 1 个且都属于本项目。"""
+    if class_ids is not None:
+        raw = list(class_ids)
+    elif class_id is not None:
+        raw = [class_id]
+    else:
+        raw = []
+    out: list[UUID] = []
+    seen: set[UUID] = set()
+    for cid in raw:
+        if cid in seen:
+            continue
+        seen.add(cid)
+        pc = db.get(ProjectClass, cid)
+        if pc is None or pc.project_id != project_id:
+            raise ValidationAppError("类别不属于本项目")
+        out.append(cid)
+    if not out:
+        raise ValidationAppError("至少选择一个类别")
+    return out
+
+
+def _assign_classes(row: VideoClassifySegment, class_ids: list[UUID]) -> None:
+    row.class_ids = [str(cid) for cid in class_ids]
+    row.class_id = class_ids[0]
+
+
+def segment_class_uuid_list(row: VideoClassifySegment) -> list[UUID]:
+    raw = list(row.class_ids or [])
+    if not raw and row.class_id is not None:
+        return [row.class_id]
+    out: list[UUID] = []
+    for item in raw:
+        out.append(item if isinstance(item, UUID) else UUID(str(item)))
+    return out
+
+
 def _ensure_dataset_classification(ds: Dataset) -> None:
     enabled = list(ds.enabled_annotation_types or [])
     if "classification" not in enabled:
@@ -102,7 +146,8 @@ def create_segment(
     *,
     dataset_id: UUID,
     video_asset_id: UUID,
-    class_id: UUID,
+    class_id: UUID | None = None,
+    class_ids: list[UUID] | None = None,
     start_ms: int,
     end_ms: int,
     frame_stride: int,
@@ -119,9 +164,12 @@ def create_segment(
         raise NotFoundError("视频不存在或不属于本项目")
     if video.media_kind != "video":
         raise ValidationAppError("只能对视频创建分类时间段")
-    pc = db.get(ProjectClass, class_id)
-    if pc is None or pc.project_id != ds.project_id:
-        raise ValidationAppError("类别不属于本项目")
+    ids = _normalize_class_ids(
+        db,
+        project_id=ds.project_id,
+        class_ids=class_ids,
+        class_id=class_id,
+    )
     _validate_range(start_ms=start_ms, end_ms=end_ms, video=video)
     if frame_stride < 1:
         raise ValidationAppError("frame_stride 必须 >= 1")
@@ -135,7 +183,8 @@ def create_segment(
     row = VideoClassifySegment(
         dataset_id=dataset_id,
         video_asset_id=video_asset_id,
-        class_id=class_id,
+        class_id=ids[0],
+        class_ids=[str(cid) for cid in ids],
         start_ms=start_ms,
         end_ms=end_ms,
         frame_stride=frame_stride,
@@ -161,6 +210,7 @@ def update_segment(
     segment_id: UUID,
     user_id: str,
     class_id: UUID | None = None,
+    class_ids: list[UUID] | None = None,
     start_ms: int | None = None,
     end_ms: int | None = None,
     frame_stride: int | None = None,
@@ -180,15 +230,17 @@ def update_segment(
     if video is None:
         raise NotFoundError("源视频已删除")
 
-    next_class = class_id if class_id is not None else row.class_id
     next_start = start_ms if start_ms is not None else row.start_ms
     next_end = end_ms if end_ms is not None else row.end_ms
     next_stride = frame_stride if frame_stride is not None else row.frame_stride
-
-    if class_id is not None:
-        pc = db.get(ProjectClass, class_id)
-        if pc is None or pc.project_id != ds.project_id:
-            raise ValidationAppError("类别不属于本项目")
+    next_ids: list[UUID] | None = None
+    if class_ids is not None or class_id is not None:
+        next_ids = _normalize_class_ids(
+            db,
+            project_id=ds.project_id,
+            class_ids=class_ids,
+            class_id=class_id,
+        )
     _validate_range(start_ms=next_start, end_ms=next_end, video=video)
     if next_stride < 1:
         raise ValidationAppError("frame_stride 必须 >= 1")
@@ -200,7 +252,8 @@ def update_segment(
         end_ms=next_end,
         exclude_id=row.id,
     )
-    row.class_id = next_class
+    if next_ids is not None:
+        _assign_classes(row, next_ids)
     row.start_ms = next_start
     row.end_ms = next_end
     row.frame_stride = next_stride
@@ -234,6 +287,94 @@ def delete_segment(db: Session, *, segment_id: UUID, user_id: str) -> None:
         segment_id,
         user_id,
     )
+
+
+def estimate_segment_frames(
+    *,
+    start_ms: int,
+    end_ms: int,
+    frame_stride: int,
+    fps: float | None,
+) -> int | None:
+    """按时长与 fps 粗估段内抽帧数；与 ffmpeg 时段+stride 同量级，非精确。
+
+    缺 fps 或非法区间时返回 None（禁止瞎猜）。
+    """
+    if fps is None or fps <= 0:
+        return None
+    stride = max(1, int(frame_stride))
+    dur_ms = int(end_ms) - int(start_ms)
+    if dur_ms <= 0:
+        return 0
+    n = max(1, int(round((dur_ms / 1000.0) * float(fps))))
+    return max(1, (n + stride - 1) // stride)
+
+
+def estimate_sample_for_video(
+    db: Session,
+    *,
+    dataset_id: UUID,
+    video_asset_id: UUID,
+    frame_stride: int | None = None,
+) -> dict[str, Any]:
+    """预估该视频下 draft|failed 段的采样帧数。
+
+    frame_stride 若提供：按该步长预估（与批量入库写回一致）；否则用各段已存步长。
+    """
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    _ensure_dataset_classification(ds)
+    video = db.get(Asset, video_asset_id)
+    if video is None or video.project_id != ds.project_id:
+        raise NotFoundError("视频不存在或不属于本项目")
+    if video.media_kind != "video":
+        raise ValidationAppError("只能对视频预估分类采样")
+    if frame_stride is not None and frame_stride < 1:
+        raise ValidationAppError("frame_stride 必须 >= 1")
+
+    rows = [
+        r
+        for r in list_segments(
+            db, dataset_id=dataset_id, video_asset_id=video_asset_id
+        )
+        if r.status in ("draft", "failed")
+    ]
+    fps = float(video.fps) if video.fps is not None else None
+    items: list[dict[str, Any]] = []
+    total = 0
+    estimable = True
+    for row in rows:
+        stride = frame_stride if frame_stride is not None else row.frame_stride
+        est = estimate_segment_frames(
+            start_ms=row.start_ms,
+            end_ms=row.end_ms,
+            frame_stride=stride,
+            fps=fps,
+        )
+        if est is None:
+            estimable = False
+        else:
+            total += est
+        items.append(
+            {
+                "segment_id": row.id,
+                "status": row.status,
+                "start_ms": row.start_ms,
+                "end_ms": row.end_ms,
+                "frame_stride": stride,
+                "estimated_frames": est,
+            }
+        )
+    return {
+        "dataset_id": dataset_id,
+        "video_asset_id": video_asset_id,
+        "fps": fps,
+        "draft_count": len(rows),
+        "estimable": estimable and len(rows) > 0,
+        "estimated_total": total if (estimable and len(rows) > 0) else None,
+        "items": items,
+    }
 
 
 def enqueue_sample(
@@ -275,8 +416,101 @@ def enqueue_sample(
     return row
 
 
+def enqueue_sample_drafts(
+    db: Session,
+    *,
+    dataset_id: UUID,
+    video_asset_id: UUID,
+    user_id: str,
+    enqueue_job,
+    frame_stride: int | None = None,
+) -> dict[str, Any]:
+    """范围入队：该数据集+视频下全部 draft|failed 段各入一个 sample job。"""
+    ds = db.get(Dataset, dataset_id)
+    if ds is None:
+        raise NotFoundError("数据集不存在")
+    _ensure_dataset_classification(ds)
+    video = db.get(Asset, video_asset_id)
+    if video is None or video.project_id != ds.project_id:
+        raise NotFoundError("视频不存在或不属于本项目")
+    if video.media_kind != "video":
+        raise ValidationAppError("只能对视频批量采样")
+    if frame_stride is not None and frame_stride < 1:
+        raise ValidationAppError("frame_stride 必须 >= 1")
+
+    rows = list_segments(
+        db, dataset_id=dataset_id, video_asset_id=video_asset_id
+    )
+    skipped_ready = 0
+    skipped_sampling = 0
+    targets: list[VideoClassifySegment] = []
+    for row in rows:
+        if row.status == "ready":
+            skipped_ready += 1
+            continue
+        if row.status == "sampling":
+            skipped_sampling += 1
+            continue
+        if row.status not in ("draft", "failed"):
+            continue
+        targets.append(row)
+
+    enqueued_rows: list[VideoClassifySegment] = []
+    for row in targets:
+        if frame_stride is not None:
+            row.frame_stride = frame_stride
+        row.status = "sampling"
+        row.error_message = None
+        job = enqueue_job(
+            db,
+            "video_classify_sample",
+            {"segment_id": str(row.id)},
+            project_id=ds.project_id,
+            created_by=user_id,
+        )
+        row.job_id = job.id
+        enqueued_rows.append(row)
+
+    if enqueued_rows:
+        db.commit()
+        for row in enqueued_rows:
+            db.refresh(row)
+        from app.services.system_events import record_audit
+
+        record_audit(
+            action="video_classify.sample_drafts",
+            summary=(
+                f"批量确认入库分类段 {len(enqueued_rows)} 条"
+                f"（数据集 {ds.name}）"
+            ),
+            project_id=ds.project_id,
+            actor_user_id=user_id,
+            resource_type="dataset",
+            resource_id=dataset_id,
+            detail={
+                "video_asset_id": str(video_asset_id),
+                "enqueued": len(enqueued_rows),
+                "frame_stride": frame_stride,
+                "skipped_ready": skipped_ready,
+                "skipped_sampling": skipped_sampling,
+            },
+        )
+    logger.info(
+        "video_classify_sample_drafts dataset_id=%s video_id=%s enqueued=%s",
+        dataset_id,
+        video_asset_id,
+        len(enqueued_rows),
+    )
+    return {
+        "enqueued": len(enqueued_rows),
+        "skipped_ready": skipped_ready,
+        "skipped_sampling": skipped_sampling,
+        "items": enqueued_rows,
+    }
+
+
 def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
-    """Job handler：时段抽帧 → 加入数据集 → 单条 classification。"""
+    """Job handler：时段抽帧 → 加入数据集 → 每类一条 classification。"""
     tokens = bind_context(job_id=str(segment_id))
     db = SessionLocal()
     work_dir: Path | None = None
@@ -301,7 +535,7 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
         filename = video.filename
         video_id = video.id
         dataset_id = seg.dataset_id
-        class_id = seg.class_id
+        class_ids = segment_class_uuid_list(seg)
         start_ms = seg.start_ms
         end_ms = seg.end_ms
         frame_stride = seg.frame_stride
@@ -388,8 +622,9 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
                     "items": [
                         {
                             "type": "classification",
-                            "classId": str(class_id),
+                            "classId": str(cid),
                         }
+                        for cid in class_ids
                     ],
                 }
                 if ann is None:

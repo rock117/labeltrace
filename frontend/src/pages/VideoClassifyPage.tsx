@@ -25,8 +25,11 @@ import type {
   Dataset,
   DatasetClass,
   Library,
+  VideoClassifySampleDraftsOut,
+  VideoClassifySampleEstimate,
   VideoClassifySegment,
 } from '../lib/types'
+import { appConfirm } from '../store/dialogStore'
 import {
   getStoredDatasetId,
   getStoredLibraryId,
@@ -40,6 +43,25 @@ import { appToast } from '../store/toastStore'
 const VIDEO_PAGE = 40
 /** 段内每隔 N 帧取 1 帧；1 = 逐帧 */
 const DEFAULT_FRAME_STRIDE = 1
+
+function segmentClassIds(seg: {
+  class_ids?: string[]
+  class_id: string
+}): string[] {
+  const ids = (seg.class_ids ?? []).filter(Boolean)
+  if (ids.length > 0) return ids
+  return seg.class_id ? [seg.class_id] : []
+}
+
+function classNamesLabel(
+  ids: string[],
+  classMap: Map<string, { name: string }>,
+): string {
+  const names = ids.map((id) => classMap.get(id)?.name ?? '未知类')
+  if (names.length === 0) return '未选择'
+  if (names.length <= 3) return names.join('、')
+  return `${names.slice(0, 2).join('、')} 等 ${names.length} 类`
+}
 
 /** 设备偏好：前进/后退步进单位与数量（非项目域） */
 const JOG_PREFS_KEY = 'labeltrace.videoClassifyJog'
@@ -92,11 +114,14 @@ function fmtMs(ms: number): string {
 
 function statusLabel(s: string): string {
   if (s === 'draft') return '草稿'
-  if (s === 'sampling') return '采样中'
-  if (s === 'ready') return '已加入数据集'
+  if (s === 'sampling') return '入库中'
+  if (s === 'ready') return '已入库'
   if (s === 'failed') return '失败'
   return s
 }
+
+/** 预估合计过大时二次确认 */
+const ESTIMATE_CONFIRM_THRESHOLD = 2000
 
 function VideoClassifyInner() {
   const pp = useProjectPath()
@@ -122,8 +147,11 @@ function VideoClassifyInner() {
   const [video, setVideo] = useState<Asset | null>(null)
   const [segments, setSegments] = useState<VideoClassifySegment[]>([])
   const [selectedSegId, setSelectedSegId] = useState<string | null>(null)
-  const [activeClassId, setActiveClassId] = useState<string | null>(null)
+  /** 下一段 / 正在标注的这一段要写入的整图类（可多选） */
+  const [pendingClassIds, setPendingClassIds] = useState<string[]>([])
   const [frameStride, setFrameStride] = useState(DEFAULT_FRAME_STRIDE)
+  const [sampleEstimate, setSampleEstimate] =
+    useState<VideoClassifySampleEstimate | null>(null)
 
   const videoElRef = useRef<HTMLVideoElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
@@ -133,7 +161,7 @@ function VideoClassifyInner() {
   const [playing, setPlaying] = useState(false)
   /** 已点「开始标注」的起点；null = 未在标注中 */
   const [markStartMs, setMarkStartMs] = useState<number | null>(null)
-  /** 右侧时间段右键菜单（改分类） */
+  /** 右侧时间段右键菜单（增删分类） */
   const [segMenu, setSegMenu] = useState<{
     x: number
     y: number
@@ -151,8 +179,20 @@ function VideoClassifyInner() {
     wasPlaying: boolean
     track: HTMLElement
   } | null>(null)
+  /** 草稿段端点拖拽改时间 */
+  const resizeRef = useRef<{
+    segId: string
+    edge: 'start' | 'end'
+    startMs: number
+    endMs: number
+    track: HTMLElement
+    pointerId: number
+  } | null>(null)
+  const [resizingSegId, setResizingSegId] = useState<string | null>(null)
   const currentMsRef = useRef(currentMs)
   currentMsRef.current = currentMs
+  const segmentsRef = useRef(segments)
+  segmentsRef.current = segments
   const [jogPrefs, setJogPrefs] = useState<JogPrefs>(() => loadJogPrefs())
 
   const classes = useMemo(
@@ -210,9 +250,9 @@ function VideoClassifyInner() {
         }
         setDataset(ds)
         setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
-        if (!activeClassId && ds.classes?.[0]) {
-          setActiveClassId(ds.classes[0].id)
-        }
+        setPendingClassIds((prev) =>
+          prev.length > 0 || !ds.classes?.[0] ? prev : [ds.classes[0].id],
+        )
       } catch (err) {
         if (!cancelled) {
           logError('video_classify_dataset_load_failed', err, {
@@ -337,6 +377,7 @@ function VideoClassifyInner() {
   const reloadSegments = useCallback(async () => {
     if (!dataset?.id || !video?.id) {
       setSegments([])
+      setSampleEstimate(null)
       return
     }
     try {
@@ -353,13 +394,41 @@ function VideoClassifyInner() {
     }
   }, [dataset?.id, video?.id])
 
+  const reloadEstimate = useCallback(async () => {
+    if (!dataset?.id || !video?.id) {
+      setSampleEstimate(null)
+      return
+    }
+    try {
+      const qs = new URLSearchParams({
+        video_asset_id: video.id,
+        frame_stride: String(frameStride),
+      })
+      const data = await api<VideoClassifySampleEstimate>(
+        `/v1/datasets/${dataset.id}/video-classify-segments/sample-estimate?${qs}`,
+      )
+      setSampleEstimate(data)
+    } catch (err) {
+      // 预估失败不挡主流程
+      logError('video_classify_estimate_failed', err, {
+        datasetId: dataset.id,
+        videoId: video.id,
+      })
+      setSampleEstimate(null)
+    }
+  }, [dataset?.id, video?.id, frameStride])
+
   useEffect(() => {
     void reloadSegments()
     setSelectedSegId(null)
     setMarkStartMs(null)
   }, [reloadSegments])
 
-  // 采样中轮询
+  useEffect(() => {
+    void reloadEstimate()
+  }, [reloadEstimate, segments])
+
+  // 入库中轮询
   useEffect(() => {
     const sampling = segments.some((s) => s.status === 'sampling')
     if (!sampling) return
@@ -368,6 +437,13 @@ function VideoClassifyInner() {
     }, 1500)
     return () => window.clearInterval(t)
   }, [segments, reloadSegments])
+
+  const draftOrFailedCount = useMemo(
+    () =>
+      segments.filter((s) => s.status === 'draft' || s.status === 'failed')
+        .length,
+    [segments],
+  )
 
   const seekTo = (ms: number) => {
     const el = videoElRef.current
@@ -445,7 +521,9 @@ function VideoClassifyInner() {
 
   const createSegment = useCallback(
     async (startMs: number, endMs: number) => {
-      if (!dataset || !video || !activeClassId || editLocked) return false
+      if (!dataset || !video || pendingClassIds.length === 0 || editLocked) {
+        return false
+      }
       if (!(endMs > startMs)) return false
       let b = endMs
       if (durationMs > 0) b = Math.min(b, durationMs)
@@ -459,7 +537,7 @@ function VideoClassifyInner() {
               method: 'POST',
               body: JSON.stringify({
                 video_asset_id: video.id,
-                class_id: activeClassId,
+                class_ids: pendingClassIds,
                 start_ms: startMs,
                 end_ms: b,
                 frame_stride: frameStride,
@@ -484,7 +562,7 @@ function VideoClassifyInner() {
     [
       dataset,
       video,
-      activeClassId,
+      pendingClassIds,
       editLocked,
       durationMs,
       frameStride,
@@ -495,23 +573,18 @@ function VideoClassifyInner() {
   const marking = markStartMs != null
   // 可用性只跟「是否已开始 / 选类 / 保存中」有关，与播放/暂停无关
   const canStartMark =
-    !editLocked && Boolean(video && activeClassId) && !marking && !is('create')
+    !editLocked &&
+    Boolean(video) &&
+    pendingClassIds.length > 0 &&
+    !marking &&
+    !is('create')
   const canEndMark = !editLocked && marking && !is('create')
   const canCancelMark = !editLocked && marking && !is('create')
-  const activeCls = activeClassId
-    ? classMap.get(activeClassId)
-    : undefined
-  const activeClsIdx = activeClassId
-    ? classes.findIndex((c) => c.id === activeClassId)
-    : -1
-  const activeClsColor =
-    activeCls != null
-      ? classColorCss(activeCls, activeClsIdx >= 0 ? activeClsIdx : 0)
-      : 'var(--lt-fg-muted)'
+  const pendingLabel = classNamesLabel(pendingClassIds, classMap)
 
   const startMark = () => {
     if (!canStartMark) {
-      if (!activeClassId) appToast.error('请先选择标注类别')
+      if (pendingClassIds.length === 0) appToast.error('请先选择至少一个类别')
       else if (!video) appToast.error('请先选择视频')
       return
     }
@@ -525,8 +598,8 @@ function VideoClassifyInner() {
 
   const endMark = () => {
     if (!canEndMark || markStartMs == null) return
-    if (!activeClassId) {
-      appToast.error('请先选择标注类别')
+    if (pendingClassIds.length === 0) {
+      appToast.error('请先选择至少一个类别')
       return
     }
     const endMs = readPlayheadMs()
@@ -592,10 +665,60 @@ function VideoClassifyInner() {
           { method: 'POST' },
         )
         setSegments((prev) => prev.map((s) => (s.id === segId ? row : s)))
-        appToast.success('已开始采样并加入数据集')
+        appToast.success('已开始确认入库本段')
       } catch (err) {
         logError('video_classify_sample_failed', err, { segmentId: segId })
-        appToast.error(formatError(err) || '采样失败')
+        appToast.error(formatError(err) || '入库失败')
+      }
+    })
+  }
+
+  const sampleAllDrafts = async () => {
+    if (editLocked || !dataset?.id || !video?.id) return
+    if (draftOrFailedCount <= 0) {
+      appToast.info('没有可入库的草稿或失败段')
+      return
+    }
+    const estTotal = sampleEstimate?.estimated_total
+    const estNote =
+      sampleEstimate?.estimable && estTotal != null
+        ? `预估约 ${estTotal.toLocaleString()} 张帧（按各段步长粗算）。`
+        : '暂无可靠帧数预估（缺视频 fps 等元数据）。'
+    const needConfirm =
+      sampleEstimate?.estimable &&
+      estTotal != null &&
+      estTotal >= ESTIMATE_CONFIRM_THRESHOLD
+    const ok = await appConfirm({
+      title: needConfirm ? '入库量较大，确认继续？' : '确认入库全部草稿？',
+      description: `${estNote}将对当前视频的 ${draftOrFailedCount} 个草稿/失败段入队抽帧并写入数据集（使用当前「每隔 N 帧」= ${frameStride}）。已入库段不受影响。`,
+      confirmLabel: '确认入库',
+      danger: needConfirm,
+    })
+    if (!ok) return
+    await run('sample-drafts', async () => {
+      try {
+        const out = await api<VideoClassifySampleDraftsOut>(
+          `/v1/datasets/${dataset.id}/video-classify-segments/sample-drafts`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              video_asset_id: video.id,
+              frame_stride: frameStride,
+            }),
+          },
+        )
+        if (out.enqueued <= 0) {
+          appToast.info('没有可入队的段')
+        } else {
+          appToast.success(`已入队 ${out.enqueued} 段，正在入库…`)
+        }
+        await reloadSegments()
+      } catch (err) {
+        logError('video_classify_sample_drafts_failed', err, {
+          datasetId: dataset.id,
+          videoId: video.id,
+        })
+        appToast.error(formatError(err) || '批量入库失败')
       }
     })
   }
@@ -634,14 +757,13 @@ function VideoClassifyInner() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  // 点类别只切换「下一段要用的类」，不改已建段；已建段改类走右侧右键。
-  // 已点「开始标注」未结束前锁定本段类别，不可中途换类。
+  // 点类别只增删「下一段 / 正在打的这一段」的类集合，不改已保存段。
   const onPickClass = (classId: string) => {
-    if (markStartMs != null) {
-      appToast.info('请先结束或取消本次标注，再改类别')
-      return
-    }
-    setActiveClassId(classId)
+    setPendingClassIds((prev) =>
+      prev.includes(classId)
+        ? prev.filter((id) => id !== classId)
+        : [...prev, classId],
+    )
   }
 
   useEffect(() => {
@@ -705,10 +827,105 @@ function VideoClassifyInner() {
   }
 
   const onTrackPointerDownEmpty = (e: ReactPointerEvent) => {
-    // 点空白轴：拖动 scrub；建段走开始/结束按钮
-    if ((e.target as HTMLElement).closest('.lt-vcls-seg')) return
+    // 点空白轴：拖动 scrub；建段走开始/结束按钮；端点拖拽另处理
+    const t = e.target as HTMLElement
+    if (t.closest('.lt-vcls-seg') || t.closest('.lt-vcls-handle')) return
     setSegTip(null)
     beginScrub(e, e.clientX, trackRef.current)
+  }
+
+  const overlapsOther = (
+    segId: string,
+    startMs: number,
+    endMs: number,
+  ): boolean => {
+    for (const s of segmentsRef.current) {
+      if (s.id === segId) continue
+      if (startMs < s.end_ms && s.start_ms < endMs) return true
+    }
+    return false
+  }
+
+  const beginResizeSeg = (
+    e: ReactPointerEvent,
+    seg: VideoClassifySegment,
+    edge: 'start' | 'end',
+  ) => {
+    if (editLocked) return
+    if (seg.status !== 'draft' && seg.status !== 'failed') return
+    const track = trackRef.current
+    if (!track || durationMs <= 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    setSegTip(null)
+    setSelectedSegId(seg.id)
+    const el = videoElRef.current
+    if (el && !el.paused) el.pause()
+    resizeRef.current = {
+      segId: seg.id,
+      edge,
+      startMs: seg.start_ms,
+      endMs: seg.end_ms,
+      track,
+      pointerId: e.pointerId,
+    }
+    setResizingSegId(seg.id)
+    track.setPointerCapture?.(e.pointerId)
+  }
+
+  const onResizeMove = (e: ReactPointerEvent) => {
+    const r = resizeRef.current
+    if (!r || r.pointerId !== e.pointerId) return
+    const ms = pxToMs(e.clientX, r.track)
+    const minLen = 50 // 至少约 0.05s，避免零宽
+    let nextStart = r.startMs
+    let nextEnd = r.endMs
+    if (r.edge === 'start') {
+      nextStart = Math.max(0, Math.min(ms, r.endMs - minLen))
+    } else {
+      nextEnd = Math.min(
+        durationMs > 0 ? durationMs : ms,
+        Math.max(ms, r.startMs + minLen),
+      )
+    }
+    if (overlapsOther(r.segId, nextStart, nextEnd)) return
+    r.startMs = nextStart
+    r.endMs = nextEnd
+    setSegments((prev) =>
+      prev
+        .map((s) =>
+          s.id === r.segId
+            ? { ...s, start_ms: nextStart, end_ms: nextEnd }
+            : s,
+        )
+        .sort((a, b) => a.start_ms - b.start_ms),
+    )
+  }
+
+  const endResizeSeg = (e: ReactPointerEvent) => {
+    const r = resizeRef.current
+    if (!r || r.pointerId !== e.pointerId) return
+    resizeRef.current = null
+    setResizingSegId(null)
+    try {
+      r.track.releasePointerCapture?.(e.pointerId)
+    } catch {
+      // capture 可能已释放
+    }
+    if (r.endMs <= r.startMs) {
+      void reloadSegments()
+      return
+    }
+    if (overlapsOther(r.segId, r.startMs, r.endMs)) {
+      appToast.error('与其它时间段重叠，已还原')
+      void reloadSegments()
+      return
+    }
+    void patchSegment(
+      r.segId,
+      { start_ms: Math.round(r.startMs), end_ms: Math.round(r.endMs) },
+      `resize:${r.segId}`,
+    )
   }
 
   const progressPct =
@@ -1069,8 +1286,8 @@ function VideoClassifyInner() {
                         title={
                           marking
                             ? '已开始，请结束或取消'
-                            : !activeClassId
-                              ? '请先选择类别'
+                            : pendingClassIds.length === 0
+                              ? '请先选择至少一个类别'
                               : '记下当前时刻为起点（播/停均可）'
                         }
                         onClick={startMark}
@@ -1109,34 +1326,43 @@ function VideoClassifyInner() {
                 <div
                   className={`lt-vcls-current-class${
                     marking ? ' is-marking' : ''
-                  }${activeClassId ? '' : ' is-empty'}`}
+                  }${pendingClassIds.length > 0 ? '' : ' is-empty'}`}
                   aria-live="polite"
                 >
                   <span className="lt-vcls-current-class-label">
-                    {marking ? '标注中 · 当前类别' : '当前类别'}
+                    {marking ? '标注中 · 本段类别' : '本段类别'}
                   </span>
-                  <span
-                    className="lt-vcls-current-class-chip"
-                    style={{
-                      borderColor: activeClsColor,
-                      background: activeClassId
-                        ? `color-mix(in srgb, ${activeClsColor} 22%, transparent)`
-                        : undefined,
-                    }}
-                    title={
-                      marking
-                        ? '标注未结束，类别已锁定'
-                        : activeClassId
-                          ? '在右侧类别条切换'
-                          : '请先在右侧选择类别'
-                    }
-                  >
-                    <span
-                      className="lt-vcls-current-class-swatch"
-                      style={{ background: activeClsColor }}
-                    />
-                    <strong>{activeCls?.name ?? '未选择'}</strong>
-                  </span>
+                  {pendingClassIds.length === 0 ? (
+                    <span className="lt-vcls-current-class-chip" title="请先在右侧点选类别">
+                      <strong>未选择</strong>
+                    </span>
+                  ) : (
+                    pendingClassIds.map((id) => {
+                      const cls = classMap.get(id)
+                      const idx = classes.findIndex((c) => c.id === id)
+                      const color = classColorCss(
+                        cls,
+                        idx >= 0 ? idx : 0,
+                      )
+                      return (
+                        <span
+                          key={id}
+                          className="lt-vcls-current-class-chip"
+                          style={{
+                            borderColor: color,
+                            background: `color-mix(in srgb, ${color} 22%, transparent)`,
+                          }}
+                          title="在右侧再点一次可取消"
+                        >
+                          <span
+                            className="lt-vcls-current-class-swatch"
+                            style={{ background: color }}
+                          />
+                          <strong>{cls?.name ?? '未知类'}</strong>
+                        </span>
+                      )
+                    })
+                  )}
                   {marking && markStartMs != null ? (
                     <span className="lt-vcls-current-class-range mono">
                       {fmtMs(markStartMs)} → {fmtMs(currentMs)}
@@ -1152,18 +1378,29 @@ function VideoClassifyInner() {
               </div>
 
               <div
-                className={`lt-vcls-track${scrubbing ? ' is-scrubbing' : ''}`}
+                className={`lt-vcls-track${scrubbing ? ' is-scrubbing' : ''}${
+                  resizingSegId ? ' is-resizing' : ''
+                }`}
                 ref={trackRef}
                 onPointerDown={onTrackPointerDownEmpty}
-                onPointerMove={onTrackScrubMove}
-                onPointerUp={endScrub}
-                onPointerCancel={endScrub}
+                onPointerMove={(e) => {
+                  if (resizeRef.current) onResizeMove(e)
+                  else onTrackScrubMove(e)
+                }}
+                onPointerUp={(e) => {
+                  if (resizeRef.current) endResizeSeg(e)
+                  else endScrub(e)
+                }}
+                onPointerCancel={(e) => {
+                  if (resizeRef.current) endResizeSeg(e)
+                  else endScrub(e)
+                }}
                 role="slider"
-                aria-label="播放进度，拖动可跳转"
+                aria-label="播放进度，拖动可跳转；草稿段可拖两端改时间"
                 aria-valuemin={0}
                 aria-valuemax={Math.max(0, durationMs)}
                 aria-valuenow={currentMs}
-                title="点击或拖动跳转；按住拖动可来回 scrub"
+                title="点击或拖动跳转；草稿/失败段可拖左右端点改时间"
               >
                 <div
                   className="lt-vcls-playhead"
@@ -1184,13 +1421,20 @@ function VideoClassifyInner() {
                       width: `${
                         ((currentMs - markStartMs) / durationMs) * 100
                       }%`,
-                      background: activeClsColor,
+                      background: (() => {
+                        const id = pendingClassIds[0]
+                        const cls = id ? classMap.get(id) : undefined
+                        const idx = id
+                          ? classes.findIndex((c) => c.id === id)
+                          : 0
+                        return classColorCss(cls, idx >= 0 ? idx : 0)
+                      })(),
                     }}
                     onPointerEnter={(e) =>
                       setSegTip({
                         x: e.clientX,
                         y: e.clientY,
-                        text: `标注中 · ${activeCls?.name ?? '未选类'} · ${fmtMs(markStartMs)}→${fmtMs(currentMs)}`,
+                        text: `标注中 · ${pendingLabel} · ${fmtMs(markStartMs)}→${fmtMs(currentMs)}`,
                       })
                     }
                     onPointerMove={(e) =>
@@ -1202,9 +1446,7 @@ function VideoClassifyInner() {
                     }
                     onPointerLeave={() => setSegTip(null)}
                   >
-                    <span className="lt-vcls-seg-label">
-                      {activeCls?.name ?? '…'}
-                    </span>
+                    <span className="lt-vcls-seg-label">{pendingLabel}</span>
                   </div>
                 ) : marking && durationMs > 0 ? (
                   <div
@@ -1220,26 +1462,35 @@ function VideoClassifyInner() {
                   const left = (seg.start_ms / durationMs) * 100
                   const width =
                     ((seg.end_ms - seg.start_ms) / durationMs) * 100
-                  const cls = classMap.get(seg.class_id)
-                  const idx = classes.findIndex((c) => c.id === seg.class_id)
+                  const ids = segmentClassIds(seg)
+                  const cls = classMap.get(ids[0] ?? '')
+                  const idx = classes.findIndex((c) => c.id === ids[0])
                   const color = classColorCss(cls, idx >= 0 ? idx : 0)
+                  const segLabel = classNamesLabel(ids, classMap)
                   const selected = seg.id === selectedSegId
-                  // 结束标注后时间边界即固定，不可拖动改段
+                  const canResize =
+                    !editLocked &&
+                    (seg.status === 'draft' || seg.status === 'failed')
                   const tipText = [
-                    cls?.name ?? '未知类',
+                    segLabel,
                     `${fmtMs(seg.start_ms)}–${fmtMs(seg.end_ms)}`,
                     statusLabel(seg.status),
-                    '时间不可拖改',
-                    seg.status === 'draft' || seg.status === 'failed'
-                      ? '右侧可删重建或右键改分类'
-                      : '已加入数据集/采样中不可改',
+                    canResize
+                      ? '拖左右端点改时间 · 右键列表可增删分类'
+                      : '时间不可拖改 · 已入库/入库中',
                   ].join(' · ')
                   return (
                     <div
                       key={seg.id}
-                      className={`lt-vcls-seg lt-vcls-seg-${seg.status} locked${
-                        selected ? ' selected' : ''
-                      }`}
+                      className={[
+                        'lt-vcls-seg',
+                        `lt-vcls-seg-${seg.status}`,
+                        canResize ? 'lt-vcls-seg-editable' : 'locked',
+                        selected ? 'selected' : '',
+                        resizingSegId === seg.id ? 'is-resizing' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                       style={{
                         left: `${left}%`,
                         width: `${Math.max(width, 0.4)}%`,
@@ -1262,16 +1513,34 @@ function VideoClassifyInner() {
                       }
                       onPointerLeave={() => setSegTip(null)}
                       onPointerDown={(e) => {
-                        // 仅选中并跳转，不拖动改边界
+                        // 点中段：选中并跳转；改边界用端点
+                        if ((e.target as HTMLElement).closest('.lt-vcls-handle'))
+                          return
                         e.stopPropagation()
                         setSegTip(null)
                         setSelectedSegId(seg.id)
                         seekTo(seg.start_ms)
                       }}
                     >
-                      <span className="lt-vcls-seg-label">
-                        {cls?.name ?? '?'}
-                      </span>
+                      {canResize ? (
+                        <>
+                          <button
+                            type="button"
+                            className="lt-vcls-handle start"
+                            aria-label={`拖动调整「${segLabel}」起点`}
+                            title="拖动调整起点"
+                            onPointerDown={(e) => beginResizeSeg(e, seg, 'start')}
+                          />
+                          <button
+                            type="button"
+                            className="lt-vcls-handle end"
+                            aria-label={`拖动调整「${segLabel}」终点`}
+                            title="拖动调整终点"
+                            onPointerDown={(e) => beginResizeSeg(e, seg, 'end')}
+                          />
+                        </>
+                      ) : null}
+                      <span className="lt-vcls-seg-label">{segLabel}</span>
                     </div>
                   )
                 })}
@@ -1281,9 +1550,9 @@ function VideoClassifyInner() {
                   ? '只读：可浏览时间段'
                   : marking
                     ? '调到起点之后的时刻再点「结束标注」（播/停均可）；点错用「取消开始标注」'
-                    : activeClassId
-                      ? `当前类「${classMap.get(activeClassId)?.name ?? ''}」· 调到目标时刻点「开始标注」（播/停均可）`
-                      : '请先在右侧选择标注类别'}
+                    : pendingClassIds.length > 0
+                      ? `本段「${pendingLabel}」· 可多选 · 调到目标时刻点「开始标注」；草稿段可拖两端改时间`
+                      : '请先在右侧点选至少一个类别（可多选）；草稿段可拖两端改时间'}
               </p>
             </>
           )}
@@ -1299,35 +1568,30 @@ function VideoClassifyInner() {
             <>
               <p className="lt-muted" style={{ fontSize: 12, margin: '0 0 0.4rem' }}>
                 {marking
-                  ? '标注中：本段类别已锁定，结束或取消后可再改'
-                  : '仅决定下一段类别；已建段请右键「改分类」'}
+                  ? '标注中：可继续增删本段类别，结束前不会改已保存的段'
+                  : '可多选，同一时间段共用这些类；再点一次取消。已建段请右键增删分类'}
               </p>
               <div className="lt-vcls-classes">
                 {classes.map((c, i) => {
-                  const active = c.id === activeClassId
-                  const lockedOther = marking && !active
+                  const active = pendingClassIds.includes(c.id)
                   const color = classColorCss(c, i)
-                  const tip = lockedOther
-                    ? `${c.name}（标注未结束，不能改类别）`
-                    : active
-                      ? marking
-                        ? `${c.name}（本段锁定）`
-                        : `${c.name}（当前选中 · 下一段将使用）`
-                      : `${c.name}（点击选为下一段类别）`
+                  const tip = active
+                    ? `${c.name}（已选 · 再点取消）`
+                    : `${c.name}（点击加入本段）`
                   return (
                     <button
                       key={c.id}
                       type="button"
                       className={`lt-btn lt-vcls-class${
                         active ? ' is-active' : ''
-                      }${lockedOther ? ' is-locked' : ''}`}
+                      }`}
                       style={
                         {
                           '--lt-vcls-class-color': color,
                         } as CSSProperties
                       }
-                      disabled={(editLocked && !active) || lockedOther}
-                      title={tip}
+                      disabled={editLocked}
+                      title={editLocked ? '只读' : tip}
                       aria-pressed={active}
                       onClick={() => onPickClass(c.id)}
                     >
@@ -1338,9 +1602,7 @@ function VideoClassifyInner() {
                       />
                       <span className="lt-vcls-class-name">{c.name}</span>
                       {active ? (
-                        <span className="lt-vcls-class-badge">
-                          {marking ? '锁定' : '当前'}
-                        </span>
+                        <span className="lt-vcls-class-badge">已选</span>
                       ) : null}
                     </button>
                   )
@@ -1349,9 +1611,9 @@ function VideoClassifyInner() {
             </>
           )}
 
-          <h3>采样参数</h3>
+          <h3>入库参数</h3>
           <div className="lt-vcls-params">
-            <label title="段内每隔 N 帧取 1 帧；1=逐帧；无数量上限">
+            <label title="段内每隔 N 帧取 1 帧；1=逐帧；无数量上限；批量入库时写回各草稿段">
               每隔 N 帧
               <input
                 type="number"
@@ -1369,18 +1631,65 @@ function VideoClassifyInner() {
             <p className="lt-muted" style={{ fontSize: 12, margin: 0 }}>
               1 = 段内每一帧都抽；例如 5 = 每 5 帧抽 1 张。无上限。
             </p>
+            {draftOrFailedCount > 0 ? (
+              <p className="lt-muted" style={{ fontSize: 12, margin: 0 }}>
+                {sampleEstimate?.estimable &&
+                sampleEstimate.estimated_total != null ? (
+                  <>
+                    待入库 {draftOrFailedCount} 段 · 预估约{' '}
+                    <strong>
+                      {sampleEstimate.estimated_total.toLocaleString()}
+                    </strong>{' '}
+                    张（按当前 N={frameStride} 粗算）
+                  </>
+                ) : (
+                  <>
+                    待入库 {draftOrFailedCount} 段 · 暂无帧数预估（缺视频
+                    fps 等元数据）
+                  </>
+                )}
+              </p>
+            ) : (
+              <p className="lt-muted" style={{ fontSize: 12, margin: 0 }}>
+                暂无草稿/失败段可入库
+              </p>
+            )}
+            {!editLocked ? (
+              <button
+                type="button"
+                className="lt-btn lt-btn-primary"
+                style={{ width: '100%', marginTop: '0.35rem' }}
+                disabled={
+                  draftOrFailedCount <= 0 || is('sample-drafts') || !video
+                }
+                title={
+                  draftOrFailedCount <= 0
+                    ? '没有可入库的草稿或失败段'
+                    : '将该视频下全部草稿/失败段入队抽帧并写入数据集'
+                }
+                onClick={() => void sampleAllDrafts()}
+              >
+                {is('sample-drafts')
+                  ? '入队中…'
+                  : `确认入库：全部草稿${
+                      draftOrFailedCount > 0 ? `（${draftOrFailedCount}）` : ''
+                    }`}
+              </button>
+            ) : null}
           </div>
 
           <h3>时间段</h3>
           {segments.length === 0 ? (
             <p className="lt-muted" style={{ fontSize: 13 }}>
-              尚无时间段。选好类别后，播放中点「开始标注」再点「结束标注」。
+              尚无时间段。选好一个或多个类别后，点「开始标注」再点「结束标注」。
             </p>
           ) : (
             <ul className="lt-vcls-seg-list">
               {segments.map((seg) => {
-                const cls = classMap.get(seg.class_id)
-                const idx = classes.findIndex((c) => c.id === seg.class_id)
+                const ids = segmentClassIds(seg)
+                const cls = classMap.get(ids[0] ?? '')
+                const idx = classes.findIndex((c) => c.id === ids[0])
+                const segLabel = classNamesLabel(ids, classMap)
                 const selected = seg.id === selectedSegId
                 const canEdit =
                   !editLocked &&
@@ -1398,7 +1707,7 @@ function VideoClassifyInner() {
                       e.preventDefault()
                       setSelectedSegId(seg.id)
                       if (!canEdit) {
-                        appToast.info('已加入数据集或采样中的段不能改分类')
+                        appToast.info('已入库或入库中的段不能增删分类')
                         return
                       }
                       setSegMenu({
@@ -1412,12 +1721,12 @@ function VideoClassifyInner() {
                       type="button"
                       className="lt-vcls-seg-row-main"
                       title={[
-                        cls?.name ?? '未知类',
+                        segLabel,
                         `${fmtMs(seg.start_ms)}–${fmtMs(seg.end_ms)}`,
                         statusLabel(seg.status),
                         canEdit
-                          ? '右键可改分类'
-                          : '已加入数据集或采样中，不可改分类',
+                          ? '右键可增删分类'
+                          : '已入库或入库中，不可增删分类',
                       ].join(' · ')}
                       onClick={() => {
                         setSelectedSegId(seg.id)
@@ -1431,7 +1740,7 @@ function VideoClassifyInner() {
                         }}
                       />
                       <span>
-                        <strong>{cls?.name ?? '未知类'}</strong>
+                        <strong>{segLabel}</strong>
                         <span className="mono">
                           {' '}
                           {fmtMs(seg.start_ms)}–{fmtMs(seg.end_ms)}
@@ -1452,7 +1761,7 @@ function VideoClassifyInner() {
                         {canEdit ? (
                           <span className="lt-muted">
                             {' '}
-                            · 右键改分类
+                            · 右键增删分类
                           </span>
                         ) : null}
                       </span>
@@ -1466,8 +1775,8 @@ function VideoClassifyInner() {
                           onClick={() => void sampleSegment(seg.id)}
                         >
                           {samplingPending || seg.status === 'sampling'
-                            ? '采样中…'
-                            : '采样并加入数据集'}
+                            ? '入库中…'
+                            : '确认入库本段'}
                         </button>
                       ) : null}
                       {canEdit ? (
@@ -1505,23 +1814,35 @@ function VideoClassifyInner() {
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="lt-context-menu-label">改分类</div>
+          <div className="lt-context-menu-label">增删分类</div>
           {classes.map((c, i) => {
             const menuSeg = segments.find((s) => s.id === segMenu.segId)
-            const current = menuSeg?.class_id === c.id
+            const ids = menuSeg ? segmentClassIds(menuSeg) : []
+            const current = ids.includes(c.id)
             const color = classColorCss(c, i)
             return (
               <button
                 key={c.id}
                 type="button"
                 className="lt-vcls-menu-class"
-                disabled={current || is(`patch:${segMenu.segId}`)}
-                title={current ? `${c.name}（当前）` : `改为「${c.name}」`}
+                disabled={is(`patch:${segMenu.segId}`)}
+                title={
+                  current
+                    ? ids.length <= 1
+                      ? `${c.name}（至少保留一个类别）`
+                      : `从本段去掉「${c.name}」`
+                    : `把「${c.name}」加到本段`
+                }
                 onClick={() => {
-                  const id = segMenu.segId
-                  setSegMenu(null)
-                  if (current) return
-                  void patchSegment(id, { class_id: c.id })
+                  if (!menuSeg) return
+                  const next = current
+                    ? ids.filter((id) => id !== c.id)
+                    : [...ids, c.id]
+                  if (next.length === 0) {
+                    appToast.error('至少保留一个类别')
+                    return
+                  }
+                  void patchSegment(menuSeg.id, { class_ids: next })
                 }}
               >
                 <span

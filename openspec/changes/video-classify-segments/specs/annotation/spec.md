@@ -3,7 +3,7 @@
 ### Requirement: 工作区与版本浏览分离
 默认标注台绑定**数据集工作区**（实时可编辑）。按版本打开时 MUST 进入只读快照模式，展示该版本冻结的 shapes，不得写入工作区标注接口或改写版本快照。
 
-整图 `classification` 在 image/frame 成员上允许同一资产多条（多标签）。**视频时间段分类**（见 capability `video-classify`）与此分离：段上强制单类，采样后写入的帧标注为单条 classification；不得把 video 资产当作检测框或时间轴 track 的画布对象。
+整图 `classification` 在 image/frame 成员上允许同一资产多条（多标签）。**视频时间段分类**（见 capability `video-classify`）与此对齐：段上可多类（`classIds`），采样后按各类各写一条 classification；不得把 video 资产当作检测框或时间轴 track 的画布对象。
 
 #### Scenario: 工作区可编辑
 - **WHEN** 用户从数据集进入标注台（未指定版本）
