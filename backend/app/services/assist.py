@@ -19,20 +19,41 @@ from app.assist.grounding_dino_onnx import (
 from app.assist.providers.base import AssistProposal, ProviderContext
 from app.assist.providers.registry import get_inference_provider
 from app.annotation.registry import get_registry
-from app.core.errors import NotFoundError, ValidationAppError
+from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import SessionLocal
 from app.db.soft_delete import mark_deleted
+from app.jobs.service import job_cancel_requested
 from app.models.annotation import Annotation
 from app.models.asset import Asset
 from app.models.assist_suggestion import AssistSuggestion
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
+from app.models.job import Job
 from app.services.assist_catalog import ResolvedAssistWeight, resolve_assist_weight
 from app.services.project_classes import class_id_set, list_classes
 from app.storage.factory import get_blob_store
 
 logger = get_logger("labeltrace.assist")
+
+
+def _touch_assist_batch_job(
+    job_id: UUID,
+    *,
+    progress: float,
+    result: dict[str, Any],
+) -> None:
+    """短会话写进度；不跨推理持有连接。"""
+    db = SessionLocal()
+    try:
+        job = db.get(Job, job_id)
+        if job is None:
+            return
+        job.progress = min(0.99, max(0.0, progress))
+        job.result = result
+        db.commit()
+    finally:
+        db.close()
 
 
 def _decode_bgr(raw: bytes) -> np.ndarray:
@@ -542,9 +563,45 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
         str(batch_prompt).strip() if batch_prompt is not None else None
     ) or None
     asset_ids = [UUID(str(x)) for x in (payload.get("asset_ids") or [])]
+    total = len(asset_ids)
     done = 0
     failed = 0
+    dataset_name = str(payload.get("dataset_name") or "").strip() or None
+    if not dataset_name:
+        db = SessionLocal()
+        try:
+            ds_row = db.get(Dataset, dataset_id)
+            dataset_name = ds_row.name if ds_row is not None else None
+        finally:
+            db.close()
+
+    def _snapshot(*, phase: str = "running") -> dict[str, Any]:
+        processed = done + failed
+        msg = f"已完成 {processed}/{total}" + (
+            f"（失败 {failed}）" if failed else ""
+        )
+        if dataset_name:
+            msg = f"「{dataset_name}」· {msg}"
+        return {
+            "phase": phase,
+            "dataset_id": str(dataset_id),
+            "dataset_name": dataset_name,
+            "done": done,
+            "failed": failed,
+            "processed": processed,
+            "total": total,
+            "message": msg,
+        }
+
+    _touch_assist_batch_job(job_id, progress=0.0, result=_snapshot())
+
     for aid in asset_ids:
+        db = SessionLocal()
+        try:
+            if job_cancel_requested(db, job_id):
+                raise ConflictError("任务已取消")
+        finally:
+            db.close()
         try:
             run_suggest_image(
                 dataset_id=dataset_id,
@@ -571,9 +628,17 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
             finally:
                 db.close()
             done += 1
+        except ConflictError:
+            raise
         except Exception:
             failed += 1
             logger.exception(
                 "assist_batch_item_failed job_id=%s asset_id=%s", job_id, aid
             )
-    return {"done": done, "failed": failed, "total": len(asset_ids)}
+        processed = done + failed
+        _touch_assist_batch_job(
+            job_id,
+            progress=(processed / total) if total else 1.0,
+            result=_snapshot(),
+        )
+    return _snapshot(phase="done")

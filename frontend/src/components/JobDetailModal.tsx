@@ -96,8 +96,28 @@ type Props = {
   onClose: () => void
 }
 
+function extractDatasetLabel(job: ProjectJob): {
+  name: string | null
+  id: string | null
+} {
+  const bags = [asRecord(job.result), asRecord(job.payload)]
+  let name: string | null = null
+  let id: string | null = null
+  for (const bag of bags) {
+    if (!bag) continue
+    if (!name && typeof bag.dataset_name === 'string' && bag.dataset_name.trim()) {
+      name = bag.dataset_name.trim()
+    }
+    if (!id && typeof bag.dataset_id === 'string' && bag.dataset_id.trim()) {
+      id = bag.dataset_id.trim()
+    }
+  }
+  return { name, id }
+}
+
 export function JobDetailModal({ open, job, loading, onClose }: Props) {
   const downloadUrls = job ? extractDownloadUrls(job) : []
+  const dataset = job ? extractDatasetLabel(job) : { name: null, id: null }
   return (
     <Modal
       open={open}
@@ -153,6 +173,19 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
                 </div>
               ) : null}
             </dd>
+            {job.job_type === 'assist_batch' || dataset.name || dataset.id ? (
+              <>
+                <dt className="lt-muted">数据集</dt>
+                <dd style={{ margin: 0, wordBreak: 'break-all' }}>
+                  {dataset.name || (dataset.id ? '（名称未记录）' : '—')}
+                  {dataset.id ? (
+                    <div className="lt-muted" style={{ fontSize: '0.75rem' }}>
+                      {dataset.id}
+                    </div>
+                  ) : null}
+                </dd>
+              </>
+            ) : null}
             <dt className="lt-muted">发起人</dt>
             <dd style={{ margin: 0, wordBreak: 'break-all' }}>
               {job.created_by_username ||

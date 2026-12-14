@@ -52,11 +52,13 @@ import { ANNOTATION_TYPE_OPTIONS } from '../lib/annotationShapes'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
+import { logError } from '../lib/log'
 import { AuthImage } from '../components/AuthImage'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
 import { DatasetMemberThumb } from '../components/DatasetMemberThumb'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { Modal } from '../components/Modal'
+import { AssistBatchModal } from '../components/AssistBatchModal'
 import { RequireProject } from '../components/RequireProject'
 import { ServerIngestPanel } from '../components/ServerIngestPanel'
 import { ServerSourceRoots } from '../components/ServerSourceRoots'
@@ -158,6 +160,7 @@ function DatasetsInner() {
   const [filterAssist, setFilterAssist] = useState('all')
   /** 按标注 classId 筛选；空=全部类别 */
   const [filterClassId, setFilterClassId] = useState('')
+  const [batchOpen, setBatchOpen] = useState(false)
 
   const isOwner = projectMembers.some(
     (m) => m.user_id === me?.id && m.roles.includes('owner'),
@@ -1252,6 +1255,16 @@ function DatasetsInner() {
               >
                 打开标注台
               </Link>
+              {canWrite ? (
+                <button
+                  type="button"
+                  className="lt-btn"
+                  title="对本集成员跑检测建议，无需进入标注台"
+                  onClick={() => setBatchOpen(true)}
+                >
+                  批量预标…
+                </button>
+              ) : null}
               <Link to={pp(`/versions?dataset=${active.id}`)} className="lt-btn">
                 版本
               </Link>
@@ -1259,6 +1272,29 @@ function DatasetsInner() {
           </>
         )}
       </div>
+
+      {active && canWrite ? (
+        <AssistBatchModal
+          open={batchOpen}
+          onClose={() => setBatchOpen(false)}
+          datasetId={active.id}
+          projectId={projectId}
+          classNames={projectClasses
+            .filter((c) => enabledIds.includes(c.id))
+            .map((c) => c.name)}
+          resultHint="可在本页图片列表查看「有建议」筛选，或打开标注台采纳。"
+          onSucceeded={async () => {
+            try {
+              await loadMembersPage(active.id, membersPage)
+            } catch (err) {
+              logError('dataset_members_after_batch_failed', err, {
+                datasetId: active.id,
+              })
+              appToast.error(formatError(err))
+            }
+          }}
+        />
+      ) : null}
 
       <Modal
         open={importOpen}

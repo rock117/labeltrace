@@ -129,11 +129,12 @@ export async function rejectAssist(
 export async function startAssistBatch(
   datasetId: string,
   body: {
-    scope: 'unlabeled' | 'assets'
+    scope: 'unlabeled' | 'all' | 'assets'
     assetIds?: string[]
     conf?: number
     iou?: number
-    maxAssets?: number
+    /** 省略或 null = 范围内不截断 */
+    maxAssets?: number | null
     modelId?: string | null
     prompt?: string | null
   },
@@ -147,7 +148,7 @@ export async function startAssistBatch(
         assetIds: body.assetIds,
         conf: body.conf ?? 0.25,
         iou: body.iou ?? 0.45,
-        maxAssets: body.maxAssets ?? 40,
+        ...(body.maxAssets != null ? { maxAssets: body.maxAssets } : {}),
         modelId: body.modelId || undefined,
         prompt: body.prompt?.trim() || undefined,
       }),

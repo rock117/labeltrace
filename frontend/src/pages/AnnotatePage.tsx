@@ -55,13 +55,13 @@ import {
   getAssistSuggestions,
   listAssistModels,
   rejectAssist,
-  startAssistBatch,
   suggestClick,
   suggestImage,
   type AssistItem,
   type AssistModelPublic,
   type AssistSuggestion,
 } from '../lib/assistApi'
+import { AssistBatchModal } from '../components/AssistBatchModal'
 import { formatError } from '../hooks/useAsync'
 import { useActionPending } from '../hooks/useActionPending'
 import { useProjectRoles } from '../hooks/useProjectRoles'
@@ -221,9 +221,6 @@ function AnnotateInner() {
     'annotate',
   )
   const [batchOpen, setBatchOpen] = useState(false)
-  const [batchConf, setBatchConf] = useState(0.25)
-  const [batchIou, setBatchIou] = useState(0.45)
-  const [batchMax, setBatchMax] = useState(40)
   const [detectModels, setDetectModels] = useState<AssistModelPublic[]>([])
   const [segmentModels, setSegmentModels] = useState<AssistModelPublic[]>([])
   const [detectModelId, setDetectModelId] = useState<string>('')
@@ -253,7 +250,6 @@ function AnnotateInner() {
   const shapesRef = useRef<AnnotationShape[]>([])
   const dirtyRef = useRef(false)
   const selectedShapeRef = useRef<number | null>(null)
-  const batchPollTokenRef = useRef(0)
   const datasetRef = useRef<Dataset | null>(null)
   const assetRef = useRef<Asset | null>(null)
   const editLockedRef = useRef(editLocked)
@@ -2075,92 +2071,6 @@ function AnnotateInner() {
     })
   }
 
-  const submitBatch = () => {
-    if (!dataset?.id || editLocked) return
-    const dsId = dataset.id
-    void run('assist-batch', async () => {
-      try {
-        const r = await startAssistBatch(dsId, {
-          scope: 'unlabeled',
-          conf: batchConf,
-          iou: batchIou,
-          maxAssets: batchMax,
-          modelId: detectModelId || null,
-          prompt: detectIsGrounding ? groundingPrompt : null,
-        })
-        setBatchOpen(false)
-        appToast.success(`已入队批量预标 ${r.assetCount} 张，完成后将弹窗提醒`)
-        const token = ++batchPollTokenRef.current
-        void (async () => {
-          type JobPoll = {
-            status: string
-            result: Record<string, unknown> | null
-            error_message: string | null
-          }
-          try {
-            let job: JobPoll | null = null
-            for (let i = 0; i < 240; i++) {
-              if (token !== batchPollTokenRef.current) return
-              job = await api<JobPoll>(`/v1/jobs/${r.jobId}`)
-              if (
-                job.status === 'succeeded' ||
-                job.status === 'failed' ||
-                job.status === 'cancelled'
-              ) {
-                break
-              }
-              await new Promise((res) => setTimeout(res, 1500))
-            }
-            if (token !== batchPollTokenRef.current || !job) return
-            if (job.status === 'succeeded') {
-              const done = Number(job.result?.done ?? 0)
-              const failed = Number(job.result?.failed ?? 0)
-              const total = Number(job.result?.total ?? r.assetCount)
-              await appAlert({
-                title: '批量预标完成',
-                description: `成功 ${done} 张，失败 ${failed} 张，共 ${total} 张。可在缩略图上查看建议标记并打开「建议」面板采纳。`,
-                confirmLabel: '知道了',
-              })
-              if (token !== batchPollTokenRef.current) return
-              const ids = members.map((m) => m.asset_id)
-              if (ids.length) {
-                try {
-                  const flags = await assistSuggestionFlags(dsId, ids)
-                  if (token === batchPollTokenRef.current) setAssistFlags(flags)
-                } catch (err) {
-                  logError('assist_flags_after_batch_failed', err, {
-                    datasetId: dsId,
-                  })
-                }
-              }
-              if (asset?.id) await reloadAssist()
-            } else if (job.status === 'cancelled') {
-              await appAlert({
-                title: '批量预标已取消',
-                description: '任务未跑完即被取消。',
-                confirmLabel: '知道了',
-              })
-            } else {
-              await appAlert({
-                title: '批量预标失败',
-                description: job.error_message || '任务失败或超时，请到「后台任务」页查看详情。',
-                confirmLabel: '知道了',
-              })
-            }
-          } catch (err) {
-            logError('assist_batch_poll_failed', err, {
-              datasetId: dsId,
-              jobId: r.jobId,
-            })
-          }
-        })()
-      } catch (e) {
-        logError('assist_batch_failed', e, { datasetId: dsId })
-        appToast.error(formatError(e))
-      }
-    })
-  }
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -3497,109 +3407,35 @@ function AnnotateInner() {
     </div>
     {datasetPickerModal}
     {shortcutsModal}
-    <Modal
-      open={batchOpen}
-      onClose={() => setBatchOpen(false)}
-      title="批量预标"
-    >
-      <p style={{ marginTop: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
-        对当前数据集中尚无标注记录的成员跑检测建议。完成后打开对应胶片条可见 AI 角标。
-      </p>
-      <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-        检测模型
-        <select
-          value={detectModelId}
-          onChange={(e) => {
-            const id = e.target.value
-            setDetectModelId(id)
-            setStoredAssistModels(
-              { detectModelId: id || null },
-              { projectId },
-            )
-          }}
-          style={{ marginLeft: 8, maxWidth: 240 }}
-        >
-          {detectModels.length === 0 ? (
-            <option value="">请先在后台添加并启用检测模型</option>
-          ) : (
-            detectModels.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.display_name}
-                {m.provider && m.provider !== 'local' ? ' · 远程' : ''}
-                {m.is_default ? '（默认）' : ''}
-              </option>
-            ))
-          )}
-        </select>
-      </label>
-      {detectIsGrounding ? (
-        <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-          检测提示词（开放词汇，整批共用）
-          <textarea
-            className="lt-input"
-            rows={2}
-            value={groundingPrompt}
-            onChange={(e) => setGroundingPrompt(e.target.value)}
-            style={{ display: 'block', width: '100%', marginTop: 4 }}
-          />
-        </label>
-      ) : null}
-      <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-        conf
-        <input
-          className="lt-input"
-          type="number"
-          min={0.01}
-          max={1}
-          step={0.05}
-          value={batchConf}
-          onChange={(e) => setBatchConf(Number(e.target.value))}
-          style={{ marginLeft: 8, width: 88 }}
-        />
-      </label>
-      <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-        iou
-        <input
-          className="lt-input"
-          type="number"
-          min={0.01}
-          max={1}
-          step={0.05}
-          value={batchIou}
-          onChange={(e) => setBatchIou(Number(e.target.value))}
-          style={{ marginLeft: 8, width: 88 }}
-        />
-      </label>
-      <label style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
-        最多张数
-        <input
-          className="lt-input"
-          type="number"
-          min={1}
-          max={100}
-          value={batchMax}
-          onChange={(e) => setBatchMax(Number(e.target.value))}
-          style={{ marginLeft: 8, width: 88 }}
-        />
-      </label>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-        <button
-          type="button"
-          className="lt-btn"
-          onClick={() => setBatchOpen(false)}
-        >
-          取消
-        </button>
-        <button
-          type="button"
-          className="lt-btn lt-btn-primary"
-          disabled={is('assist-batch') || !detectModelId}
-          onClick={submitBatch}
-        >
-          {is('assist-batch') ? '入队中…' : '开始'}
-        </button>
-      </div>
-    </Modal>
+    {dataset?.id && projectId ? (
+      <AssistBatchModal
+        open={batchOpen}
+        onClose={() => setBatchOpen(false)}
+        datasetId={dataset.id}
+        projectId={projectId}
+        classNames={classes.map((c) => c.name)}
+        modelId={detectModelId}
+        onModelIdChange={setDetectModelId}
+        prompt={groundingPrompt}
+        onPromptChange={setGroundingPrompt}
+        resultHint="可在缩略图上查看建议标记并打开「建议」面板采纳。"
+        onSucceeded={async () => {
+          const dsId = dataset.id
+          const ids = members.map((m) => m.asset_id)
+          if (ids.length) {
+            try {
+              const flags = await assistSuggestionFlags(dsId, ids)
+              setAssistFlags(flags)
+            } catch (err) {
+              logError('assist_flags_after_batch_failed', err, {
+                datasetId: dsId,
+              })
+            }
+          }
+          if (asset?.id) await reloadAssist()
+        }}
+      />
+    ) : null}
     {filmMenu && !editLocked ? (
       <div
         className="lt-context-menu"

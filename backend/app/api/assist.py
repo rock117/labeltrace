@@ -37,7 +37,8 @@ from pathlib import Path
 router = APIRouter(tags=["assist"])
 logger = get_logger("labeltrace.api.assist")
 
-MAX_BATCH = 100
+# 仅约束显式「最多张数」；省略 maxAssets 时按范围全量入队（不设上限）
+MAX_BATCH = 10_000
 
 
 class AssistModelPublicOut(BaseModel):
@@ -136,11 +137,12 @@ class SuggestClickIn(BaseModel):
 
 
 class BatchIn(BaseModel):
-    scope: Literal["unlabeled", "assets"] = "unlabeled"
+    scope: Literal["unlabeled", "all", "assets"] = "unlabeled"
     asset_ids: list[UUID] | None = Field(None, alias="assetIds")
     conf: float = Field(0.25, ge=0.01, le=1.0)
     iou: float = Field(0.45, ge=0.01, le=1.0)
-    max_assets: int = Field(40, alias="maxAssets", ge=1, le=MAX_BATCH)
+    # None = 范围内不截断；有值时为显式上限
+    max_assets: int | None = Field(None, alias="maxAssets", ge=1, le=MAX_BATCH)
     model_id: str | None = Field(None, alias="modelId")
     prompt: str | None = None
 
@@ -264,12 +266,11 @@ def create_batch(
         raw = body.asset_ids or []
         if not raw:
             raise ValidationAppError("assets 范围需要 assetIds")
-        asset_ids = list(raw)[: body.max_assets]
+        asset_ids = list(raw)
         for aid in asset_ids:
             if db.get(DatasetAsset, (dataset_id, aid)) is None:
                 raise ValidationAppError("存在不属于本数据集的 assetId")
     else:
-        # unlabeled：无 annotation 或 status 空/无记录
         members = list(
             db.scalars(
                 select(DatasetAsset.asset_id).where(
@@ -277,24 +278,21 @@ def create_batch(
                 )
             ).all()
         )
-        labeled = {
-            r
-            for r in db.scalars(
-                select(Annotation.asset_id).where(
-                    Annotation.dataset_id == dataset_id,
-                    Annotation.status.in_(("draft", "in_review", "ready", "submitted")),
-                )
-            ).all()
-        }
-        # 有任意标注记录也算已处理；未标注 = 无 annotation 行
-        has_ann = {
-            r
-            for r in db.scalars(
-                select(Annotation.asset_id).where(Annotation.dataset_id == dataset_id)
-            ).all()
-        }
-        asset_ids = [a for a in members if a not in has_ann][: body.max_assets]
-        del labeled
+        if body.scope == "all":
+            asset_ids = list(members)
+        else:
+            # unlabeled：无 annotation 行即未处理
+            has_ann = {
+                r
+                for r in db.scalars(
+                    select(Annotation.asset_id).where(
+                        Annotation.dataset_id == dataset_id
+                    )
+                ).all()
+            }
+            asset_ids = [a for a in members if a not in has_ann]
+    if body.max_assets is not None:
+        asset_ids = asset_ids[: body.max_assets]
     if not asset_ids:
         raise ValidationAppError("没有可预标的素材")
     if body.model_id:
@@ -302,26 +300,41 @@ def create_batch(
 
         # 入队前校验 modelId，避免 worker 才失败
         resolve_assist_weight(db, kind="detect", model_id=body.model_id)
+    total_n = len(asset_ids)
     job = jobs.enqueue(
         db,
         "assist_batch",
         {
             "dataset_id": str(dataset_id),
+            "dataset_name": ds.name,
             "user_id": user.id,
             "asset_ids": [str(a) for a in asset_ids],
             "conf": body.conf,
             "iou": body.iou,
             "model_id": body.model_id,
             "prompt": body.prompt,
+            "total": total_n,
         },
         project_id=ds.project_id,
         created_by=user.id,
     )
+    # 列表接口不带 payload，写入 result 便于排队态也能看到数据集名与总数
+    job.result = {
+        "dataset_id": str(dataset_id),
+        "dataset_name": ds.name,
+        "done": 0,
+        "failed": 0,
+        "processed": 0,
+        "total": total_n,
+        "message": f"「{ds.name}」· 已完成 0/{total_n}",
+        "phase": "pending",
+    }
+    db.commit()
     logger.info(
         "assist_batch_enqueued dataset_id=%s job_id=%s n=%s",
         dataset_id,
         job.id,
-        len(asset_ids),
+        total_n,
     )
     return {
         "jobId": str(job.id),

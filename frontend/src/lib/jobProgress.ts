@@ -7,13 +7,48 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return null
 }
 
+/** 批量预标：数据集名 + 已完成张数 / 总数。 */
+export function batchProgressDetail(job: ProjectJob): string | null {
+  if (job.job_type !== 'assist_batch') return null
+  const r = asRecord(job.result)
+  const p = asRecord(job.payload)
+  const message =
+    r && typeof r.message === 'string' ? r.message.trim() : ''
+  if (message) return message
+
+  const datasetName =
+    (r && typeof r.dataset_name === 'string' && r.dataset_name.trim()) ||
+    (p && typeof p.dataset_name === 'string' && p.dataset_name.trim()) ||
+    ''
+  const total =
+    (r && typeof r.total === 'number' ? r.total : null) ??
+    (p && typeof p.total === 'number' ? p.total : null)
+  const processed =
+    r && typeof r.processed === 'number'
+      ? r.processed
+      : r && typeof r.done === 'number' && typeof r.failed === 'number'
+        ? r.done + r.failed
+        : r && typeof r.done === 'number'
+          ? r.done
+          : null
+  const failed = r && typeof r.failed === 'number' ? r.failed : 0
+  const countBit =
+    processed != null && total != null
+      ? `已完成 ${processed}/${total}` +
+        (failed > 0 ? `（失败 ${failed}）` : '')
+      : total != null
+        ? `共 ${total} 张`
+        : null
+  if (datasetName && countBit) return `「${datasetName}」· ${countBit}`
+  if (datasetName) return `「${datasetName}」`
+  return countBit
+}
+
 /** 从 assist 预设下载等 job.result 拼可读进度。 */
 export function downloadProgressDetail(job: ProjectJob): string | null {
   const r = asRecord(job.result)
   if (!r) return null
-  const message = typeof r.message === 'string' ? r.message.trim() : ''
-  if (message) return message
-
+  // 下载专用字段；有字节进度时优先，避免误用通用 message
   const dlLabel =
     typeof r.bytes_downloaded_label === 'string'
       ? r.bytes_downloaded_label
@@ -42,13 +77,16 @@ export function downloadProgressDetail(job: ProjectJob): string | null {
     const speedBit = speed ? ` · ${speed}` : ''
     return `${dlLabel} 已下${current ? ` · ${current}` : ''}（总大小未知）${speedBit}`
   }
+  const message = typeof r.message === 'string' ? r.message.trim() : ''
+  if (message && job.job_type === 'assist_preset_install') return message
   return null
 }
 
 export function progressText(job: ProjectJob): string {
   if (job.cancel_requested && job.status === 'running') return '取消中…'
 
-  const detail = downloadProgressDetail(job)
+  const detail =
+    batchProgressDetail(job) || downloadProgressDetail(job)
   let pct: string | null = null
   if (job.progress != null) {
     pct = `${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`
