@@ -14,6 +14,7 @@ import {
   statusLabel,
   typeLabel,
 } from '../components/JobDetailModal'
+import { progressText } from '../lib/jobProgress'
 
 const PAGE = 40
 
@@ -34,16 +35,6 @@ function formatDuration(job: ProjectJob, nowMs: number): string {
   if (m < 60) return `${m}m ${s}s`
   const h = Math.floor(m / 60)
   return `${h}h ${m % 60}m`
-}
-
-function progressText(job: ProjectJob): string {
-  if (job.cancel_requested && job.status === 'running') return '取消中…'
-  if (job.progress == null) {
-    if (job.status === 'succeeded') return '100%'
-    if (job.status === 'running') return '…'
-    return '—'
-  }
-  return `${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`
 }
 
 export function JobsPanel() {
@@ -73,7 +64,8 @@ export function JobsPanel() {
         if (statusFilter) qs.set('status', statusFilter)
         if (typeFilter) qs.set('job_type', typeFilter)
         if (orphanOnly) qs.set('orphan_only', 'true')
-        else if (projectFilter.trim()) qs.set('project_id', projectFilter.trim())
+        else if (projectFilter.trim())
+          qs.set('project_name', projectFilter.trim())
         const data = await api<ProjectJobsPage>(`/v1/admin/jobs?${qs}`)
         setItems(data.items)
         setTotal(data.total)
@@ -196,13 +188,14 @@ export function JobsPanel() {
             </select>
           </label>
           <label>
-            项目 ID{' '}
+            项目名称{' '}
             <input
               className="lt-input"
               value={projectFilter}
               disabled={orphanOnly}
               onChange={(e) => setProjectFilter(e.target.value)}
-              placeholder="UUID"
+              placeholder="名称关键字"
+              title="按项目名称模糊匹配"
               style={{ width: 220, marginLeft: 4 }}
             />
           </label>

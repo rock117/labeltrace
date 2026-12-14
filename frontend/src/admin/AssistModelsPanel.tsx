@@ -128,6 +128,7 @@ const DETECT_XAL_OPTIONS: { value: string; label: string }[] = [
   { value: 'yolov8_seg', label: '实例分割（YOLOv8-seg）' },
   { value: 'rtdetr', label: 'RT-DETR' },
   { value: 'rtdetrv2', label: 'RT-DETRv2' },
+  { value: 'grounding_dino', label: '开放词汇检测（GroundingDINO）' },
 ]
 const SEGMENT_XAL_OPTIONS: { value: string; label: string }[] = [
   { value: 'segment_anything_2', label: 'SAM2 点选' },

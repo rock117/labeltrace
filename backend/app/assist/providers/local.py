@@ -30,6 +30,7 @@ class LocalAssistProvider:
         conf: float,
         iou: float,
         enabled_types: list[str],
+        prompt: str | None = None,
     ) -> list[AssistProposal]:
         if self._ctx.detect_path is None:
             raise ValidationAppError("本地检测模型缺少权重路径")
@@ -125,7 +126,9 @@ class LocalAssistProvider:
                 for p in preds
             ]
 
-        boxes = detector.predict(image_bgr, conf=conf, iou=iou)
+        boxes = detector.predict(
+            image_bgr, conf=conf, iou=iou, prompt=prompt
+        )
         return [
             AssistProposal(
                 type="rect",

@@ -174,6 +174,9 @@ class YoloClsOnnxDetector:
             )
         return out
 
-    def predict(self, image_bgr, *, conf: float = 0.25, iou: float = 0.45):
+    def predict(
+        self, image_bgr, *, conf: float = 0.25, iou: float = 0.45, prompt: str | None = None
+    ):
+        del prompt
         del image_bgr, conf, iou
         return []

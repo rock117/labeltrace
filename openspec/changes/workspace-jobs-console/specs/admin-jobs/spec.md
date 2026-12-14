@@ -7,11 +7,15 @@
 ## ADDED Requirements
 
 ### Requirement: 超管任务列表
-平台超管 MUST 能分页列出全站任务（含 `project_id` 为空的行），可按 status / job_type / project_id / created_by 筛选。非超管 MUST 403。
+平台超管 MUST 能分页列出全站任务（含 `project_id` 为空的行），可按 status / job_type / 项目名称关键字（`project_name` 模糊匹配）/ created_by 筛选；精确 `project_id` MAY 仍作 API 兼容。产品 UI MUST 按项目名称筛选，MUST NOT 要求用户填 UUID。非超管 MUST 403。
 
 #### Scenario: 超管拉全站任务
 - **WHEN** 平台超管请求 `/v1/admin/jobs`
 - **THEN** 返回分页 items/total/limit/offset，可含无 project_id 的任务
+
+#### Scenario: 按项目名称筛选
+- **WHEN** 超管以项目名称关键字筛选任务
+- **THEN** 仅返回名称匹配（不区分大小写子串）的未删项目下的任务
 
 #### Scenario: 非超管拒绝
 - **WHEN** 非平台超管请求 `/v1/admin/jobs`

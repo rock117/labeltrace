@@ -1,5 +1,6 @@
 import { Modal } from './Modal'
 import type { ProjectJob } from '../lib/types'
+import { progressText } from '../lib/jobProgress'
 
 const JOB_TYPE_LABELS: Record<string, string> = {
   frame_extract: '抽帧',
@@ -90,10 +91,8 @@ export function JobDetailModal({ open, job, loading, onClose }: Props) {
               {job.cancel_requested ? ' · 取消中' : ''}
             </dd>
             <dt className="lt-muted">进度</dt>
-            <dd style={{ margin: 0 }}>
-              {job.progress == null
-                ? '—'
-                : `${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`}
+            <dd style={{ margin: 0, wordBreak: 'break-word' }}>
+              {progressText(job)}
             </dd>
             <dt className="lt-muted">尝试</dt>
             <dd style={{ margin: 0 }}>{job.attempt}</dd>

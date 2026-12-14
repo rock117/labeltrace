@@ -69,8 +69,9 @@ class RtDetrOnnxDetector:
         *,
         conf: float = 0.25,
         iou: float = 0.45,
+        prompt: str | None = None,
     ) -> list[DetectBox]:
-        del iou  # RT-DETR 端到端，无 NMS
+        del iou, prompt  # RT-DETR 端到端，无 NMS；闭集忽略 prompt
         if image_bgr is None or image_bgr.size == 0:
             return []
         # XAL 用 RGB；OpenCV 读入为 BGR

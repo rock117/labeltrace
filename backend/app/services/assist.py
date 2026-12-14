@@ -12,6 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.assist.class_map import build_name_to_class_id, map_detection_class
+from app.assist.grounding_dino_onnx import (
+    default_prompt_from_class_names,
+    is_grounding_xal_type,
+)
 from app.assist.providers.base import AssistProposal, ProviderContext
 from app.assist.providers.registry import get_inference_provider
 from app.annotation.registry import get_registry
@@ -153,6 +157,26 @@ def upsert_suggestion(
     return row
 
 
+def _resolve_detect_prompt(
+    *,
+    xal_type: str | None,
+    prompt: str | None,
+    class_names: list[str],
+) -> str | None:
+    """开放词汇须非空 prompt；空则用类名拼接；仍空则 4xx。闭集返回原值（可空）。"""
+    text = (prompt or "").strip() or None
+    if not is_grounding_xal_type(xal_type):
+        return text
+    if text:
+        return text
+    fallback = default_prompt_from_class_names(class_names)
+    if fallback:
+        return fallback
+    raise ValidationAppError(
+        "开放词汇检测需要文本提示；请填写 prompt，或先为数据集启用类别"
+    )
+
+
 def run_suggest_image(
     *,
     dataset_id: UUID,
@@ -161,6 +185,7 @@ def run_suggest_image(
     conf: float,
     iou: float,
     model_id: str | None = None,
+    prompt: str | None = None,
 ) -> AssistSuggestion:
     # 鉴权元数据 + 目录解析后立刻还连接，再加载权重/读图
     db = SessionLocal()
@@ -179,6 +204,12 @@ def run_suggest_image(
         resolved = resolve_assist_weight(db, kind="detect", model_id=model_id)
         classes = _enabled_classes(db, dataset_id)
         name_to_id = build_name_to_class_id(classes)
+        class_names = [str(c.get("name") or "") for c in classes]
+        prompt_resolved = _resolve_detect_prompt(
+            xal_type=resolved.xal_type,
+            prompt=prompt,
+            class_names=class_names,
+        )
         enabled_types = list(ds.enabled_annotation_types or ["rect"])
         backend = asset.storage_backend
         key = asset.storage_key
@@ -190,7 +221,11 @@ def run_suggest_image(
     img = load_asset_bgr(backend, key)
     provider = get_inference_provider(_provider_ctx(resolved))
     proposals = provider.detect(
-        img, conf=conf, iou=iou, enabled_types=enabled_types
+        img,
+        conf=conf,
+        iou=iou,
+        enabled_types=enabled_types,
+        prompt=prompt_resolved,
     )
     items = _proposals_to_items(proposals, name_to_id)
     db2 = SessionLocal()
@@ -502,6 +537,10 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
     iou = float(payload.get("iou") or 0.45)
     model_id = payload.get("model_id")
     model_id_s = str(model_id) if model_id else None
+    batch_prompt = payload.get("prompt")
+    batch_prompt_s = (
+        str(batch_prompt).strip() if batch_prompt is not None else None
+    ) or None
     asset_ids = [UUID(str(x)) for x in (payload.get("asset_ids") or [])]
     done = 0
     failed = 0
@@ -514,6 +553,7 @@ def run_assist_batch(job_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
                 conf=conf,
                 iou=iou,
                 model_id=model_id_s,
+                prompt=batch_prompt_s,
             )
             # 标记 source=batch
             db = SessionLocal()

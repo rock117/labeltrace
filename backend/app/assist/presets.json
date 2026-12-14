@@ -485,11 +485,11 @@
   {
     "slug": "groundingdino_swinb_cogcoor_quant-r20231024",
     "display_name": "GroundingDINO (SwinB-QInt8)",
-    "kind": "other",
+    "kind": "detect",
     "provider": "IDEA-Research",
     "xal_type": "grounding_dino",
-    "runnable": false,
-    "description": "X-AnyLabeling type=grounding_dino LabelTrace 推理暂未接入，可先下载权重。",
+    "runnable": true,
+    "description": "开放词汇检测：本图建议须文本提示（可用数据集类名默认拼接）。",
     "files": [
       {
         "filename": "groundingdino_swinb_cogcoor_quant.onnx",
@@ -501,11 +501,11 @@
   {
     "slug": "groundingdino_swint_ogc_quant-r20231024",
     "display_name": "GroundingDINO (SwinT-QInt8)",
-    "kind": "other",
+    "kind": "detect",
     "provider": "IDEA-Research",
     "xal_type": "grounding_dino",
-    "runnable": false,
-    "description": "X-AnyLabeling type=grounding_dino LabelTrace 推理暂未接入，可先下载权重。",
+    "runnable": true,
+    "description": "开放词汇检测：本图建议须文本提示（可用数据集类名默认拼接）。",
     "files": [
       {
         "filename": "groundingdino_swint_ogc_quant.onnx",

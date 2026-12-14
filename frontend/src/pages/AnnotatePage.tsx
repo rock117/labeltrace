@@ -228,6 +228,8 @@ function AnnotateInner() {
   const [segmentModels, setSegmentModels] = useState<AssistModelPublic[]>([])
   const [detectModelId, setDetectModelId] = useState<string>('')
   const [segmentModelId, setSegmentModelId] = useState<string>('')
+  /** GroundingDINO 等开放词汇本图/批量提示词 */
+  const [groundingPrompt, setGroundingPrompt] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -548,6 +550,20 @@ function AnnotateInner() {
     return normalizeClasses(dataset?.classes)
   }, [readOnly, version, dataset])
 
+  const detectIsGrounding = useMemo(() => {
+    const m = detectModels.find((x) => x.id === detectModelId)
+    return (m?.xal_type || '').toLowerCase() === 'grounding_dino'
+  }, [detectModels, detectModelId])
+
+  const defaultGroundingPrompt = useMemo(
+    () =>
+      classes
+        .map((c) => c.name.trim())
+        .filter(Boolean)
+        .join(' . '),
+    [classes],
+  )
+
   useEffect(() => {
     if (!classes.length) {
       setActiveClassId(null)
@@ -557,6 +573,13 @@ function AnnotateInner() {
       prev && classes.some((c) => c.id === prev) ? prev : classes[0].id,
     )
   }, [classes])
+
+  useEffect(() => {
+    if (!detectIsGrounding) return
+    setGroundingPrompt((prev) =>
+      prev.trim() ? prev : defaultGroundingPrompt,
+    )
+  }, [detectIsGrounding, defaultGroundingPrompt])
 
   useEffect(() => {
     if (!projectId || readOnly) return
@@ -1930,6 +1953,7 @@ function AnnotateInner() {
       try {
         const sug = await suggestImage(dataset.id, asset.id, {
           modelId: detectModelId || null,
+          prompt: detectIsGrounding ? groundingPrompt : null,
         })
         setAssistSuggestion(sug)
         setAssistFlags((f) => ({ ...f, [asset.id]: true }))
@@ -2062,6 +2086,7 @@ function AnnotateInner() {
           iou: batchIou,
           maxAssets: batchMax,
           modelId: detectModelId || null,
+          prompt: detectIsGrounding ? groundingPrompt : null,
         })
         setBatchOpen(false)
         appToast.success(`已入队批量预标 ${r.assetCount} 张，完成后将弹窗提醒`)
@@ -3384,12 +3409,68 @@ function AnnotateInner() {
                             )}
                           </select>
                         </label>
+                        {detectIsGrounding ? (
+                          <label
+                            style={{
+                              display: 'block',
+                              marginTop: 8,
+                              fontSize: 12,
+                            }}
+                          >
+                            检测提示词（开放词汇）
+                            <textarea
+                              className="lt-input"
+                              rows={2}
+                              value={groundingPrompt}
+                              onChange={(e) =>
+                                setGroundingPrompt(e.target.value)
+                              }
+                              placeholder="如 helmet . glove；可用下方按钮填入类别名"
+                              disabled={editLocked}
+                              style={{
+                                display: 'block',
+                                width: '100%',
+                                marginTop: 4,
+                                resize: 'vertical',
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="lt-btn"
+                              style={{ marginTop: 4 }}
+                              disabled={
+                                editLocked || !defaultGroundingPrompt
+                              }
+                              title={
+                                defaultGroundingPrompt
+                                  ? '用当前数据集启用类别名填充'
+                                  : '请先为数据集启用类别'
+                              }
+                              onClick={() =>
+                                setGroundingPrompt(defaultGroundingPrompt)
+                              }
+                            >
+                              用类别名填充
+                            </button>
+                          </label>
+                        ) : null}
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             className="lt-btn lt-btn-primary"
                             disabled={
-                              is('assist-image') || !detectModelId
+                              is('assist-image') ||
+                              !detectModelId ||
+                              (detectIsGrounding &&
+                                !groundingPrompt.trim() &&
+                                !defaultGroundingPrompt)
+                            }
+                            title={
+                              detectIsGrounding &&
+                              !groundingPrompt.trim() &&
+                              !defaultGroundingPrompt
+                                ? '开放词汇检测需要提示词或数据集类别'
+                                : undefined
                             }
                             onClick={runSuggestImage}
                           >
@@ -3451,6 +3532,18 @@ function AnnotateInner() {
           )}
         </select>
       </label>
+      {detectIsGrounding ? (
+        <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+          检测提示词（开放词汇，整批共用）
+          <textarea
+            className="lt-input"
+            rows={2}
+            value={groundingPrompt}
+            onChange={(e) => setGroundingPrompt(e.target.value)}
+            style={{ display: 'block', width: '100%', marginTop: 4 }}
+          />
+        </label>
+      ) : null}
       <label style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
         conf
         <input

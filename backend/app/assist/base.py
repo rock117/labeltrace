@@ -34,6 +34,7 @@ class AssistDetector(Protocol):
         *,
         conf: float,
         iou: float,
+        prompt: str | None = None,
     ) -> list[DetectBox]: ...
 
 

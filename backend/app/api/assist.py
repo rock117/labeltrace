@@ -51,6 +51,8 @@ class AssistModelPublicOut(BaseModel):
     weight_label: str | None = None
     # 推理集成身份；local 或具名远程（勿暴露密钥）
     provider: str = "local"
+    # 任务类型（如 grounding_dino）；标注台据此露出提示词
+    xal_type: str | None = None
 
 
 class AssistModelPublicPage(BaseModel):
@@ -97,6 +99,7 @@ def list_assist_models_public(
                 description=r.description,
                 weight_label=_weight_label(r.weight_path),
                 provider=(getattr(r, "provider", None) or "local"),
+                xal_type=(getattr(r, "xal_type", None) or None),
             )
             for r in page
         ],
@@ -111,6 +114,7 @@ class SuggestImageIn(BaseModel):
     conf: float = Field(0.25, ge=0.01, le=1.0)
     iou: float = Field(0.45, ge=0.01, le=1.0)
     model_id: str | None = Field(None, alias="modelId")
+    prompt: str | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -138,6 +142,7 @@ class BatchIn(BaseModel):
     iou: float = Field(0.45, ge=0.01, le=1.0)
     max_assets: int = Field(40, alias="maxAssets", ge=1, le=MAX_BATCH)
     model_id: str | None = Field(None, alias="modelId")
+    prompt: str | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -206,6 +211,7 @@ def suggest_image(
         conf=body.conf,
         iou=body.iou,
         model_id=body.model_id,
+        prompt=body.prompt,
     )
     return _sug_out(row)
 
@@ -306,6 +312,7 @@ def create_batch(
             "conf": body.conf,
             "iou": body.iou,
             "model_id": body.model_id,
+            "prompt": body.prompt,
         },
         project_id=ds.project_id,
         created_by=user.id,

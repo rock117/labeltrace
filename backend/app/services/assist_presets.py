@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -13,7 +14,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.assist.weights import resolve_weight, weights_dir
+from app.assist.weights import (
+    format_bytes,
+    format_speed,
+    probe_content_length,
+    resolve_weight,
+    weights_dir,
+)
 from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.db.session import SessionLocal
@@ -287,13 +294,44 @@ def _download_file_list(
     slug: str,
     files: list[PresetFile],
 ) -> list[str]:
+    """按文件下载；job.result 含字节进度（大小 / 已下）。DB 仅短会话更新。"""
     total = len(files)
     downloaded: list[str] = []
+    # 开局探测各文件 Content-Length（失败则为 None）
+    sizes: list[int | None] = []
+    for f in files:
+        db = SessionLocal()
+        try:
+            if job_cancel_requested(db, job_id):
+                raise ConflictError("任务已取消")
+            _touch_preset_job(
+                db,
+                job_id,
+                progress=0.0,
+                result={
+                    "mode": mode,
+                    "slug": slug,
+                    "phase": "probe",
+                    "current": f.filename,
+                    "done": 0,
+                    "total": total,
+                    "message": f"探测大小：{f.filename}",
+                },
+            )
+        finally:
+            db.close()
+        sizes.append(probe_content_length(f.url) if f.url else None)
+
+    known_total = sum(s for s in sizes if s is not None)
+    unknown = any(s is None for s in sizes)
+    bytes_before = 0
+
     for i, f in enumerate(files):
         db = SessionLocal()
         try:
             if job_cancel_requested(db, job_id):
                 raise ConflictError("任务已取消")
+            file_total = sizes[i]
             _touch_preset_job(
                 db,
                 job_id,
@@ -305,11 +343,114 @@ def _download_file_list(
                     "current": f.filename,
                     "done": i,
                     "total": total,
+                    "file_downloaded_bytes": 0,
+                    "file_total_bytes": file_total,
+                    "bytes_downloaded": bytes_before,
+                    "bytes_total": None if unknown else known_total,
+                    "bytes_downloaded_label": format_bytes(bytes_before),
+                    "bytes_total_label": (
+                        None if unknown else format_bytes(known_total)
+                    ),
+                    "message": (
+                        f"下载 {f.filename}"
+                        + (
+                            f"（{format_bytes(0)} / {format_bytes(file_total)}）"
+                            if file_total is not None
+                            else ""
+                        )
+                    ),
                 },
             )
         finally:
             db.close()
-        resolve_weight(f.filename, f.url)
+
+        # 本文件速度：短窗口瞬时 + 全程平均兜底
+        speed_state: dict[str, float | int | None] = {
+            "t0": time.monotonic(),
+            "mark_t": time.monotonic(),
+            "mark_bytes": 0,
+            "bps": None,
+        }
+
+        def _on_progress(
+            got: int,
+            file_len: int | None,
+            *,
+            _i: int = i,
+            _before: int = bytes_before,
+            _fname: str = f.filename,
+        ) -> None:
+            now = time.monotonic()
+            dt_win = now - float(speed_state["mark_t"])
+            d_bytes = got - int(speed_state["mark_bytes"])
+            if dt_win >= 0.35 and d_bytes >= 0:
+                speed_state["bps"] = d_bytes / dt_win
+                speed_state["mark_t"] = now
+                speed_state["mark_bytes"] = got
+            bps = speed_state["bps"]
+            if bps is None:
+                elapsed = max(1e-3, now - float(speed_state["t0"]))
+                bps = got / elapsed if got > 0 else None
+            speed_label = format_speed(float(bps) if bps is not None else None)
+
+            file_total_b = sizes[_i] if sizes[_i] is not None else file_len
+            if file_total_b and file_total_b > 0:
+                frac = min(1.0, got / float(file_total_b))
+            else:
+                frac = 0.0
+            overall = ((_i + frac) / total) if total else 0.0
+            overall_got = _before + got
+            if not unknown and known_total > 0:
+                overall = min(0.99, overall_got / float(known_total))
+            size_part = (
+                f"{format_bytes(got)} / {format_bytes(file_total_b)}"
+                if file_total_b is not None
+                else f"{format_bytes(got)}（总大小未知）"
+            )
+            dbp = SessionLocal()
+            try:
+                if job_cancel_requested(dbp, job_id):
+                    raise ConflictError("任务已取消")
+                _touch_preset_job(
+                    dbp,
+                    job_id,
+                    progress=overall,
+                    result={
+                        "mode": mode,
+                        "slug": slug,
+                        "phase": "download",
+                        "current": _fname,
+                        "done": _i,
+                        "total": total,
+                        "file_downloaded_bytes": got,
+                        "file_total_bytes": file_total_b,
+                        "bytes_downloaded": overall_got,
+                        "bytes_total": None if unknown else known_total,
+                        "bytes_downloaded_label": format_bytes(overall_got),
+                        "bytes_total_label": (
+                            None if unknown else format_bytes(known_total)
+                        ),
+                        "speed_bps": bps,
+                        "speed_label": speed_label,
+                        "message": f"{_fname}：{size_part} · {speed_label}",
+                    },
+                )
+            finally:
+                dbp.close()
+
+        resolve_weight(f.filename, f.url, on_progress=_on_progress)
+        # 完成后累加本文件字节
+        done_path = weights_dir() / f.filename
+        got_size = (
+            done_path.stat().st_size
+            if done_path.is_file()
+            else (sizes[i] or 0)
+        )
+        if sizes[i] is None:
+            sizes[i] = got_size
+            known_total = sum(s for s in sizes if s is not None)
+            unknown = any(s is None for s in sizes)
+        bytes_before += got_size
         downloaded.append(f.filename)
     return downloaded
 

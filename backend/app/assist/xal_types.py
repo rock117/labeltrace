@@ -14,6 +14,7 @@ DETECT_XAL_TYPES: dict[str, str] = {
     "yolov8_seg": "实例分割（YOLOv8-seg）",
     "rtdetr": "RT-DETR",
     "rtdetrv2": "RT-DETRv2",
+    "grounding_dino": "开放词汇检测（GroundingDINO）",
 }
 
 SEGMENT_XAL_TYPES: dict[str, str] = {

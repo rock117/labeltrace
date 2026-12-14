@@ -33,6 +33,8 @@ export type AssistModelPublic = {
   weight_label: string | null
   /** 推理集成身份；local 或具名远程 */
   provider?: string
+  /** 任务类型；如 grounding_dino */
+  xal_type?: string | null
 }
 
 export async function listAssistModels(kind?: 'detect' | 'segment') {
@@ -49,7 +51,12 @@ export async function listAssistModels(kind?: 'detect' | 'segment') {
 export async function suggestImage(
   datasetId: string,
   assetId: string,
-  opts?: { conf?: number; iou?: number; modelId?: string | null },
+  opts?: {
+    conf?: number
+    iou?: number
+    modelId?: string | null
+    prompt?: string | null
+  },
 ) {
   return api<AssistSuggestion>(
     `/v1/datasets/${datasetId}/assist/suggest-image`,
@@ -60,6 +67,7 @@ export async function suggestImage(
         conf: opts?.conf ?? 0.25,
         iou: opts?.iou ?? 0.45,
         modelId: opts?.modelId || undefined,
+        prompt: opts?.prompt?.trim() || undefined,
       }),
     },
   )
@@ -127,6 +135,7 @@ export async function startAssistBatch(
     iou?: number
     maxAssets?: number
     modelId?: string | null
+    prompt?: string | null
   },
 ) {
   return api<{ jobId: string; assetCount: number; status: string }>(
@@ -140,6 +149,7 @@ export async function startAssistBatch(
         iou: body.iou ?? 0.45,
         maxAssets: body.maxAssets ?? 40,
         modelId: body.modelId || undefined,
+        prompt: body.prompt?.trim() || undefined,
       }),
     },
   )

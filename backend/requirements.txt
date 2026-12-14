@@ -15,6 +15,7 @@ bcrypt>=4.2.0
 numpy>=1.26.0
 opencv-python-headless>=4.10.0
 onnxruntime>=1.19.0
+tokenizers>=0.20.0
 # .pt 检测可选：torch + ultralytics（装时勿强更 opencv，避免锁住 cv2.pyd）
 # torch torchvision --index-url https://download.pytorch.org/whl/cpu
 # ultralytics --no-deps

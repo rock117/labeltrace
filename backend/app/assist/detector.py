@@ -6,6 +6,10 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.assist.base import AssistDetector
+from app.assist.grounding_dino_onnx import (
+    GroundingDinoOnnxDetector,
+    reset_grounding_dino_cache,
+)
 from app.assist.rtdetr_onnx import RtDetrOnnxDetector
 from app.assist.yolo_cls_onnx import YoloClsOnnxDetector
 from app.assist.yolo_obb_onnx import YoloObbOnnxDetector
@@ -20,6 +24,7 @@ logger = get_logger("labeltrace.assist.detector")
 _RTDETR_TYPES = frozenset(
     {"rtdetr", "rtdetrv2", "u_rtdetr", "dfine", "rfdetr"}
 )
+_GROUNDING_TYPES = frozenset({"grounding_dino"})
 _YOLO_SEG_TYPES = frozenset(
     {"yolov5_seg", "yolov8_seg", "yolo11_seg", "yolo26_seg"}
 )
@@ -41,6 +46,8 @@ def _backend_kind(xal_type: str | None, suffix: str) -> str:
         if xt in _YOLO_SEG_TYPES or (xt.endswith("_seg") and "track" not in xt):
             return "yolo_pt_seg"
         return "yolo_pt"
+    if xt in _GROUNDING_TYPES:
+        return "grounding_dino"
     if xt in _RTDETR_TYPES or xt.startswith("rtdetr"):
         return "rtdetr"
     if xt in _YOLO_SEG_TYPES or (xt.endswith("_seg") and "track" not in xt):
@@ -63,6 +70,8 @@ def _load_detector(
     xt = xal_type or None
     if kind in ("yolo_pt", "yolo_pt_obb", "yolo_pt_cls", "yolo_pt_seg"):
         return YoloPtDetector(path, model_id=model_id, task_hint=kind)
+    if kind == "grounding_dino":
+        return GroundingDinoOnnxDetector(path, model_id=model_id, xal_type=xt)
     if kind == "rtdetr":
         return RtDetrOnnxDetector(path, model_id=model_id, xal_type=xt)
     if kind == "yolo_seg":
@@ -105,3 +114,4 @@ def reset_assist_detector_cache() -> None:
     _load_detector.cache_clear()
     reset_yolo_detector_cache()
     reset_yolo_pt_cache()
+    reset_grounding_dino_cache()

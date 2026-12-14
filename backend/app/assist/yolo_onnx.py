@@ -323,7 +323,9 @@ class YoloOnnxDetector:
         *,
         conf: float = 0.25,
         iou: float = 0.45,
+        prompt: str | None = None,
     ) -> list[DetectBox]:
+        del prompt  # 闭集检测忽略文本提示
         if image_bgr is None or image_bgr.size == 0:
             return []
         img0 = image_bgr

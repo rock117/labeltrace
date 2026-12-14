@@ -206,7 +206,9 @@ class YoloSegOnnxDetector:
         *,
         conf: float = 0.25,
         iou: float = 0.45,
+        prompt: str | None = None,
     ) -> list[DetectBox]:
+        del prompt
         return [
             i.box
             for i in self.predict_instances(

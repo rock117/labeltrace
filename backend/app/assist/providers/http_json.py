@@ -184,20 +184,21 @@ class HttpJsonAssistProvider:
         conf: float,
         iou: float,
         enabled_types: list[str],
+        prompt: str | None = None,
     ) -> list[AssistProposal]:
         del enabled_types  # 远程自行决定类型；Facade 再按数据集过滤/映射
         b64, w, h = _encode_jpeg_b64(image_bgr)
-        data = self._post(
-            "/v1/detect",
-            {
-                "modelId": self._remote_model,
-                "conf": conf,
-                "iou": iou,
-                "imageWidth": w,
-                "imageHeight": h,
-                "image": {"mimeType": "image/jpeg", "base64": b64},
-            },
-        )
+        body: dict[str, Any] = {
+            "modelId": self._remote_model,
+            "conf": conf,
+            "iou": iou,
+            "imageWidth": w,
+            "imageHeight": h,
+            "image": {"mimeType": "image/jpeg", "base64": b64},
+        }
+        if prompt is not None and str(prompt).strip():
+            body["prompt"] = str(prompt).strip()
+        data = self._post("/v1/detect", body)
         return _parse_items(data)
 
     def segment_click(

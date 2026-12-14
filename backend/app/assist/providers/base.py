@@ -48,6 +48,7 @@ class AssistInferenceProvider(Protocol):
         conf: float,
         iou: float,
         enabled_types: list[str],
+        prompt: str | None = None,
     ) -> list[AssistProposal]: ...
 
     def segment_click(

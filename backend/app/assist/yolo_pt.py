@@ -74,7 +74,9 @@ class YoloPtDetector:
         *,
         conf: float = 0.25,
         iou: float = 0.45,
+        prompt: str | None = None,
     ) -> list[DetectBox]:
+        del prompt  # 闭集检测忽略文本提示
         if self.task_hint in ("yolo_pt_obb", "yolo_pt_cls"):
             return []
         if self.task_hint == "yolo_pt_seg":

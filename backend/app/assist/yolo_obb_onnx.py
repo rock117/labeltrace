@@ -167,7 +167,9 @@ class YoloObbOnnxDetector:
             )
         return out
 
-    def predict(self, image_bgr, *, conf: float = 0.25, iou: float = 0.45):
+    def predict(
+        self, image_bgr, *, conf: float = 0.25, iou: float = 0.45, prompt: str | None = None
+    ):
         """AssistDetector 协议：无轴对齐框时返回空（走 predict_obb）。"""
-        del image_bgr, conf, iou
+        del prompt, image_bgr, conf, iou
         return []

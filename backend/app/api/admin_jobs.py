@@ -18,7 +18,17 @@ from app.core.logging import get_logger
 from app.db.session import get_db
 from app.jobs.service import JobService, get_job_service
 from app.models.job import Job
+from app.models.project import Project
 from app.services.entity_labels import project_names, user_usernames
+
+
+def _ilike_contains(raw: str) -> str:
+    """用户输入 → ILIKE 子串；转义 % _ \\。"""
+    return (
+        raw.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
 
 router = APIRouter(prefix="/admin/jobs", tags=["admin-jobs"])
 logger = get_logger("labeltrace.api.admin_jobs")
@@ -103,13 +113,33 @@ def list_admin_jobs(
     status: Annotated[str | None, Query()] = None,
     job_type: Annotated[str | None, Query()] = None,
     project_id: Annotated[UUID | None, Query()] = None,
+    project_name: Annotated[str | None, Query()] = None,
     created_by: Annotated[str | None, Query()] = None,
     orphan_only: Annotated[bool, Query()] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 40,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AdminJobsPage:
     q = select(Job).where(Job.is_deleted == 0)
-    count_q = select(func.count()).select_from(Job).where(Job.is_deleted == 0)
+    pn = (project_name or "").strip()
+    joined_project = bool(pn and not orphan_only)
+    if joined_project:
+        q = q.join(Project, Job.project_id == Project.id).where(
+            Project.is_deleted == 0,
+            Project.name.ilike(f"%{_ilike_contains(pn)}%", escape="\\"),
+        )
+        count_q = (
+            select(func.count())
+            .select_from(Job)
+            .join(Project, Job.project_id == Project.id)
+            .where(
+                Job.is_deleted == 0,
+                Project.is_deleted == 0,
+                Project.name.ilike(f"%{_ilike_contains(pn)}%", escape="\\"),
+            )
+        )
+    else:
+        count_q = select(func.count()).select_from(Job).where(Job.is_deleted == 0)
+
     if status:
         st = status.strip()
         q = q.where(Job.status == st)
@@ -121,7 +151,7 @@ def list_admin_jobs(
     if orphan_only:
         q = q.where(Job.project_id.is_(None))
         count_q = count_q.where(Job.project_id.is_(None))
-    elif project_id is not None:
+    elif not pn and project_id is not None:
         q = q.where(Job.project_id == project_id)
         count_q = count_q.where(Job.project_id == project_id)
     if created_by:

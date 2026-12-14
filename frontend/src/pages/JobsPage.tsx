@@ -16,6 +16,7 @@ import {
   typeLabel,
 } from '../components/JobDetailModal'
 import { logError } from '../lib/log'
+import { progressText } from '../lib/jobProgress'
 
 const PAGE = 40
 
@@ -36,16 +37,6 @@ function formatDuration(job: ProjectJob, nowMs: number): string {
   if (m < 60) return `${m}m ${s}s`
   const h = Math.floor(m / 60)
   return `${h}h ${m % 60}m`
-}
-
-function progressText(job: ProjectJob): string {
-  if (job.cancel_requested && job.status === 'running') return '取消中…'
-  if (job.progress == null) {
-    if (job.status === 'succeeded') return '100%'
-    if (job.status === 'running') return '…'
-    return '—'
-  }
-  return `${Math.round(Math.min(1, Math.max(0, job.progress)) * 100)}%`
 }
 
 function JobsInner() {
