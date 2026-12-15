@@ -76,7 +76,7 @@ export const ANNOTATION_TYPE_OPTIONS: {
   {
     type: 'keypoint',
     label: '关键点',
-    hint: '单击落点；可拖点，双击删点',
+    hint: '依次单击落点，Enter 或「完成」提交本组；Esc 取消；可拖点，双击删点',
   },
   { type: 'obb', label: '旋转框', hint: '拖拽画框，选中后可旋转' },
   { type: 'classification', label: '整图分类', hint: '在右侧点选类别标签' },

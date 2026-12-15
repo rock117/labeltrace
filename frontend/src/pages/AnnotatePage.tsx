@@ -235,6 +235,13 @@ function AnnotateInner() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [applying, setApplying] = useState(false)
   const [dirty, setDirty] = useState(false)
+  /**
+   * 画布类别过滤：空集 = 全部显示（默认）；
+   * 非空 = 只显示勾选的类别（仅影响绘制，不删标注）。
+   */
+  const [canvasClassFilter, setCanvasClassFilter] = useState(
+    () => new Set<string>(),
+  )
   const [memberFilter, setMemberFilter] = useState<MemberFilter>(() =>
     parseMemberFilter(params.get('filter')),
   )
@@ -561,6 +568,62 @@ function AnnotateInner() {
     if (readOnly && version) return normalizeClasses(version.classes)
     return normalizeClasses(dataset?.classes)
   }, [readOnly, version, dataset])
+
+  /** 本图几何标注用到的类别（不含整图 classification），供画布显隐勾选 */
+  const canvasClassOptions = useMemo(() => {
+    const seen = new Set<string>()
+    const out: { id: string; name: string; color: string; index: number }[] = []
+    for (const s of shapes) {
+      if (s.type === 'classification') continue
+      if (seen.has(s.classId)) continue
+      seen.add(s.classId)
+      const idx = classes.findIndex((c) => c.id === s.classId)
+      const cls = idx >= 0 ? classes[idx] : undefined
+      out.push({
+        id: s.classId,
+        name: cls?.name ?? s.classId.slice(0, 8),
+        color: classColorCss(cls, idx >= 0 ? idx : out.length),
+        index: idx >= 0 ? idx : out.length,
+      })
+    }
+    out.sort((a, b) => a.index - b.index)
+    return out
+  }, [shapes, classes])
+
+  const canvasHiddenClassIds = useMemo(() => {
+    if (canvasClassFilter.size === 0) return new Set<string>()
+    const hidden = new Set<string>()
+    for (const s of shapes) {
+      if (s.type === 'classification') continue
+      if (!canvasClassFilter.has(s.classId)) hidden.add(s.classId)
+    }
+    return hidden
+  }, [canvasClassFilter, shapes])
+
+  const toggleCanvasClassFilter = useCallback((classId: string) => {
+    setCanvasClassFilter((prev) => {
+      const next = new Set(prev)
+      if (next.has(classId)) next.delete(classId)
+      else next.add(classId)
+      return next
+    })
+  }, [])
+
+  const showAllCanvasClasses = useCallback(() => {
+    setCanvasClassFilter(new Set())
+  }, [])
+
+  useEffect(() => {
+    if (selectedShape == null) return
+    const s = shapes[selectedShape]
+    if (
+      s &&
+      s.type !== 'classification' &&
+      canvasHiddenClassIds.has(s.classId)
+    ) {
+      setSelectedShape(null)
+    }
+  }, [canvasHiddenClassIds, selectedShape, shapes])
 
   const detectIsGrounding = useMemo(() => {
     const m = detectModels.find((x) => x.id === detectModelId)
@@ -3208,6 +3271,7 @@ function AnnotateInner() {
                   onAssistPoint={onAssistPoint}
                   shortcutMap={shortcutMap}
                   shortcutsUiOpen={shortcutsOpen}
+                  hiddenClassIds={canvasHiddenClassIds}
                 />
               ) : (
                 <LoadingBlock />
@@ -3296,6 +3360,68 @@ function AnnotateInner() {
                   )}
                 </div>
 
+                {canvasClassOptions.length > 1 ? (
+                  <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
+                    <h3>画布显示</h3>
+                    <p
+                      style={{
+                        margin: '0 0 6px',
+                        fontSize: 11,
+                        color: 'var(--lt-fg-subtle)',
+                      }}
+                    >
+                      默认全部显示。勾选类别后只显示勾选的类（不删除标注）。
+                    </p>
+                    <div className="lt-annotate-class-vis">
+                      <button
+                        type="button"
+                        className={
+                          canvasClassFilter.size === 0
+                            ? 'lt-btn lt-annotate-class-vis-all active'
+                            : 'lt-btn lt-annotate-class-vis-all'
+                        }
+                        onClick={showAllCanvasClasses}
+                        title="显示本图全部类别标注"
+                        aria-pressed={canvasClassFilter.size === 0}
+                      >
+                        全部显示
+                      </button>
+                      {canvasClassOptions.map((c) => {
+                        const on = canvasClassFilter.has(c.id)
+                        return (
+                          <label
+                            key={c.id}
+                            className={
+                              on
+                                ? 'lt-annotate-class-vis-item'
+                                : 'lt-annotate-class-vis-item off'
+                            }
+                            title={
+                              on
+                                ? `取消只看「${c.name}」`
+                                : `只显示「${c.name}」`
+                            }
+                          >
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              onChange={() => toggleCanvasClassFilter(c.id)}
+                            />
+                            <span
+                              className="lt-annotate-class-vis-swatch"
+                              style={{ background: c.color }}
+                              aria-hidden
+                            />
+                            <span className="lt-annotate-class-vis-name">
+                              {c.name}
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="lt-ann-section" style={{ marginTop: '1rem' }}>
                   <h3>本图（{shapes.length}）</h3>
                   {shapes.length === 0 ? (
@@ -3325,6 +3451,9 @@ function AnnotateInner() {
                         const cls = classes.find((c) => c.id === s.classId)
                         const idx = classes.findIndex((c) => c.id === s.classId)
                         const on = selectedShape === i
+                        const canvasHidden =
+                          s.type !== 'classification' &&
+                          canvasHiddenClassIds.has(s.classId)
                         return (
                           <li
                             key={i}
@@ -3333,12 +3462,17 @@ function AnnotateInner() {
                               gap: 4,
                               marginBottom: 4,
                               alignItems: 'stretch',
+                              opacity: canvasHidden ? 0.45 : 1,
                             }}
                           >
                             <button
                               type="button"
                               className="lt-btn"
-                              title={shapeSummary(s)}
+                              title={
+                                canvasHidden
+                                  ? `${shapeSummary(s)}（画布未显示该类，点击可加入显示）`
+                                  : shapeSummary(s)
+                              }
                               style={{
                                 flex: 1,
                                 justifyContent: 'flex-start',
@@ -3346,7 +3480,16 @@ function AnnotateInner() {
                                   ? 'var(--lt-accent-soft)'
                                   : undefined,
                               }}
-                              onClick={() => setSelectedShape(i)}
+                              onClick={() => {
+                                if (canvasHidden) {
+                                  setCanvasClassFilter((prev) => {
+                                    const next = new Set(prev)
+                                    next.add(s.classId)
+                                    return next
+                                  })
+                                }
+                                setSelectedShape(i)
+                              }}
                             >
                               <span
                                 style={{

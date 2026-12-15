@@ -111,6 +111,8 @@ type Props = {
   shortcutMap?: ShortcutMap
   /** 快捷键弹层打开时不响应画布快捷键 */
   shortcutsUiOpen?: boolean
+  /** 画布隐藏这些类别的已有标注（不删数据，仅不绘制/不可点选） */
+  hiddenClassIds?: ReadonlySet<string>
 }
 
 export function AnnotatorCanvas({
@@ -132,6 +134,7 @@ export function AnnotatorCanvas({
   assistItems = [],
   assistClickMode = false,
   onAssistPoint,
+  hiddenClassIds,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Konva.Stage>(null)
@@ -171,6 +174,10 @@ export function AnnotatorCanvas({
   /** 贯穿图像 X/Y 的瞄准辅助线（图像坐标） */
   const [guidePt, setGuidePt] = useState<[number, number] | null>(null)
   const [hoverClose, setHoverClose] = useState(false)
+  /** 关键点草稿：依次落点，Enter /「完成」提交为一组 */
+  const [kptDraft, setKptDraft] = useState<
+    Array<{ x: number; y: number; v: 0 | 1 | 2 }>
+  >([])
   const [brushDraft, setBrushDraft] = useState<[number, number][] | null>(null)
   /** 多边形/关键点：当前正在编辑的顶点下标 */
   const [editPoint, setEditPoint] = useState<{
@@ -326,6 +333,24 @@ export function AnnotatorCanvas({
     setHoverClose(false)
   }
 
+  const finishKeypoint = () => {
+    if (!activeClassId || kptDraft.length < 1) return
+    onChange([
+      ...shapesRef.current,
+      {
+        type: 'keypoint',
+        classId: activeClassId,
+        points: kptDraft.map((p) => ({ ...p })),
+      },
+    ])
+    setKptDraft([])
+    onSelect(shapesRef.current.length)
+  }
+
+  const cancelKeypoint = () => {
+    setKptDraft([])
+  }
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (shortcutsUiOpen) return
@@ -337,6 +362,7 @@ export function AnnotatorCanvas({
       }
       if (e.key === 'Escape') {
         cancelPolygon()
+        cancelKeypoint()
         setBrushDraft(null)
         setDrawingRect(null)
         setDraftRect(null)
@@ -438,6 +464,14 @@ export function AnnotatorCanvas({
         e.preventDefault()
         finishPolygon()
       }
+      if (
+        (e.key === 'Enter' || e.key === 'NumpadEnter') &&
+        activeTool === 'keypoint' &&
+        kptDraft.length >= 1
+      ) {
+        e.preventDefault()
+        finishKeypoint()
+      }
       const fit =
         shortcutMap != null
           ? matchesAction(e, shortcutMap, 'view.fit')
@@ -475,6 +509,7 @@ export function AnnotatorCanvas({
   }, [
     activeTool,
     polyDraft,
+    kptDraft,
     obbDraft,
     shortcutMap,
     shortcutsUiOpen,
@@ -488,6 +523,12 @@ export function AnnotatorCanvas({
 
   useEffect(() => {
     if (activeTool !== 'obb') setObbDraft(null)
+    if (activeTool !== 'keypoint') setKptDraft([])
+    if (activeTool !== 'polygon') {
+      setPolyDraft([])
+      setPolyCursor(null)
+      setHoverClose(false)
+    }
     if (activeTool !== 'rect') {
       setDrawingRect(null)
       setDraftRect(null)
@@ -639,30 +680,14 @@ export function AnnotatorCanvas({
     }
 
     if (activeTool === 'keypoint') {
-      onSelect(null)
-      const last = shapes[shapes.length - 1]
-      if (
-        last &&
-        last.type === 'keypoint' &&
-        last.classId === activeClassId
-      ) {
-        onChange([
-          ...shapes.slice(0, -1),
-          {
-            ...last,
-            points: [...last.points, { x: ix, y: iy, v: 2 as const }],
-          },
-        ])
-      } else {
-        onChange([
-          ...shapes,
-          {
-            type: 'keypoint',
-            classId: activeClassId,
-            points: [{ x: ix, y: iy, v: 2 }],
-          },
-        ])
+      const cls = e.target.getClassName?.() ?? ''
+      // 点在已有关键点上：交给选中/拖点，不往草稿里加
+      if (cls === 'Circle' || cls === 'Group') {
+        return
       }
+      onSelect(null)
+      setEditPoint(null)
+      setKptDraft((prev) => [...prev, { x: ix, y: iy, v: 2 }])
       return
     }
 
@@ -909,6 +934,34 @@ export function AnnotatorCanvas({
           </button>
         </div>
       ) : null}
+      {activeTool === 'keypoint' && !readOnly && kptDraft.length > 0 ? (
+        <div
+          style={{
+            display: 'flex',
+            gap: 8,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            marginBottom: 8,
+            fontSize: 13,
+            color: 'var(--lt-fg-muted)',
+          }}
+        >
+          <span>
+            已点 {kptDraft.length} 个关键点 · Enter /「完成」提交本组 · Esc
+            取消
+          </span>
+          <button
+            type="button"
+            className="lt-btn lt-btn-primary"
+            onClick={finishKeypoint}
+          >
+            完成
+          </button>
+          <button type="button" className="lt-btn" onClick={cancelKeypoint}>
+            取消
+          </button>
+        </div>
+      ) : null}
       {activeTool === 'obb' && !readOnly && obbDraft ? (
         <div
           style={{
@@ -954,6 +1007,8 @@ export function AnnotatorCanvas({
         onDblClick={() => {
           if (activeTool === 'polygon' && polyDraft.length >= 3) {
             finishPolygon()
+          } else if (activeTool === 'keypoint' && kptDraft.length >= 1) {
+            finishKeypoint()
           }
         }}
         onMouseLeave={() => {
@@ -1044,6 +1099,10 @@ export function AnnotatorCanvas({
             })}
 
             {shapes.map((s, i) => {
+              if (hiddenClassIds?.has(s.classId)) {
+                nodeRefs.current[i] = null
+                return null
+              }
               const cls = byId.get(s.classId)
               const idx = classes.findIndex((c) => c.id === s.classId)
               const color = resolveColor(cls, idx >= 0 ? idx : i)
@@ -1429,6 +1488,49 @@ export function AnnotatorCanvas({
                 />
               )
             })}
+
+            {kptDraft.length > 0 ? (
+              <>
+                {kptDraft.length > 1 ? (
+                  <Line
+                    points={kptDraft.flatMap((p) => [p.x, p.y])}
+                    stroke={activeColor}
+                    strokeWidth={strokeScreen(1.5)}
+                    strokeScaleEnabled={false}
+                    dash={[6 / viewScale, 4 / viewScale]}
+                    listening={false}
+                    opacity={0.55}
+                  />
+                ) : null}
+                {kptDraft.map((p, i) => (
+                  <Fragment key={`kd-${i}`}>
+                    <Circle
+                      name={`kpt-draft-${i}`}
+                      x={p.x}
+                      y={p.y}
+                      radius={5 / viewScale}
+                      fill={activeColor}
+                      stroke="#fff"
+                      strokeWidth={1.5 / viewScale}
+                      listening={false}
+                    />
+                    <Label
+                      x={p.x + 6 / viewScale}
+                      y={p.y - 14 / viewScale}
+                      listening={false}
+                    >
+                      <Tag fill={activeColor} opacity={0.85} />
+                      <Text
+                        text={String(i + 1)}
+                        fontSize={10 / viewScale}
+                        fill="#fff"
+                        padding={2 / viewScale}
+                      />
+                    </Label>
+                  </Fragment>
+                ))}
+              </>
+            ) : null}
 
             {brushDraft && brushDraft.length > 0 ? (
               <Line

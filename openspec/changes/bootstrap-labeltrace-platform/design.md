@@ -49,7 +49,7 @@
 | **已交付** | 检测框 | `rect` | YOLO detect；导入/导出 detect 包 |
 | **已交付** | 分割多边形 | `polygon` | 实例轮廓；导入/导出 segment 包 |
 | **已交付** | 笔刷 mask | `mask` | strokes 进 JSON；位图 Blob 另阶段 |
-| **已交付** | 关键点 | `keypoint` | 点集；导入/导出 pose 包；骨架元数据另阶段 |
+| **已交付** | 关键点 | `keypoint` | 点集（依次落点 → Enter 提交一组）；导入/导出 pose 包；骨架元数据另阶段 |
 | **已交付** | 旋转框 OBB | `obb` | 带角度（度）；导入/导出 obb 包 |
 | **已交付** | 整图分类 | `classification` | `items` 内 `type=classification` + `classId`；导出/导入 classify |
 

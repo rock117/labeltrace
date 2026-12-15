@@ -1794,6 +1794,66 @@
   font-weight: 700;
 }
 
+/* 本图多类时：勾选控制画布上显示哪些类别的标注 */
+.lt-annotate-class-vis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.lt-annotate-class-vis-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 8px 4px 6px;
+  border: 1px solid var(--lt-border);
+  border-radius: 6px;
+  background: var(--lt-bg);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+}
+
+.lt-annotate-class-vis-item.off {
+  opacity: 0.55;
+  font-weight: 500;
+}
+
+.lt-annotate-class-vis-item input {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.lt-annotate-class-vis-swatch {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 2px;
+}
+
+.lt-annotate-class-vis-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lt-annotate-class-vis-all {
+  font-size: 12px;
+  padding: 0.2rem 0.45rem;
+  min-height: 1.7rem;
+}
+
+.lt-annotate-class-vis-all.active {
+  background: var(--lt-accent-soft);
+  border-color: var(--lt-accent);
+  color: var(--lt-fg);
+  font-weight: 600;
+}
+
 .lt-filmstrip-wrap {
   border: none;
   border-radius: 0;
