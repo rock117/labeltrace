@@ -303,6 +303,8 @@ export type DatasetAsset = {
   has_assist_suggestion?: boolean
   /** 曾接受过至少一条 AI 建议 */
   assist_accepted?: boolean
+  /** 最近一次接受 AI 时的模型显示名；仅 assist_accepted 时有意义 */
+  assist_model_name?: string | null
   /** 本页叠加预览（服务端从标注抽取） */
   preview_shapes?: DatasetPreviewShape[]
 }

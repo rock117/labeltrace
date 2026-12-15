@@ -923,6 +923,24 @@
   color: var(--lt-fg-muted);
 }
 
+.lt-ds-member-detail-origin {
+  font-weight: 650;
+  color: var(--lt-fg);
+}
+
+.lt-ds-member-detail-origin.auto {
+  color: var(--lt-accent);
+}
+
+.lt-ds-member-detail-origin.manual {
+  color: var(--lt-fg);
+}
+
+.lt-ds-member-detail-origin.none {
+  font-weight: 500;
+  color: var(--lt-fg-subtle);
+}
+
 .lt-ds-member-detail-actions {
   display: flex;
   align-items: center;

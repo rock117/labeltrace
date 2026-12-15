@@ -529,10 +529,26 @@ def accept_suggestions(
         else:
             sug.items = remain
 
-    # 成员级「曾接受 AI」显式标记（拒绝不清除）
+    # 成员级「曾接受 AI」显式标记 + 模型快照（拒绝不清除）
     member = db.get(DatasetAsset, (dataset_id, asset_id))
     if member is not None:
         member.assist_accepted_at = datetime.now(timezone.utc)
+        mid = (sug.model_id or "").strip()
+        member.assist_last_model_id = mid or member.assist_last_model_id
+        model_name: str | None = None
+        if mid:
+            from app.models.assist_model import AssistModel
+
+            try:
+                am = db.get(AssistModel, UUID(mid))
+            except (ValueError, TypeError):
+                am = None
+            if am is not None:
+                model_name = (am.display_name or am.slug or "").strip() or None
+        if model_name:
+            member.assist_last_model_name = model_name
+        elif mid and not member.assist_last_model_name:
+            member.assist_last_model_name = mid
 
     db.commit()
     db.refresh(ann)

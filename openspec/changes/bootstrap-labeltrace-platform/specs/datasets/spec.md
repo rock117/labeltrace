@@ -209,6 +209,7 @@
 - **THEN** 打开本页可拖动的只读详情弹框，展示该图、完整标注叠层与标注条目列表、状态/分配人等；MUST NOT 要求进入标注台才能查看
 - **THEN** 弹框提供上一张 / 下一张（可跨当前筛选分页）；可分享 URL MUST 含 `dataset` 与 `asset`；关闭后去掉 `asset`
 - **THEN** 弹框提供「在标注台打开」；单击缩略图仍用于勾选批量操作，与打开详情分离
+- **THEN** 标注来源依据显式字段：曾接受 AI（`assist_accepted` / `assist_accepted_at`）显示「自动标注」并尽量带模型名（`assist_last_model_name` 快照）；已有工作标注且未接受过 AI 显示「人工标注」；无标注显示「未标注」
 
 ### Requirement: 成员任务分配
 系统 SHALL 允许将数据集成员分配给项目内可写成员（`owner` / `annotator`）。每个成员至多一名 `assignee`；`assignee` 为空表示未分配。不新增角色。写入非空 `assignee` 时 MUST 同时记录 `assigned_at` 与 `assigned_by_user_id`（指派时刻与指派人）；清空分配时 MUST 清空这两项。

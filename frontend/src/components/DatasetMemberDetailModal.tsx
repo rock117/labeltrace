@@ -195,6 +195,18 @@ export function DatasetMemberDetailModal({
     (annMeta?.updated_at ? normalizeAnnStatus(annMeta.status) : null)
   const statusLabel = memberStatusLabel(status ?? 'none')
   const rejectReason = member.reject_reason || annMeta?.reject_reason || null
+  const hasAnn =
+    Boolean(annMeta?.updated_at) ||
+    shapes.length > 0 ||
+    Boolean(member.annotation_status) ||
+    Boolean(member.preview_shapes?.length)
+  const originLabel = member.assist_accepted
+    ? member.assist_model_name
+      ? `自动标注 · ${member.assist_model_name}`
+      : '自动标注'
+    : hasAnn
+      ? '人工标注'
+      : '未标注'
   const sx = (x: number) => fit.left + (x / natural.w) * fit.w
   const sy = (y: number) => fit.top + (y / natural.h) * fit.h
 
@@ -234,6 +246,25 @@ export function DatasetMemberDetailModal({
               {member.filename}
             </h2>
             <p className="lt-ds-member-detail-meta">
+              <span
+                className={
+                  member.assist_accepted
+                    ? 'lt-ds-member-detail-origin auto'
+                    : hasAnn
+                      ? 'lt-ds-member-detail-origin manual'
+                      : 'lt-ds-member-detail-origin none'
+                }
+                title={
+                  member.assist_accepted
+                    ? '曾接受 AI 建议写入工作区标注'
+                    : hasAnn
+                      ? '工作区标注非 AI 采纳路径（含手绘/导入等）'
+                      : '尚无工作区标注'
+                }
+              >
+                {originLabel}
+              </span>
+              {' · '}
               {statusLabel}
               {' · '}
               {member.assignee_username || '未分配'}

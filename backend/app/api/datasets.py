@@ -182,6 +182,8 @@ class DatasetAssetOut(BaseModel):
     assignee_username: str | None = None
     has_assist_suggestion: bool = False
     assist_accepted: bool = False
+    # 最近一次接受 AI 时的模型显示名；无则空
+    assist_model_name: str | None = None
     preview_shapes: list[PreviewShapeOut] = Field(default_factory=list)
 
 
@@ -395,6 +397,7 @@ def _asset_out(
     assignee_username: str | None = None,
     has_assist_suggestion: bool = False,
     assist_accepted: bool = False,
+    assist_model_name: str | None = None,
     preview_shapes: list[PreviewShapeOut] | None = None,
 ) -> DatasetAssetOut:
     return DatasetAssetOut(
@@ -409,6 +412,7 @@ def _asset_out(
         assignee_username=assignee_username,
         has_assist_suggestion=has_assist_suggestion,
         assist_accepted=assist_accepted,
+        assist_model_name=assist_model_name,
         preview_shapes=list(preview_shapes or []),
     )
 
@@ -1404,6 +1408,11 @@ def list_members(
                 else None,
                 has_assist_suggestion=item.has_sug,
                 assist_accepted=item.accepted,
+                assist_model_name=(
+                    (item.row.assist_last_model_name or "").strip() or None
+                )
+                if item.accepted
+                else None,
                 preview_shapes=preview,
             )
         )
