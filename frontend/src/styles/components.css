@@ -849,6 +849,222 @@
   white-space: nowrap;
 }
 
+/* 数据集成员只读详情弹框（可拖动；右键「详情」打开） */
+.lt-ds-member-detail-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  pointer-events: none;
+}
+
+.lt-ds-member-detail-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: color-mix(in srgb, var(--lt-fg) 22%, transparent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.lt-ds-member-detail-modal {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 100%);
+  height: min(88vh, 820px);
+  background: var(--lt-bg-elevated);
+  border: 1px solid var(--lt-border);
+  border-radius: var(--lt-radius-lg);
+  box-shadow: var(--lt-shadow);
+  overflow: hidden;
+}
+
+.lt-ds-member-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid var(--lt-border);
+  flex-shrink: 0;
+  cursor: grab;
+  user-select: none;
+  background: var(--lt-bg-muted);
+}
+
+.lt-ds-member-detail-head:active {
+  cursor: grabbing;
+}
+
+.lt-ds-member-detail-titles {
+  min-width: 0;
+}
+
+.lt-ds-member-detail-titles h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lt-ds-member-detail-meta {
+  margin: 0.25rem 0 0;
+  font-size: 12px;
+  color: var(--lt-fg-muted);
+}
+
+.lt-ds-member-detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+  cursor: default;
+}
+
+.lt-ds-member-detail-reject {
+  margin: 0;
+  padding: 0.45rem 1rem;
+  font-size: 12px;
+  color: var(--lt-danger, #b91c1c);
+  background: color-mix(in srgb, var(--lt-danger, #b91c1c) 10%, var(--lt-bg));
+  border-bottom: 1px solid var(--lt-border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lt-ds-member-detail-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 240px);
+  gap: 0;
+}
+
+.lt-ds-member-detail-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--lt-bg-canvas);
+  overflow: hidden;
+}
+
+.lt-ds-member-detail-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.lt-ds-member-detail-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lt-ds-member-detail-stage-busy {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--lt-bg) 55%, transparent);
+}
+
+.lt-ds-member-detail-side {
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid var(--lt-border);
+  padding: 0.85rem 0.9rem;
+}
+
+.lt-ds-member-detail-side h3 {
+  margin: 0 0 0.55rem;
+  font-size: 0.85rem;
+}
+
+.lt-ds-member-detail-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lt-fg-subtle);
+}
+
+.lt-ds-member-detail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lt-ds-member-detail-list li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 0.4rem 0.45rem;
+  border: 1px solid var(--lt-border);
+  border-radius: 6px;
+  background: var(--lt-bg);
+}
+
+.lt-ds-member-detail-swatch {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.lt-ds-member-detail-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.lt-ds-member-detail-row strong {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lt-ds-member-detail-row span {
+  color: var(--lt-fg-muted);
+}
+
+@media (max-width: 720px) {
+  .lt-ds-member-detail-modal {
+    width: 100%;
+    height: min(92vh, 900px);
+  }
+
+  .lt-ds-member-detail-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(200px, 55%) minmax(0, 1fr);
+  }
+
+  .lt-ds-member-detail-side {
+    border-left: 0;
+    border-top: 1px solid var(--lt-border);
+  }
+}
+
 .lt-ds-pic-assignee {
   display: block;
   font-size: 11px;

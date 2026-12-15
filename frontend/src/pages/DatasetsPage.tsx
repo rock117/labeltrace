@@ -40,6 +40,28 @@ const EXTRACT_JOB_PAGE_SIZE = 40
 const CLASS_PAGE_SIZE = 40
 const CLASS_COUNT_CHIP_CAP = 10
 
+function formatTimeMs(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const s = totalSec % 60
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  }
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+/** 时间秒 → 帧号（闭区间边界）；与后端 Asset.frame_index / fps 约定一致。 */
+function timeSecToFrameIndex(
+  sec: number,
+  fps: number,
+  edge: 'min' | 'max',
+): number {
+  if (!(fps > 0) || !Number.isFinite(sec)) return 0
+  const raw = sec * fps
+  return edge === 'min' ? Math.ceil(raw - 1e-9) : Math.floor(raw + 1e-9)
+}
+
 type DatasetDetailTab = 'overview' | 'members' | 'add'
 
 const DATASET_DETAIL_TABS: { id: DatasetDetailTab; label: string }[] = [
@@ -56,6 +78,7 @@ import { logError } from '../lib/log'
 import { AuthImage } from '../components/AuthImage'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
 import { DatasetMemberThumb } from '../components/DatasetMemberThumb'
+import { DatasetMemberDetailModal } from '../components/DatasetMemberDetailModal'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { Modal } from '../components/Modal'
 import { AssistBatchModal } from '../components/AssistBatchModal'
@@ -93,11 +116,14 @@ function DatasetsInner() {
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const datasetParam = params.get('dataset')
+  const assetParam = params.get('asset')
   const [memberMenu, setMemberMenu] = useState<{
     x: number
     y: number
     member: DatasetAsset
   } | null>(null)
+  /** 只读详情抽屉当前成员；URL ?asset= 为真相 */
+  const [detailMember, setDetailMember] = useState<DatasetAsset | null>(null)
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [libraries, setLibraries] = useState<Library[]>([])
   const [libraryId, setLibraryId] = useState('')
@@ -160,6 +186,12 @@ function DatasetsInner() {
   const [filterAssist, setFilterAssist] = useState('all')
   /** 按标注 classId 筛选；空=全部类别 */
   const [filterClassId, setFilterClassId] = useState('')
+  /**
+   * 选中某次抽帧后来源时间窗（秒）；空=不限。
+   * 有 fps 时换算 frame_index；无 fps 时按帧号解释。
+   */
+  const [filterExtractStart, setFilterExtractStart] = useState('')
+  const [filterExtractEnd, setFilterExtractEnd] = useState('')
   const [batchOpen, setBatchOpen] = useState(false)
 
   const isOwner = projectMembers.some(
@@ -216,6 +248,9 @@ function DatasetsInner() {
       annStatus = filterAnnStatus,
       assist = filterAssist,
       classId = filterClassId,
+      extractStart = filterExtractStart,
+      extractEnd = filterExtractEnd,
+      sourceMeta: MemberSource[] = sources,
     ) => {
       const qs = new URLSearchParams()
       qs.set('limit', String(MEMBER_PAGE_SIZE))
@@ -225,8 +260,37 @@ function DatasetsInner() {
       if (assist && assist !== 'all') qs.set('assist', assist)
       if (classId) qs.set('class_id', classId)
       if (source.startsWith('extract:')) {
+        const jobId = source.slice('extract:'.length)
         qs.set('source_kind', 'extract')
-        qs.set('extract_job_id', source.slice('extract:'.length))
+        qs.set('extract_job_id', jobId)
+        const meta = sourceMeta.find(
+          (s) => s.kind === 'extract' && s.extractJobId === jobId,
+        )
+        const fps = meta?.videoFps && meta.videoFps > 0 ? meta.videoFps : null
+        const startRaw = extractStart.trim()
+        const endRaw = extractEnd.trim()
+        const startN = startRaw === '' ? null : Number(startRaw)
+        const endN = endRaw === '' ? null : Number(endRaw)
+        if (startN != null && Number.isFinite(startN) && startN >= 0) {
+          qs.set(
+            'frame_index_min',
+            String(
+              fps != null
+                ? timeSecToFrameIndex(startN, fps, 'min')
+                : Math.floor(startN),
+            ),
+          )
+        }
+        if (endN != null && Number.isFinite(endN) && endN >= 0) {
+          qs.set(
+            'frame_index_max',
+            String(
+              fps != null
+                ? timeSecToFrameIndex(endN, fps, 'max')
+                : Math.floor(endN),
+            ),
+          )
+        }
       } else if (source.startsWith('import:')) {
         qs.set('source_kind', 'import')
         const iid = source.slice('import:'.length)
@@ -241,7 +305,16 @@ function DatasetsInner() {
       }
       return qs
     },
-    [filterAnnStatus, filterAssist, filterAssignee, filterClassId, filterSource],
+    [
+      filterAnnStatus,
+      filterAssist,
+      filterAssignee,
+      filterClassId,
+      filterExtractEnd,
+      filterExtractStart,
+      filterSource,
+      sources,
+    ],
   )
 
   const loadMembersPage = useCallback(
@@ -254,6 +327,8 @@ function DatasetsInner() {
         annStatus?: string
         assist?: string
         classId?: string
+        extractStart?: string
+        extractEnd?: string
       },
     ) => {
       const qs = buildMembersQuery(
@@ -263,6 +338,8 @@ function DatasetsInner() {
         overrides?.annStatus ?? filterAnnStatus,
         overrides?.assist ?? filterAssist,
         overrides?.classId ?? filterClassId,
+        overrides?.extractStart ?? filterExtractStart,
+        overrides?.extractEnd ?? filterExtractEnd,
       )
       const page = await api<DatasetAssetsPage>(
         `/v1/datasets/${datasetId}/assets?${qs}`,
@@ -280,6 +357,8 @@ function DatasetsInner() {
       filterAssist,
       filterAssignee,
       filterClassId,
+      filterExtractEnd,
+      filterExtractStart,
       filterSource,
     ],
   )
@@ -293,6 +372,9 @@ function DatasetsInner() {
     setFilterAnnStatus('all')
     setFilterAssist('all')
     setFilterClassId('')
+    setFilterExtractStart('')
+    setFilterExtractEnd('')
+    setDetailMember(null)
     setMembers([])
     setMembersTotal(0)
     setMembersPage(0)
@@ -384,17 +466,34 @@ function DatasetsInner() {
     annStatus?: string
     assist?: string
     classId?: string
+    extractStart?: string
+    extractEnd?: string
   }) => {
+    const prevSource = filterSource
     const source = next.source ?? filterSource
     const assignee = next.assignee ?? filterAssignee
     const annStatus = next.annStatus ?? filterAnnStatus
     const assist = next.assist ?? filterAssist
     const classId = next.classId ?? filterClassId
+    const sourceChanged =
+      next.source !== undefined && next.source !== prevSource
+    const extractStart = sourceChanged
+      ? (next.extractStart ?? '')
+      : (next.extractStart ?? filterExtractStart)
+    const extractEnd = sourceChanged
+      ? (next.extractEnd ?? '')
+      : (next.extractEnd ?? filterExtractEnd)
     if (next.source !== undefined) setFilterSource(next.source)
     if (next.assignee !== undefined) setFilterAssignee(next.assignee)
     if (next.annStatus !== undefined) setFilterAnnStatus(next.annStatus)
     if (next.assist !== undefined) setFilterAssist(next.assist)
     if (next.classId !== undefined) setFilterClassId(next.classId)
+    if (sourceChanged || next.extractStart !== undefined) {
+      setFilterExtractStart(extractStart)
+    }
+    if (sourceChanged || next.extractEnd !== undefined) {
+      setFilterExtractEnd(extractEnd)
+    }
     if (!active) return
     setPickedMembers(new Set())
     void run('members', async () => {
@@ -405,6 +504,8 @@ function DatasetsInner() {
           annStatus,
           assist,
           classId,
+          extractStart,
+          extractEnd,
         })
       } catch (e) {
         appToast.error(formatError(e))
@@ -423,15 +524,34 @@ function DatasetsInner() {
       annStatus: next.annStatus ?? 'all',
       assist: next.assist ?? 'all',
       classId: '',
+      extractStart: '',
+      extractEnd: '',
     })
   }
+
+  const selectedExtractSource =
+    filterSource.startsWith('extract:')
+      ? sources.find(
+          (s) =>
+            s.kind === 'extract' &&
+            s.extractJobId === filterSource.slice('extract:'.length),
+        )
+      : undefined
+  const extractFilterUsesTime = Boolean(
+    selectedExtractSource &&
+      selectedExtractSource.kind === 'extract' &&
+      selectedExtractSource.videoFps &&
+      selectedExtractSource.videoFps > 0,
+  )
 
   const hasMemberFilters =
     Boolean(filterSource) ||
     Boolean(filterAssignee) ||
     filterAnnStatus !== 'all' ||
     filterAssist !== 'all' ||
-    Boolean(filterClassId)
+    Boolean(filterClassId) ||
+    Boolean(filterExtractStart.trim()) ||
+    Boolean(filterExtractEnd.trim())
 
   const reviewOn = (active?.review_mode ?? 'off') === 'on'
 
@@ -909,6 +1029,151 @@ function DatasetsInner() {
       return next
     })
   }
+
+  const openMemberDetail = useCallback(
+    (member: DatasetAsset) => {
+      if (!active) return
+      setDetailMember(member)
+      setParams(
+        (prev) => {
+          const n = new URLSearchParams(prev)
+          n.set('dataset', active.id)
+          n.set('asset', member.asset_id)
+          return n
+        },
+        { replace: true },
+      )
+    },
+    [active, setParams],
+  )
+
+  const closeMemberDetail = useCallback(() => {
+    setDetailMember(null)
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev)
+        n.delete('asset')
+        return n
+      },
+      { replace: true },
+    )
+  }, [setParams])
+
+  /** URL ?asset= → 打开只读详情；不在当前页则 focus 拉回含该图的一页 */
+  useEffect(() => {
+    if (!active || !assetParam) {
+      setDetailMember(null)
+      return
+    }
+    const local = members.find((m) => m.asset_id === assetParam)
+    if (local) {
+      setDetailMember(local)
+      return
+    }
+    if (is('members') || loading) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const qs = new URLSearchParams()
+        qs.set('limit', String(MEMBER_PAGE_SIZE))
+        qs.set('offset', '0')
+        qs.set('focus_asset_id', assetParam)
+        const page = await api<DatasetAssetsPage>(
+          `/v1/datasets/${active.id}/assets?${qs}`,
+        )
+        if (cancelled) return
+        const hit = page.items.find((m) => m.asset_id === assetParam)
+        if (!hit) {
+          setDetailMember(null)
+          appToast.error('该图片不在本数据集或无权查看')
+          setParams(
+            (prev) => {
+              const n = new URLSearchParams(prev)
+              n.delete('asset')
+              return n
+            },
+            { replace: true },
+          )
+          return
+        }
+        setDetailMember(hit)
+        setMembers(page.items)
+        setMembersTotal(page.total)
+        setMembersPage(Math.floor((page.offset ?? 0) / MEMBER_PAGE_SIZE))
+        if (page.status_counts) setStatusCounts(page.status_counts)
+        if (page.class_counts) setClassCounts(page.class_counts)
+      } catch (err) {
+        logError('dataset_member_detail_resolve_failed', err, {
+          datasetId: active.id,
+          assetId: assetParam,
+        })
+        if (!cancelled) {
+          appToast.error(formatError(err))
+          setDetailMember(null)
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [active, assetParam, members, is, loading, setParams])
+
+  const detailIndex = detailMember
+    ? members.findIndex((m) => m.asset_id === detailMember.asset_id)
+    : -1
+  const canDetailPrev =
+    detailIndex > 0 || (detailIndex === 0 && membersPage > 0)
+  const canDetailNext =
+    (detailIndex >= 0 && detailIndex < members.length - 1) ||
+    (detailIndex === members.length - 1 &&
+      membersPage + 1 <
+        Math.max(1, Math.ceil(membersTotal / MEMBER_PAGE_SIZE)))
+
+  const goDetailSibling = useCallback(
+    (dir: -1 | 1) => {
+      if (!active || !detailMember) return
+      const idx = members.findIndex((m) => m.asset_id === detailMember.asset_id)
+      const nextIdx = idx + dir
+      if (idx >= 0 && nextIdx >= 0 && nextIdx < members.length) {
+        openMemberDetail(members[nextIdx]!)
+        return
+      }
+      const pageCount = Math.max(1, Math.ceil(membersTotal / MEMBER_PAGE_SIZE))
+      if (dir === 1 && idx === members.length - 1 && membersPage + 1 < pageCount) {
+        void run('members', async () => {
+          try {
+            const page = await loadMembersPage(active.id, membersPage + 1)
+            const first = page.items[0]
+            if (first) openMemberDetail(first)
+          } catch (e) {
+            appToast.error(formatError(e))
+          }
+        })
+        return
+      }
+      if (dir === -1 && idx === 0 && membersPage > 0) {
+        void run('members', async () => {
+          try {
+            const page = await loadMembersPage(active.id, membersPage - 1)
+            const last = page.items[page.items.length - 1]
+            if (last) openMemberDetail(last)
+          } catch (e) {
+            appToast.error(formatError(e))
+          }
+        })
+      }
+    },
+    [
+      active,
+      detailMember,
+      loadMembersPage,
+      members,
+      membersPage,
+      membersTotal,
+      openMemberDetail,
+      run,
+    ],
+  )
 
   const allPageMembersSelected =
     members.length > 0 && members.every((m) => pickedMembers.has(m.asset_id))
@@ -2434,7 +2699,7 @@ function DatasetsInner() {
                         : ''}
                     </h3>
                     <p>
-                      按状态 / AI / 来源 / 分配人筛选；多选后可分配或移出（只删引用）。
+                      单击勾选；右键「详情」可查看标注（可拖动弹框，支持上一张/下一张）。可按状态 / AI / 来源 / 分配人筛选；选某次抽帧后再按时间（或帧号）筛。
                     </p>
                   </div>
                   {pickedMembers.size === 1 ? (
@@ -2569,6 +2834,109 @@ function DatasetsInner() {
                         ))}
                       </select>
                     </label>
+                    {selectedExtractSource &&
+                    selectedExtractSource.kind === 'extract' ? (
+                      <>
+                        <label
+                          title={
+                            extractFilterUsesTime
+                              ? `本任务成员约 ${
+                                  selectedExtractSource.timeMsMin != null
+                                    ? formatTimeMs(
+                                        selectedExtractSource.timeMsMin,
+                                      )
+                                    : '—'
+                                }–${
+                                  selectedExtractSource.timeMsMax != null
+                                    ? formatTimeMs(
+                                        selectedExtractSource.timeMsMax,
+                                      )
+                                    : '—'
+                                }（按源视频 fps 换算）`
+                              : `本任务帧号约 ${
+                                  selectedExtractSource.frameIndexMin ?? '—'
+                                }–${
+                                  selectedExtractSource.frameIndexMax ?? '—'
+                                }（无 fps，按帧号筛选）`
+                          }
+                        >
+                          {extractFilterUsesTime ? '起始(秒)' : '起始帧'}
+                          <input
+                            className="lt-input"
+                            type="number"
+                            min={0}
+                            step={extractFilterUsesTime ? 0.1 : 1}
+                            inputMode="decimal"
+                            placeholder={
+                              extractFilterUsesTime
+                                ? selectedExtractSource.timeMsMin != null
+                                  ? String(
+                                      +(
+                                        selectedExtractSource.timeMsMin / 1000
+                                      ).toFixed(1),
+                                    )
+                                  : '不限'
+                                : selectedExtractSource.frameIndexMin != null
+                                  ? String(selectedExtractSource.frameIndexMin)
+                                  : '不限'
+                            }
+                            value={filterExtractStart}
+                            disabled={is('members')}
+                            onChange={(e) =>
+                              setFilterExtractStart(e.target.value)
+                            }
+                            onBlur={(e) =>
+                              applyMemberFilters({
+                                extractStart: e.target.value,
+                              })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.currentTarget.blur()
+                              }
+                            }}
+                          />
+                        </label>
+                        <label>
+                          {extractFilterUsesTime ? '结束(秒)' : '结束帧'}
+                          <input
+                            className="lt-input"
+                            type="number"
+                            min={0}
+                            step={extractFilterUsesTime ? 0.1 : 1}
+                            inputMode="decimal"
+                            placeholder={
+                              extractFilterUsesTime
+                                ? selectedExtractSource.timeMsMax != null
+                                  ? String(
+                                      +(
+                                        selectedExtractSource.timeMsMax / 1000
+                                      ).toFixed(1),
+                                    )
+                                  : '不限'
+                                : selectedExtractSource.frameIndexMax != null
+                                  ? String(selectedExtractSource.frameIndexMax)
+                                  : '不限'
+                            }
+                            value={filterExtractEnd}
+                            disabled={is('members')}
+                            onChange={(e) =>
+                              setFilterExtractEnd(e.target.value)
+                            }
+                            onBlur={(e) =>
+                              applyMemberFilters({
+                                extractEnd: e.target.value,
+                              })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.currentTarget.blur()
+                              }
+                            }}
+                          />
+                        </label>
+                      </>
+                    ) : null}
                     {hasMemberFilters ? (
                       <button
                         type="button"
@@ -2581,6 +2949,8 @@ function DatasetsInner() {
                             annStatus: 'all',
                             assist: 'all',
                             classId: '',
+                            extractStart: '',
+                            extractEnd: '',
                           })
                         }
                       >
@@ -2795,7 +3165,7 @@ function DatasetsInner() {
                             className={`lt-ds-pic${on ? ' selected' : ''}`}
                             title={`${m.filename} · ${who} · ${stLabel}${
                               m.has_assist_suggestion ? ' · 有建议' : ''
-                            }${m.assist_accepted ? ' · 曾接受' : ''}`}
+                            }${m.assist_accepted ? ' · 曾接受' : ''} · 右键查看详情`}
                             onClick={() => toggleMember(m.asset_id)}
                             onContextMenu={(e) => {
                               e.preventDefault()
@@ -2810,7 +3180,7 @@ function DatasetsInner() {
                                   8,
                                   Math.min(
                                     e.clientY,
-                                    window.innerHeight - 88 - 8,
+                                    window.innerHeight - 120 - 8,
                                   ),
                                 ),
                               })
@@ -2861,6 +3231,26 @@ function DatasetsInner() {
           ) : null}
         </section>
       )}
+      {active ? (
+        <DatasetMemberDetailModal
+          open={Boolean(assetParam && detailMember)}
+          datasetId={active.id}
+          member={detailMember}
+          classes={active.classes ?? []}
+          canPrev={canDetailPrev}
+          canNext={canDetailNext}
+          onPrev={() => goDetailSibling(-1)}
+          onNext={() => goDetailSibling(1)}
+          annotateTo={pp(
+            `/annotate?dataset=${active.id}&asset=${detailMember?.asset_id ?? ''}${
+              filterAssignee
+                ? `&assignee=${encodeURIComponent(filterAssignee)}`
+                : ''
+            }`,
+          )}
+          onClose={closeMemberDetail}
+        />
+      ) : null}
       {memberMenu && active ? (
         <div
           className="lt-context-menu"
@@ -2868,6 +3258,16 @@ function DatasetsInner() {
           onContextMenu={(e) => e.preventDefault()}
           onClick={(e) => e.stopPropagation()}
         >
+          <button
+            type="button"
+            onClick={() => {
+              const target = memberMenu.member
+              setMemberMenu(null)
+              openMemberDetail(target)
+            }}
+          >
+            详情
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -2886,7 +3286,7 @@ function DatasetsInner() {
               )
             }}
           >
-            标注
+            在标注台打开
           </button>
           {canWrite ? (
             <button

@@ -359,6 +359,12 @@ export type MemberSource =
       stride: number | null
       intervalMs: number | null
       frameCount: number
+      /** 源视频 fps；缺则无法用时间换算帧号 */
+      videoFps?: number | null
+      frameIndexMin?: number | null
+      frameIndexMax?: number | null
+      timeMsMin?: number | null
+      timeMsMax?: number | null
     }
   | { kind: 'upload'; imageCount: number }
   | { kind: 'ingest'; imageCount: number }

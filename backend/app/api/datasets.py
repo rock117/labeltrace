@@ -1172,6 +1172,8 @@ def list_members(
     extract_job_id: Annotated[UUID | None, Query()] = None,
     import_id: Annotated[UUID | None, Query()] = None,
     class_id: Annotated[UUID | None, Query()] = None,
+    frame_index_min: Annotated[int | None, Query(ge=0)] = None,
+    frame_index_max: Annotated[int | None, Query(ge=0)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
     focus_asset_id: Annotated[UUID | None, Query()] = None,
@@ -1180,6 +1182,8 @@ def list_members(
 
     assignee: 省略=全部；`unassigned`=未分配；否则为 users.id。
     source_kind / extract_job_id / import_id：按素材来源筛选（显式字段，不猜测）。
+    frame_index_min / frame_index_max：按 Asset.frame_index 闭区间筛选（宜配合
+    extract_job_id；无 frame_index 的成员不命中）。
     assist: suggestion=当前有未处理建议；accepted=曾接受过 AI。
     ann_status=ready_empty：就绪且 shapes.items 为空（无目标）。
     ann_status=todo_annotate：仅未处理（无工作标注）；rejected：status=rejected。
@@ -1202,7 +1206,10 @@ def list_members(
     elif assignee:
         q = q.where(DatasetAsset.assignee_user_id == assignee)
 
-    need_asset_join = bool(source_kind or extract_job_id or import_id)
+    need_frame_range = frame_index_min is not None or frame_index_max is not None
+    need_asset_join = bool(
+        source_kind or extract_job_id or import_id or need_frame_range
+    )
     if need_asset_join:
         q = q.join(Asset, Asset.id == DatasetAsset.asset_id)
         if extract_job_id is not None:
@@ -1222,6 +1229,12 @@ def list_members(
                 q = q.where(Asset.import_id == import_id)
         elif import_id is not None:
             q = q.where(Asset.origin == "import", Asset.import_id == import_id)
+        if need_frame_range:
+            q = q.where(Asset.frame_index.is_not(None))
+            if frame_index_min is not None:
+                q = q.where(Asset.frame_index >= frame_index_min)
+            if frame_index_max is not None:
+                q = q.where(Asset.frame_index <= frame_index_max)
 
     rows = list(db.scalars(q).all())
     asset_ids = [r.asset_id for r in rows]

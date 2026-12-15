@@ -54,6 +54,16 @@ def build_member_sources(db: Session, dataset_id: UUID) -> list[dict[str, Any]]:
     for ej_id, frames in extract_groups.items():
         job = db.get(FrameExtractJob, ej_id)
         video = db.get(Asset, job.video_asset_id) if job else None
+        idxs = [f.frame_index for f in frames if f.frame_index is not None]
+        frame_min = min(idxs) if idxs else None
+        frame_max = max(idxs) if idxs else None
+        fps = float(video.fps) if video and video.fps and video.fps > 0 else None
+        time_ms_min = (
+            int(frame_min / fps * 1000) if fps is not None and frame_min is not None else None
+        )
+        time_ms_max = (
+            int(frame_max / fps * 1000) if fps is not None and frame_max is not None else None
+        )
         sources.append(
             {
                 "kind": "extract",
@@ -64,6 +74,11 @@ def build_member_sources(db: Session, dataset_id: UUID) -> list[dict[str, Any]]:
                 "stride": job.stride if job else None,
                 "intervalMs": job.interval_ms if job else None,
                 "frameCount": len(frames),
+                "videoFps": fps,
+                "frameIndexMin": frame_min,
+                "frameIndexMax": frame_max,
+                "timeMsMin": time_ms_min,
+                "timeMsMax": time_ms_max,
             }
         )
     if upload_images:
