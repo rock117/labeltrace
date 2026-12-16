@@ -1530,10 +1530,10 @@ function DatasetsInner() {
                 <button
                   type="button"
                   className="lt-btn"
-                  title="对本集成员跑检测建议，无需进入标注台"
+                  title="对本集成员跑检测预测，无需进入标注台"
                   onClick={() => setBatchOpen(true)}
                 >
-                  批量预标…
+                  批量预测…
                 </button>
               ) : null}
               <Link to={pp(`/versions?dataset=${active.id}`)} className="lt-btn">
@@ -1553,7 +1553,7 @@ function DatasetsInner() {
           classNames={projectClasses
             .filter((c) => enabledIds.includes(c.id))
             .map((c) => c.name)}
-          resultHint="可在本页图片列表查看「有建议」筛选，或打开标注台采纳。"
+          resultHint="可在本页图片列表查看「有预测」筛选，或打开标注台采纳。"
           onSucceeded={async () => {
             try {
               await loadMembersPage(active.id, membersPage)
@@ -1943,7 +1943,7 @@ function DatasetsInner() {
                 color: 'var(--lt-fg-muted)',
               }}
             >
-              点数字进入图片页并套用对应筛选。AI 两档：当前有建议 / 曾接受过建议。
+              点数字进入图片页并套用对应筛选。AI 两档：当前有预测 / 曾接受过预测。
             </p>
             <div className="lt-ds-funnel">
               {(
@@ -1984,7 +1984,7 @@ function DatasetsInner() {
                   },
                   {
                     key: 'suggestion',
-                    label: '有建议',
+                    label: '有预测',
                     value: statusCounts.has_assist_suggestion ?? 0,
                     ann: 'all',
                     assist: 'suggestion',
@@ -2753,7 +2753,7 @@ function DatasetsInner() {
                         }
                       >
                         <option value="all">全部</option>
-                        <option value="suggestion">有建议</option>
+                        <option value="suggestion">有预测</option>
                         <option value="accepted">曾接受</option>
                       </select>
                     </label>
@@ -3164,7 +3164,7 @@ function DatasetsInner() {
                             type="button"
                             className={`lt-ds-pic${on ? ' selected' : ''}`}
                             title={`${m.filename} · ${who} · ${stLabel}${
-                              m.has_assist_suggestion ? ' · 有建议' : ''
+                              m.has_assist_suggestion ? ' · 有预测' : ''
                             }${m.assist_accepted ? ' · 曾接受' : ''} · 右键查看详情`}
                             onClick={() => toggleMember(m.asset_id)}
                             onContextMenu={(e) => {
@@ -3200,7 +3200,7 @@ function DatasetsInner() {
                                   {m.has_assist_suggestion ? (
                                     <span
                                       className="lt-ds-pic-ai lt-ds-pic-ai-sug"
-                                      title="有 AI 建议"
+                                      title="有 AI 预测"
                                     />
                                   ) : null}
                                   {m.assist_accepted ? (

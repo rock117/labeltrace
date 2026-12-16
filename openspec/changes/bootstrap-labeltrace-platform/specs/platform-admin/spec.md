@@ -43,7 +43,7 @@
 
 #### Scenario: 运维配置不是推理冷启动兜底
 - **WHEN** 后台模型目录某 kind 无任何启用项（或无默认项且请求未带 modelId），即使 ASSIST_* / assist_config 已配置默认权重
-- **THEN** 建议/点选/批量预标 MUST 返回可读错误，要求先在「模型管理」添加并启用模型；MUST NOT 静默用 ENV/库内默认 id 加载
+- **THEN** 预测/点选/批量预测 MUST 返回可读错误，要求先在「模型管理」添加并启用模型；MUST NOT 静默用 ENV/库内默认 id 加载
 
 ### Requirement: 远程 HTTP 与外部 Runner 分列
 平台超管在「模型管理」添加/编辑时 MUST 将 **远程 HTTP** 与 **外部 Runner** 作为不同入口（分段控件可见），不得把 Runner 路径字段塞进「仅远程 HTTP」表单。

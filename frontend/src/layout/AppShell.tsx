@@ -444,7 +444,7 @@ export function AppShell() {
               className={({ isActive }) =>
                 isActive ? 'lt-nav-item active' : 'lt-nav-item'
               }
-              title="抽帧、入库、导入导出、预标等异步任务（横切全流程）"
+              title="抽帧、入库、导入导出、批量预测等异步任务（横切全流程）"
             >
               后台任务
             </NavLink>

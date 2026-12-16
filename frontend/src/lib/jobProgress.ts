@@ -7,7 +7,7 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return null
 }
 
-/** 批量预标：数据集名 + 已完成张数 / 总数。 */
+/** 批量预测：数据集名 + 已完成张数 / 总数。 */
 export function batchProgressDetail(job: ProjectJob): string | null {
   if (job.job_type !== 'assist_batch') return null
   const r = asRecord(job.result)

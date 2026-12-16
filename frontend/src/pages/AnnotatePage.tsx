@@ -219,7 +219,7 @@ function AnnotateInner() {
   const [assistSuggestion, setAssistSuggestion] =
     useState<AssistSuggestion | null>(null)
   const [assistFlags, setAssistFlags] = useState<Record<string, boolean>>({})
-  /** 右侧：标注（类/shapes）| 建议（AI） */
+  /** 右侧：标注（类/shapes）| 预测（AI，对标 Label Studio predictions） */
   const [sidePanelTab, setSidePanelTab] = useState<'annotate' | 'assist'>(
     'annotate',
   )
@@ -2189,9 +2189,9 @@ function AnnotateInner() {
         setAssistFlags((f) => ({ ...f, [asset.id]: true }))
         setSidePanelTab('assist')
         await appAlert({
-          title: '本图建议完成',
+          title: '本图预测完成',
           description: sug.items.length
-            ? `检测到 ${sug.items.length} 条建议，可在右侧「建议」面板查看与采纳。`
+            ? `检测到 ${sug.items.length} 条预测，可在右侧「预测」面板查看与采纳。`
             : '未检测到目标。',
           confirmLabel: '知道了',
         })
@@ -2240,7 +2240,7 @@ function AnnotateInner() {
     if (indices == null && items.every((it) => it.type === 'classification')) {
       pick = items.length > 0 ? [0] : []
     }
-    // 无 classId 的建议交给后端按当前词表解析 labelHint（本页 classes 可能未刷新）
+    // 无 classId 的预测交给后端按当前词表解析 labelHint（本页 classes 可能未刷新）
     void run('assist-accept', async () => {
       try {
         const aid = asset.id
@@ -2273,7 +2273,7 @@ function AnnotateInner() {
           return next
         })
         await reloadAssist()
-        appToast.success('已采纳建议')
+        appToast.success('已采纳预测')
       } catch (e) {
         logError('assist_accept_failed', e, {
           datasetId: dataset.id,
@@ -3144,7 +3144,7 @@ function AnnotateInner() {
                           background: '#c2410c',
                           color: '#fff',
                         }}
-                        title="有 AI 建议"
+                        title="有 AI 预测"
                       >
                         AI
                       </span>
@@ -3298,7 +3298,7 @@ function AnnotateInner() {
               className={`lt-annotate-side-tab${sidePanelTab === 'assist' ? ' active' : ''}`}
               onClick={() => setSidePanelTab('assist')}
             >
-              建议
+              预测
               {(assistSuggestion?.items?.length ?? 0) > 0 ? (
                 <span className="lt-annotate-side-tab-badge">
                   {assistSuggestion!.items.length}
@@ -3602,7 +3602,7 @@ function AnnotateInner() {
               <div className="lt-ann-section">
                 {(assistSuggestion?.items?.length ?? 0) > 0 ? (
                   <>
-                    <h3>AI 建议（{assistSuggestion!.items.length}）</h3>
+                    <h3>AI 预测（{assistSuggestion!.items.length}）</h3>
                     <p
                       style={{
                         margin: '0 0 6px',
@@ -3610,7 +3610,7 @@ function AnnotateInner() {
                         color: 'var(--lt-fg-subtle)',
                       }}
                     >
-                      画布虚线为建议；Space 全接受 · Esc 全拒绝；分类全接受仅取 Top-1；类别须已在词表中，否则请先创建或拒绝
+                      画布虚线为预测（Predictions）；Space 全接受 · Esc 全拒绝；分类全接受仅取 Top-1；类别须已在词表中，否则请先创建或拒绝
                     </p>
                     <div
                       style={{ display: 'flex', gap: 6, marginBottom: 8 }}
@@ -3689,7 +3689,7 @@ function AnnotateInner() {
                   </>
                 ) : (
                   <>
-                    <h3>AI 建议</h3>
+                    <h3>AI 预测</h3>
                     <p
                       style={{
                         margin: '0 0 10px',
@@ -3698,7 +3698,7 @@ function AnnotateInner() {
                       }}
                     >
                       {editLocked
-                        ? '只读模式下不可跑建议'
+                        ? '只读模式下不可跑预测'
                         : '对本图检测，或左侧点选工具（S）在目标上点击。结果出现在此，不与类别列表抢视线。'}
                     </p>
                     {!editLocked ? (
@@ -3844,7 +3844,7 @@ function AnnotateInner() {
                             }
                             onClick={runSuggestImage}
                           >
-                            {is('assist-image') ? '建议中…' : '本图建议'}
+                            {is('assist-image') ? '预测中…' : '本图预测'}
                           </button>
                           <button
                             type="button"
@@ -3852,7 +3852,7 @@ function AnnotateInner() {
                             disabled={!detectModelId}
                             onClick={() => setBatchOpen(true)}
                           >
-                            批量预标…
+                            批量预测…
                           </button>
                         </div>
                       </div>
@@ -3878,7 +3878,7 @@ function AnnotateInner() {
         onModelIdChange={setDetectModelId}
         prompt={groundingPrompt}
         onPromptChange={setGroundingPrompt}
-        resultHint="可在缩略图上查看建议标记并打开「建议」面板采纳。"
+        resultHint="可在缩略图上查看预测标记并打开「预测」面板采纳。"
         onSucceeded={async () => {
           const dsId = dataset.id
           const ids = members.map((m) => m.asset_id)

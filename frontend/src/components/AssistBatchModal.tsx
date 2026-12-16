@@ -23,10 +23,10 @@ type Props = {
   projectId: string
   /** 用于开放词汇默认 prompt（类名按 A . B 拼接） */
   classNames?: string[]
-  /** 与标注台建议面板共用模型时传入 */
+  /** 与标注台预测面板共用模型时传入 */
   modelId?: string
   onModelIdChange?: (id: string) => void
-  /** 与标注台建议面板共用提示词时传入 */
+  /** 与标注台预测面板共用提示词时传入 */
   prompt?: string
   onPromptChange?: (prompt: string) => void
   /** 完成后弹窗补充说明 */
@@ -44,7 +44,7 @@ export function AssistBatchModal({
   onModelIdChange,
   prompt: promptProp,
   onPromptChange,
-  resultHint = '可在标注台打开成员，查看建议并采纳。',
+  resultHint = '可在标注台打开成员，查看预测并采纳。',
   onSucceeded,
 }: Props) {
   const { is, run } = useActionPending()
@@ -151,7 +151,7 @@ export function AssistBatchModal({
           prompt: detectIsGrounding ? prompt : null,
         })
         onClose()
-        appToast.success(`已入队批量预标 ${r.assetCount} 张，完成后将弹窗提醒`)
+        appToast.success(`已入队批量预测 ${r.assetCount} 张，完成后将弹窗提醒`)
         const token = ++pollTokenRef.current
         void (async () => {
           type JobPoll = {
@@ -179,20 +179,20 @@ export function AssistBatchModal({
               const failed = Number(job.result?.failed ?? 0)
               const total = Number(job.result?.total ?? r.assetCount)
               await appAlert({
-                title: '批量预标完成',
+                title: '批量预测完成',
                 description: `成功 ${done} 张，失败 ${failed} 张，共 ${total} 张。${resultHint}`,
                 confirmLabel: '知道了',
               })
               if (token === pollTokenRef.current) await onSucceeded?.()
             } else if (job.status === 'cancelled') {
               await appAlert({
-                title: '批量预标已取消',
+                title: '批量预测已取消',
                 description: '任务未跑完即被取消。',
                 confirmLabel: '知道了',
               })
             } else {
               await appAlert({
-                title: '批量预标失败',
+                title: '批量预测失败',
                 description:
                   job.error_message ||
                   '任务失败或超时，请到「后台任务」页查看详情。',
@@ -214,16 +214,16 @@ export function AssistBatchModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="批量预标">
+    <Modal open={open} onClose={onClose} title="批量预测">
       <p style={{ marginTop: 0, fontSize: 13, color: 'var(--lt-fg-muted)' }}>
         {batchScope === 'all'
-          ? '对数据集全部成员跑检测建议（已有标注的也会写入建议层，需再接受才进工作区）。'
-          : '对尚无标注记录的成员跑检测建议。'}
+          ? '对数据集全部成员跑检测预测（已有标注的也会写入预测层，需再接受才进工作区）。'
+          : '对尚无标注记录的成员跑检测预测。'}
         {resultHint ? ` ${resultHint}` : ''}
       </p>
       <div style={{ marginBottom: 10, fontSize: 13 }}>
         <div style={{ marginBottom: 4 }}>范围</div>
-        <div className="lt-seg" role="group" aria-label="批量预标范围">
+        <div className="lt-seg" role="group" aria-label="批量预测范围">
           <button
             type="button"
             className={
@@ -307,7 +307,7 @@ export function AssistBatchModal({
       </label>
       <div style={{ marginBottom: 12, fontSize: 13 }}>
         <div style={{ marginBottom: 4 }}>张数</div>
-        <div className="lt-seg" role="group" aria-label="批量预标张数">
+        <div className="lt-seg" role="group" aria-label="批量预测张数">
           <button
             type="button"
             className={

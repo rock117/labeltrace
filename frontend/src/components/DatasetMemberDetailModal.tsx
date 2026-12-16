@@ -256,7 +256,7 @@ export function DatasetMemberDetailModal({
                 }
                 title={
                   member.assist_accepted
-                    ? '曾接受 AI 建议写入工作区标注'
+                    ? '曾接受 AI 预测写入工作区标注'
                     : hasAnn
                       ? '工作区标注非 AI 采纳路径（含手绘/导入等）'
                       : '尚无工作区标注'

@@ -10,7 +10,7 @@ const JOB_TYPE_LABELS: Record<string, string> = {
   yolo_export: 'YOLO 导出',
   model_train: '模型训练',
   model_infer: '模型推测',
-  assist_batch: '批量预标',
+  assist_batch: '批量预测',
   assist_preset_install: '官方模型下载',
   video_classify_sample: '视频分类采样',
   echo: '回声（测试）',
@@ -124,7 +124,7 @@ export function extractDatasetLabel(job: ProjectJob): {
   return { name, id }
 }
 
-/** 列表用：仅批量预标展示数据集名，其它类型为空。 */
+/** 列表用：仅批量预测展示数据集名，其它类型为空。 */
 export function jobDatasetName(job: ProjectJob): string | null {
   if (job.job_type !== 'assist_batch') return null
   return extractDatasetLabel(job).name

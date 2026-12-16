@@ -1,6 +1,6 @@
 # AI 辅助推理 Provider
 
-标注台「本图建议 / 智能点选 / 批量预标」的推理后端可插拔。产品上按**模型**选择后端，不按「全站唯一开关」锁死。
+标注台「本图预测 / 智能点选 / 批量预测」的推理后端可插拔（产品用语对标 Label Studio Predictions）。产品上按**模型**选择后端，不按「全站唯一开关」锁死。
 
 相关接口契约：[Assist-HTTP-JSON接口](./Assist-HTTP-JSON接口.md)。  
 训练 / 推测同模式：[训练与推测Provider](./训练与推测Provider.md)。  
@@ -66,12 +66,12 @@ OpenSpec：`openspec/changes/assist-inference-provider/`。
 
 - 数据集成员校验、BlobStore 读图、关闭 DB 后再推理
 - 类名映射到数据集词表；采纳进工作区 shapes
-- 建议须显式接受；失败不得冒充「无目标 ready」
+- 预测须显式接受；失败不得冒充「无目标 ready」
 
 ## 产品里怎么切换
 
 1. 超管 → **模型管理** → **添加模型** → **远程 HTTP** 或 **外部 Runner**（编辑时亦可切「本机权重 / 远程 HTTP / 外部 Runner」）。
-2. 启用后，标注台建议 Tab / 批量弹窗下拉会出现该项；远程标 **· 远程**，Runner 在列表「来源」为 **外部 Runner**。
+2. 启用后，标注台预测 Tab / 批量弹窗下拉会出现该项；远程标 **· 远程**，Runner 在列表「来源」为 **外部 Runner**。
 3. 用户选哪条模型，就走该行的 Provider；本地 / 远程 / Runner 可同时在目录里启用。
 
 ## 扩展一家新远程
@@ -82,4 +82,4 @@ OpenSpec：`openspec/changes/assist-inference-provider/`。
 
 ## 与本地 Detector 的关系
 
-`AssistDetector` / `AssistSegmentor` 仍是 **local 内部** 的引擎抽象。外部集成不要在 Facade 里 `isinstance` 具体 YOLO 类；经 Provider 出口统一为建议结构。
+`AssistDetector` / `AssistSegmentor` 仍是 **local 内部** 的引擎抽象。外部集成不要在 Facade 里 `isinstance` 具体 YOLO 类；经 Provider 出口统一为预测结构。

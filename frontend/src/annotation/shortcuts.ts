@@ -213,14 +213,14 @@ export const FIXED_SHORTCUTS: FixedShortcutDef[] = [
     label: '平移画布',
     group: 'view',
     display: 'Space / 中键拖动',
-    hint: '有 AI 建议时 Space = 全接受',
+    hint: '有 AI 预测时 Space = 全接受',
   },
   {
     id: 'fixed.cancel',
     label: '取消绘制 / 取消选中',
     group: 'view',
     display: 'Esc',
-    hint: '有 AI 建议时 Esc = 全拒绝',
+    hint: '有 AI 预测时 Esc = 全拒绝',
   },
   {
     id: 'fixed.finish',

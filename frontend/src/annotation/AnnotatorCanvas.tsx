@@ -102,7 +102,7 @@ type Props = {
   brushWidth?: number
   /** 笔刷：绘制 / 擦除（擦碰到的 stroke） */
   brushMode?: 'paint' | 'erase'
-  /** AI 建议叠层（虚线，不可编辑） */
+  /** AI 预测叠层（虚线，不可编辑；对标 Label Studio predictions） */
   assistItems?: AssistOverlayItem[]
   /** 智能点选：点击发正点 */
   assistClickMode?: boolean
