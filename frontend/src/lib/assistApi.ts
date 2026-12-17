@@ -126,10 +126,24 @@ export async function rejectAssist(
   )
 }
 
+/** 与数据集图片列表筛选对齐（scope=filtered） */
+export type AssistBatchMemberFilter = {
+  mine?: boolean
+  assignee?: string
+  annStatus?: string
+  assist?: string
+  sourceKind?: string
+  extractJobId?: string
+  importId?: string
+  classId?: string
+  frameIndexMin?: number
+  frameIndexMax?: number
+}
+
 export async function startAssistBatch(
   datasetId: string,
   body: {
-    scope: 'unlabeled' | 'all' | 'assets'
+    scope: 'unlabeled' | 'all' | 'assets' | 'filtered'
     assetIds?: string[]
     conf?: number
     iou?: number
@@ -137,8 +151,10 @@ export async function startAssistBatch(
     maxAssets?: number | null
     modelId?: string | null
     prompt?: string | null
+    filter?: AssistBatchMemberFilter | null
   },
 ) {
+  const f = body.filter
   return api<{ jobId: string; assetCount: number; status: string }>(
     `/v1/datasets/${datasetId}/assist/batch`,
     {
@@ -151,6 +167,21 @@ export async function startAssistBatch(
         ...(body.maxAssets != null ? { maxAssets: body.maxAssets } : {}),
         modelId: body.modelId || undefined,
         prompt: body.prompt?.trim() || undefined,
+        ...(body.scope === 'filtered' && f
+          ? {
+              mine: f.mine || undefined,
+              assignee: f.assignee || undefined,
+              annStatus:
+                f.annStatus && f.annStatus !== 'all' ? f.annStatus : undefined,
+              assist: f.assist && f.assist !== 'all' ? f.assist : undefined,
+              sourceKind: f.sourceKind || undefined,
+              extractJobId: f.extractJobId || undefined,
+              importId: f.importId || undefined,
+              classId: f.classId || undefined,
+              frameIndexMin: f.frameIndexMin,
+              frameIndexMax: f.frameIndexMax,
+            }
+          : {}),
       }),
     },
   )

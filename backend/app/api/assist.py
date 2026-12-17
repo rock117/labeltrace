@@ -32,6 +32,11 @@ from app.services.assist import (
     run_suggest_image,
 )
 from app.services.assist_catalog import KINDS, list_enabled
+from app.services.assignment import must_list_mine_only
+from app.services.dataset_member_filter import (
+    MemberListFilter,
+    resolve_member_asset_ids,
+)
 from pathlib import Path
 
 router = APIRouter(tags=["assist"])
@@ -137,7 +142,15 @@ class SuggestClickIn(BaseModel):
 
 
 class BatchIn(BaseModel):
-    scope: Literal["unlabeled", "all", "assets"] = "unlabeled"
+    """批量自动标注入队。
+
+    scope:
+    - unlabeled / all：全集（纯 annotator 强制只含分给自己的）
+    - assets：显式 assetIds（勾选）
+    - filtered：与成员列表同一套筛选字段（AND）；须由产品显式选择，不静默跟 UI
+    """
+
+    scope: Literal["unlabeled", "all", "assets", "filtered"] = "unlabeled"
     asset_ids: list[UUID] | None = Field(None, alias="assetIds")
     conf: float = Field(0.25, ge=0.01, le=1.0)
     iou: float = Field(0.45, ge=0.01, le=1.0)
@@ -145,6 +158,29 @@ class BatchIn(BaseModel):
     max_assets: int | None = Field(None, alias="maxAssets", ge=1, le=MAX_BATCH)
     model_id: str | None = Field(None, alias="modelId")
     prompt: str | None = None
+    # scope=filtered 时与 GET …/assets 对齐
+    mine: bool = False
+    assignee: str | None = None
+    ann_status: Literal[
+        "all",
+        "none",
+        "in_review",
+        "rejected",
+        "ready",
+        "submitted",
+        "ready_empty",
+        "todo_annotate",
+        "draft",
+    ] = Field("all", alias="annStatus")
+    assist: Literal["all", "suggestion", "accepted"] = "all"
+    source_kind: Literal["upload", "ingest", "import", "extract"] | None = Field(
+        None, alias="sourceKind"
+    )
+    extract_job_id: UUID | None = Field(None, alias="extractJobId")
+    import_id: UUID | None = Field(None, alias="importId")
+    class_id: UUID | None = Field(None, alias="classId")
+    frame_index_min: int | None = Field(None, alias="frameIndexMin", ge=0)
+    frame_index_max: int | None = Field(None, alias="frameIndexMax", ge=0)
 
     model_config = {"populate_by_name": True}
 
@@ -261,6 +297,10 @@ def create_batch(
     if ds is None:
         raise NotFoundError("数据集不存在")
     _require_write(db, ds, user)
+    m = get_membership(db, ds.project_id, user.id)
+    if m is None:
+        raise ForbiddenError("不是项目成员")
+    force_mine = must_list_mine_only(m)
     asset_ids: list[UUID]
     if body.scope == "assets":
         raw = body.asset_ids or []
@@ -268,25 +308,51 @@ def create_batch(
             raise ValidationAppError("assets 范围需要 assetIds")
         asset_ids = list(raw)
         for aid in asset_ids:
-            if db.get(DatasetAsset, (dataset_id, aid)) is None:
+            row = db.get(DatasetAsset, (dataset_id, aid))
+            if row is None:
                 raise ValidationAppError("存在不属于本数据集的 assetId")
+            if force_mine and row.assignee_user_id != user.id:
+                raise ValidationAppError("所选含未分配给自己的成员")
+    elif body.scope == "filtered":
+        asset_ids = resolve_member_asset_ids(
+            db,
+            dataset_id,
+            user_id=user.id,
+            membership=m,
+            filt=MemberListFilter(
+                mine=body.mine or force_mine,
+                assignee=None if force_mine else body.assignee,
+                ann_status=body.ann_status,
+                assist=body.assist,
+                source_kind=body.source_kind,
+                extract_job_id=body.extract_job_id,
+                import_id=body.import_id,
+                class_id=body.class_id,
+                frame_index_min=body.frame_index_min,
+                frame_index_max=body.frame_index_max,
+            ),
+        )
     else:
-        members = list(
-            db.scalars(
-                select(DatasetAsset.asset_id).where(
-                    DatasetAsset.dataset_id == dataset_id
-                )
-            ).all()
+        # unlabeled / all：与成员列表可见范围一致（纯 annotator 只含自己的）
+        members = resolve_member_asset_ids(
+            db,
+            dataset_id,
+            user_id=user.id,
+            membership=m,
+            filt=MemberListFilter(mine=force_mine),
         )
         if body.scope == "all":
             asset_ids = list(members)
+        elif not members:
+            asset_ids = []
         else:
             # unlabeled：无 annotation 行即未处理
             has_ann = {
                 r
                 for r in db.scalars(
                     select(Annotation.asset_id).where(
-                        Annotation.dataset_id == dataset_id
+                        Annotation.dataset_id == dataset_id,
+                        Annotation.asset_id.in_(members),
                     )
                 ).all()
             }
@@ -294,7 +360,7 @@ def create_batch(
     if body.max_assets is not None:
         asset_ids = asset_ids[: body.max_assets]
     if not asset_ids:
-        raise ValidationAppError("没有可预标的素材")
+        raise ValidationAppError("没有可自动标注的素材")
     if body.model_id:
         from app.services.assist_catalog import resolve_assist_weight
 
@@ -317,7 +383,7 @@ def create_batch(
         },
         project_id=ds.project_id,
         created_by=user.id,
-        name=f"批量预标 · {ds.name}",
+        name=f"批量自动标注 · {ds.name}",
     )
     # 列表接口不带 payload，写入 result 便于排队态也能看到数据集名与总数
     job.result = {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useProjectPath } from '../hooks/useProjectPath'
 import type { BrowseRootState } from '../layout/AppShell'
@@ -82,6 +82,7 @@ import { DatasetMemberDetailModal } from '../components/DatasetMemberDetailModal
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { Modal } from '../components/Modal'
 import { AssistBatchModal } from '../components/AssistBatchModal'
+import type { AssistBatchMemberFilter } from '../lib/assistApi'
 import { RequireProject } from '../components/RequireProject'
 import { ServerIngestPanel } from '../components/ServerIngestPanel'
 import { ServerSourceRoots } from '../components/ServerSourceRoots'
@@ -316,6 +317,99 @@ function DatasetsInner() {
       sources,
     ],
   )
+
+  /** 批量自动标注「当前筛选」：与图片列表同一套参数。 */
+  const batchMemberFilter = useMemo((): AssistBatchMemberFilter => {
+    const qs = buildMembersQuery(0)
+    const out: AssistBatchMemberFilter = {}
+    const assignee = qs.get('assignee')
+    if (assignee) out.assignee = assignee
+    const annStatus = qs.get('ann_status')
+    if (annStatus) out.annStatus = annStatus
+    const assist = qs.get('assist')
+    if (assist) out.assist = assist
+    const classId = qs.get('class_id')
+    if (classId) out.classId = classId
+    const sourceKind = qs.get('source_kind')
+    if (sourceKind) out.sourceKind = sourceKind
+    const extractJobId = qs.get('extract_job_id')
+    if (extractJobId) out.extractJobId = extractJobId
+    const importId = qs.get('import_id')
+    if (importId) out.importId = importId
+    const fmin = qs.get('frame_index_min')
+    if (fmin != null && fmin !== '') out.frameIndexMin = Number(fmin)
+    const fmax = qs.get('frame_index_max')
+    if (fmax != null && fmax !== '') out.frameIndexMax = Number(fmax)
+    return out
+  }, [buildMembersQuery])
+
+  const batchMemberFilterSummary = useMemo(() => {
+    const parts: string[] = []
+    if (filterAnnStatus && filterAnnStatus !== 'all') {
+      const labels: Record<string, string> = {
+        none: '未标注',
+        todo_annotate: '未处理',
+        in_review: '待审',
+        rejected: '驳回待改',
+        ready: '就绪',
+        ready_empty: '无目标',
+      }
+      parts.push(`状态=${labels[filterAnnStatus] || filterAnnStatus}`)
+    }
+    if (filterAssist === 'suggestion') parts.push('有自动标注')
+    if (filterAssist === 'accepted') parts.push('曾接受')
+    if (filterAssignee === 'unassigned') parts.push('未分配')
+    else if (filterAssignee) {
+      const u =
+        writableMembers.find((w) => w.user_id === filterAssignee)?.username ||
+        filterAssignee
+      parts.push(`分配人=${u}`)
+    }
+    if (filterClassId) {
+      const c = projectClasses.find((x) => x.id === filterClassId)
+      parts.push(`类别=${c?.name || filterClassId}`)
+    }
+    if (filterSource.startsWith('extract:')) {
+      const jobId = filterSource.slice('extract:'.length)
+      const meta = sources.find(
+        (s) => s.kind === 'extract' && s.extractJobId === jobId,
+      )
+      const extractLabel =
+        meta && meta.kind === 'extract'
+          ? meta.videoName || jobId.slice(0, 8)
+          : jobId.slice(0, 8)
+      parts.push(`抽帧=${extractLabel}`)
+      if (filterExtractStart.trim() || filterExtractEnd.trim()) {
+        const unit =
+          meta && meta.kind === 'extract' && meta.videoFps && meta.videoFps > 0
+            ? '秒'
+            : '帧'
+        parts.push(
+          `范围 ${filterExtractStart.trim() || '…'}–${filterExtractEnd.trim() || '…'}${unit}`,
+        )
+      }
+    } else if (filterSource.startsWith('import:')) {
+      parts.push('来源=导入')
+    } else if (filterSource) {
+      parts.push(`来源=${filterSource}`)
+    }
+    if (parts.length === 0) {
+      return `当前列表条件（共约 ${membersTotal} 张，未额外筛选）`
+    }
+    return `${parts.join(' · ')}（约 ${membersTotal} 张）`
+  }, [
+    filterAnnStatus,
+    filterAssist,
+    filterAssignee,
+    filterClassId,
+    filterExtractEnd,
+    filterExtractStart,
+    filterSource,
+    membersTotal,
+    projectClasses,
+    sources,
+    writableMembers,
+  ])
 
   const loadMembersPage = useCallback(
     async (
@@ -1530,10 +1624,10 @@ function DatasetsInner() {
                 <button
                   type="button"
                   className="lt-btn"
-                  title="对本集成员跑检测预测，无需进入标注台"
+                  title="对本集成员跑检测自动标注，无需进入标注台"
                   onClick={() => setBatchOpen(true)}
                 >
-                  批量预测…
+                  批量自动标注…
                 </button>
               ) : null}
               <Link to={pp(`/versions?dataset=${active.id}`)} className="lt-btn">
@@ -1553,7 +1647,10 @@ function DatasetsInner() {
           classNames={projectClasses
             .filter((c) => enabledIds.includes(c.id))
             .map((c) => c.name)}
-          resultHint="可在本页图片列表查看「有预测」筛选，或打开标注台采纳。"
+          memberFilter={batchMemberFilter}
+          memberFilterSummary={batchMemberFilterSummary}
+          selectedAssetIds={[...pickedMembers]}
+          resultHint="可在本页图片列表查看「有自动标注」筛选，或打开标注台采纳。"
           onSucceeded={async () => {
             try {
               await loadMembersPage(active.id, membersPage)
@@ -1943,7 +2040,7 @@ function DatasetsInner() {
                 color: 'var(--lt-fg-muted)',
               }}
             >
-              点数字进入图片页并套用对应筛选。AI 两档：当前有预测 / 曾接受过预测。
+              点数字进入图片页并套用对应筛选。AI 两档：当前有自动标注 / 曾接受过自动标注。
             </p>
             <div className="lt-ds-funnel">
               {(
@@ -1984,7 +2081,7 @@ function DatasetsInner() {
                   },
                   {
                     key: 'suggestion',
-                    label: '有预测',
+                    label: '有自动标注',
                     value: statusCounts.has_assist_suggestion ?? 0,
                     ann: 'all',
                     assist: 'suggestion',
@@ -2001,7 +2098,7 @@ function DatasetsInner() {
                 <button
                   key={item.key}
                   type="button"
-                  className="lt-ds-funnel-item"
+                  className={`lt-ds-funnel-item lt-ds-funnel-item--${item.key}`}
                   onClick={() =>
                     jumpToMembersFilter({
                       annStatus: item.ann,
@@ -2753,7 +2850,7 @@ function DatasetsInner() {
                         }
                       >
                         <option value="all">全部</option>
-                        <option value="suggestion">有预测</option>
+                        <option value="suggestion">有自动标注</option>
                         <option value="accepted">曾接受</option>
                       </select>
                     </label>
@@ -3164,7 +3261,7 @@ function DatasetsInner() {
                             type="button"
                             className={`lt-ds-pic${on ? ' selected' : ''}`}
                             title={`${m.filename} · ${who} · ${stLabel}${
-                              m.has_assist_suggestion ? ' · 有预测' : ''
+                              m.has_assist_suggestion ? ' · 有自动标注' : ''
                             }${m.assist_accepted ? ' · 曾接受' : ''} · 右键查看详情`}
                             onClick={() => toggleMember(m.asset_id)}
                             onContextMenu={(e) => {
@@ -3200,7 +3297,7 @@ function DatasetsInner() {
                                   {m.has_assist_suggestion ? (
                                     <span
                                       className="lt-ds-pic-ai lt-ds-pic-ai-sug"
-                                      title="有 AI 预测"
+                                      title="有自动标注待采纳"
                                     />
                                   ) : null}
                                   {m.assist_accepted ? (

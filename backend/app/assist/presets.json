@@ -489,7 +489,7 @@
     "provider": "IDEA-Research",
     "xal_type": "grounding_dino",
     "runnable": true,
-    "description": "开放词汇检测：本图建议须文本提示（可用数据集类名默认拼接）。",
+    "description": "开放词汇检测：本图自动标注须文本提示（可用数据集类名默认拼接）。",
     "files": [
       {
         "filename": "groundingdino_swinb_cogcoor_quant.onnx",
@@ -505,7 +505,7 @@
     "provider": "IDEA-Research",
     "xal_type": "grounding_dino",
     "runnable": true,
-    "description": "开放词汇检测：本图建议须文本提示（可用数据集类名默认拼接）。",
+    "description": "开放词汇检测：本图自动标注须文本提示（可用数据集类名默认拼接）。",
     "files": [
       {
         "filename": "groundingdino_swint_ogc_quant.onnx",

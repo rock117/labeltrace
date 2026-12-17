@@ -626,10 +626,112 @@
   font: inherit;
   cursor: pointer;
   text-align: left;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+/* 与缩略图状态角标语义对齐的淡底色（light/dark 均用 color-mix） */
+.lt-ds-funnel-item--all {
+  background: color-mix(in srgb, #64748b 12%, var(--lt-bg-muted));
+  border-color: color-mix(in srgb, #64748b 28%, var(--lt-border));
+}
+
+.lt-ds-funnel-item--none {
+  background: color-mix(in srgb, #475569 14%, var(--lt-bg-muted));
+  border-color: color-mix(in srgb, #475569 32%, var(--lt-border));
+}
+
+.lt-ds-funnel-item--none .lt-ds-funnel-value {
+  color: #334155;
+}
+
+:root[data-theme='dark'] .lt-ds-funnel-item--none .lt-ds-funnel-value {
+  color: #cbd5e1;
+}
+
+.lt-ds-funnel-item--in_review {
+  background: color-mix(in srgb, #b45309 14%, var(--lt-bg-muted));
+  border-color: color-mix(in srgb, #b45309 36%, var(--lt-border));
+}
+
+.lt-ds-funnel-item--in_review .lt-ds-funnel-value {
+  color: #9a3412;
+}
+
+:root[data-theme='dark'] .lt-ds-funnel-item--in_review .lt-ds-funnel-value {
+  color: #fdba74;
+}
+
+.lt-ds-funnel-item--rejected {
+  background: color-mix(in srgb, #b91c1c 12%, var(--lt-bg-muted));
+  border-color: color-mix(in srgb, #b91c1c 34%, var(--lt-border));
+}
+
+.lt-ds-funnel-item--rejected .lt-ds-funnel-value {
+  color: #991b1b;
+}
+
+:root[data-theme='dark'] .lt-ds-funnel-item--rejected .lt-ds-funnel-value {
+  color: #fca5a5;
+}
+
+.lt-ds-funnel-item--ready {
+  background: color-mix(in srgb, #0f766e 14%, var(--lt-bg-muted));
+  border-color: color-mix(in srgb, #0f766e 36%, var(--lt-border));
+}
+
+.lt-ds-funnel-item--ready .lt-ds-funnel-value {
+  color: #0f766e;
+}
+
+:root[data-theme='dark'] .lt-ds-funnel-item--ready .lt-ds-funnel-value {
+  color: #5eead4;
+}
+
+.lt-ds-funnel-item--ready_empty {
+  background: color-mix(in srgb, #2563eb 12%, var(--lt-bg-muted));
+  border-color: color-mix(in srgb, #2563eb 34%, var(--lt-border));
+}
+
+.lt-ds-funnel-item--ready_empty .lt-ds-funnel-value {
+  color: #1d4ed8;
+}
+
+:root[data-theme='dark'] .lt-ds-funnel-item--ready_empty .lt-ds-funnel-value {
+  color: #93c5fd;
+}
+
+.lt-ds-funnel-item--suggestion {
+  background: color-mix(in srgb, #0d9488 16%, var(--lt-bg-muted));
+  border-color: color-mix(in srgb, #0d9488 40%, var(--lt-border));
+}
+
+.lt-ds-funnel-item--suggestion .lt-ds-funnel-value {
+  color: #0f766e;
+}
+
+:root[data-theme='dark'] .lt-ds-funnel-item--suggestion .lt-ds-funnel-value {
+  color: #2dd4bf;
+}
+
+.lt-ds-funnel-item--accepted {
+  background: color-mix(in srgb, #0f766e 8%, var(--lt-bg-muted));
+  border-color: color-mix(in srgb, #0f766e 42%, var(--lt-border));
+  border-style: dashed;
+}
+
+.lt-ds-funnel-item--accepted .lt-ds-funnel-value {
+  color: #115e59;
+}
+
+:root[data-theme='dark'] .lt-ds-funnel-item--accepted .lt-ds-funnel-value {
+  color: #99f6e4;
 }
 
 .lt-ds-funnel-item:hover {
   border-color: var(--lt-accent);
+  border-style: solid;
 }
 
 .lt-ds-funnel-value {

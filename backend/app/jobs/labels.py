@@ -10,7 +10,7 @@ JOB_TYPE_LABELS: dict[str, str] = {
     "yolo_export": "YOLO 导出",
     "model_train": "模型训练",
     "model_infer": "模型推测",
-    "assist_batch": "批量预标",
+    "assist_batch": "批量自动标注",
     "assist_preset_install": "官方模型下载",
     "video_classify_sample": "视频分类采样",
     "echo": "回声（测试）",

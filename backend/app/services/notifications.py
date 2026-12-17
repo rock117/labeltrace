@@ -26,7 +26,7 @@ def notify_job_terminal(db: Session, job: Job) -> None:
         title = f"{label}已完成"
         body = "后台任务已成功结束。"
         if isinstance(job.result, dict) and job.result:
-            # 批量预标等：附简要统计
+            # 批量自动标注等：附简要统计
             parts = []
             for k in ("done", "failed", "total", "imageCount"):
                 if k in job.result:

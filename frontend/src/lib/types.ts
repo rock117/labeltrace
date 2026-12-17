@@ -299,9 +299,9 @@ export type DatasetAsset = {
   reject_reason?: string | null
   assignee_user_id?: string | null
   assignee_username?: string | null
-  /** 当前有未处理 AI 预测（Label Studio predictions） */
+  /** 当前有未处理自动标注结果 */
   has_assist_suggestion?: boolean
-  /** 曾接受过至少一条 AI 预测 */
+  /** 曾接受过至少一条自动标注 */
   assist_accepted?: boolean
   /** 最近一次接受 AI 时的模型显示名；仅 assist_accepted 时有意义 */
   assist_model_name?: string | null

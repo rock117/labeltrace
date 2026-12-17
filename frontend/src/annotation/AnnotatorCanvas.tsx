@@ -102,7 +102,7 @@ type Props = {
   brushWidth?: number
   /** 笔刷：绘制 / 擦除（擦碰到的 stroke） */
   brushMode?: 'paint' | 'erase'
-  /** AI 预测叠层（虚线，不可编辑；对标 Label Studio predictions） */
+  /** AI 自动标注叠层（虚线，不可编辑） */
   assistItems?: AssistOverlayItem[]
   /** 智能点选：点击发正点 */
   assistClickMode?: boolean
@@ -178,6 +178,8 @@ export function AnnotatorCanvas({
   const [kptDraft, setKptDraft] = useState<
     Array<{ x: number; y: number; v: 0 | 1 | 2 }>
   >([])
+  /** 末点到鼠标的橡皮筋（同多边形） */
+  const [kptCursor, setKptCursor] = useState<[number, number] | null>(null)
   const [brushDraft, setBrushDraft] = useState<[number, number][] | null>(null)
   /** 多边形/关键点：当前正在编辑的顶点下标 */
   const [editPoint, setEditPoint] = useState<{

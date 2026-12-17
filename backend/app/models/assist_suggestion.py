@@ -1,4 +1,4 @@
-"""标注台 AI 辅助建议（未采纳前不进工作区标注）。"""
+"""标注台自动标注结果（未采纳前不进工作区标注）。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
-    "标注台 AI 辅助建议：本图/点选/批量预标产物，显式接受后才写入 annotations。"
+    "标注台自动标注：本图/点选/批量自动标注产物，显式接受后才写入 annotations。"
     "主键：id。"
     "索引：dataset_id、asset_id、job_id、source；"
     "部分唯一索引 uq_assist_suggestions_dataset_asset(dataset_id, asset_id) WHERE is_deleted = 0。"
@@ -68,7 +68,7 @@ class AssistSuggestion(SoftDeleteMixin, Base):
         JSONB,
         nullable=False,
         default=list,
-        comment="建议项列表：type/bbox|points/score/labelHint/classId?",
+        comment="自动标注项列表：type/bbox|points/score/labelHint/classId?",
     )
     model_id: Mapped[str] = mapped_column(
         String(128),

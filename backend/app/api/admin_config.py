@@ -265,7 +265,7 @@ class AssistConfigOut(BaseModel):
 _JOBS_CONCURRENCY_META: list[tuple[str, str, str]] = [
     (
         "assist_batch_max_running",
-        "批量预标同时运行上限",
+        "批量自动标注同时运行上限",
         f"assist_batch；默认 {DEFAULT_MAX_RUNNING}；达上限后新任务保持排队（pending）",
     ),
     (
@@ -296,7 +296,7 @@ def _jobs_section(db: Session) -> ConfigSectionOut:
         title="任务与日志",
         description=(
             "后台任务队列与日志级别。"
-            "批量预标 / 训练可分别限制同时 running 数；超出的任务保持 pending（排队），"
+            "批量自动标注 / 训练可分别限制同时 running 数；超出的任务保持 pending（排队），"
             "有空位后再开始，不新增状态。"
         ),
         fields=[
