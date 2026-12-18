@@ -292,6 +292,8 @@ export function AnnotatorCanvas({
     setPolyDraft([])
     setPolyCursor(null)
     setHoverClose(false)
+    setKptDraft([])
+    setKptCursor(null)
     setBrushDraft(null)
     setDrawingRect(null)
     setDraftRect(null)
@@ -346,11 +348,13 @@ export function AnnotatorCanvas({
       },
     ])
     setKptDraft([])
+    setKptCursor(null)
     onSelect(shapesRef.current.length)
   }
 
   const cancelKeypoint = () => {
     setKptDraft([])
+    setKptCursor(null)
   }
 
   useEffect(() => {
@@ -525,7 +529,10 @@ export function AnnotatorCanvas({
 
   useEffect(() => {
     if (activeTool !== 'obb') setObbDraft(null)
-    if (activeTool !== 'keypoint') setKptDraft([])
+    if (activeTool !== 'keypoint') {
+      setKptDraft([])
+      setKptCursor(null)
+    }
     if (activeTool !== 'polygon') {
       setPolyDraft([])
       setPolyCursor(null)
@@ -725,6 +732,9 @@ export function AnnotatorCanvas({
 
     if (activeTool === 'polygon' && polyDraft.length > 0) {
       setPolyCursor([ix, iy])
+    }
+    if (activeTool === 'keypoint' && kptDraft.length > 0) {
+      setKptCursor([ix, iy])
     }
     if (drawingRect) {
       setDraftRect([drawingRect.x, drawingRect.y, ix, iy])
@@ -1493,17 +1503,18 @@ export function AnnotatorCanvas({
 
             {kptDraft.length > 0 ? (
               <>
-                {kptDraft.length > 1 ? (
-                  <Line
-                    points={kptDraft.flatMap((p) => [p.x, p.y])}
-                    stroke={activeColor}
-                    strokeWidth={strokeScreen(1.5)}
-                    strokeScaleEnabled={false}
-                    dash={[6 / viewScale, 4 / viewScale]}
-                    listening={false}
-                    opacity={0.55}
-                  />
-                ) : null}
+                <Line
+                  points={[
+                    ...kptDraft.flatMap((p) => [p.x, p.y]),
+                    ...(kptCursor ? [kptCursor[0], kptCursor[1]] : []),
+                  ]}
+                  stroke={activeColor}
+                  strokeWidth={strokeScreen(1.5)}
+                  strokeScaleEnabled={false}
+                  dash={[6 / viewScale, 4 / viewScale]}
+                  listening={false}
+                  opacity={0.55}
+                />
                 {kptDraft.map((p, i) => (
                   <Fragment key={`kd-${i}`}>
                     <Circle
