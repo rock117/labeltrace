@@ -243,6 +243,18 @@ def test_import_creates_hidden_assets_and_dedup() -> None:
             headers=_h("imp-owner"),
         ).json()
         assert ann["status"] == "ready"
+        found_import = False
+        for m in mem:
+            one = client.get(
+                f"/api/v1/datasets/{dataset_id}/assets/{m['asset_id']}/annotation",
+                headers=_h("imp-owner"),
+            ).json()
+            items = (one.get("shapes") or {}).get("items") or []
+            if items:
+                assert all(it.get("origin") == "import" for it in items)
+                assert one.get("annotated_at")
+                found_import = True
+        assert found_import
 
         # 血缘含 importId
         lin = client.get(
@@ -499,17 +511,18 @@ def test_import_classify_profile() -> None:
             ).json()
             by_file[m["filename"]] = ann
 
-        assert by_file["a.png"]["shapes"]["items"] == [
-            {"type": "classification", "classId": name_to_id["ok"]}
-        ]
-        assert by_file["b.png"]["shapes"]["items"] == [
-            {"type": "classification", "classId": name_to_id["defect"]}
-        ]
-        multi_ids = {
-            it["classId"] for it in by_file["c.png"]["shapes"]["items"]
+        def _cls_ids(ann: dict) -> list[str]:
+            items = ann["shapes"]["items"]
+            assert all(it.get("type") == "classification" for it in items)
+            assert all(it.get("origin") == "import" for it in items)
+            return [it["classId"] for it in items]
+
+        assert _cls_ids(by_file["a.png"]) == [name_to_id["ok"]]
+        assert _cls_ids(by_file["b.png"]) == [name_to_id["defect"]]
+        assert set(_cls_ids(by_file["c.png"])) == {
+            name_to_id["ok"],
+            name_to_id["defect"],
         }
-        assert multi_ids == {name_to_id["ok"], name_to_id["defect"]}
         assert by_file["d.png"]["shapes"]["items"] == []
-        assert by_file["e.png"]["shapes"]["items"] == [
-            {"type": "classification", "classId": name_to_id["ok"]}
-        ]
+        assert _cls_ids(by_file["e.png"]) == [name_to_id["ok"]]
+        assert by_file["a.png"].get("annotated_at")

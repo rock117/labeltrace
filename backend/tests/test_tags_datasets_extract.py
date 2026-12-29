@@ -124,7 +124,7 @@ def test_tags_and_extract_into_dataset_then_delete_guard(tmp_path: Path) -> None
             headers=_h("d1"),
         )
         assert flat_libs.status_code == 200
-        assert any(x["id"] == fid for x in flat_libs.json())
+        assert any(x["id"] == fid for x in page_items(flat_libs))
 
         vid = client.post(
             f"/api/v1/libraries/{fid}/assets",

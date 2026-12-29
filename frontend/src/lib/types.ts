@@ -213,6 +213,10 @@ export type Tag = {
   created_at?: string | null
   /** 库可见素材挂载数 */
   asset_count?: number
+  /** 未删除数据集挂载数 */
+  dataset_count?: number
+  /** 未删除模型挂载数 */
+  model_count?: number
 }
 
 /** 项目级素材搜索 / 按标签筛选返回的库可见素材摘要 */
@@ -239,6 +243,7 @@ export type Dataset = {
   id: string
   project_id: string
   name: string
+  tags: Pick<Tag, 'id' | 'name'>[]
   classes: DatasetClass[]
   enabled_annotation_types: string[]
   created_at?: string | null
@@ -301,9 +306,9 @@ export type DatasetAsset = {
   assignee_username?: string | null
   /** 当前有未处理自动标注结果 */
   has_assist_suggestion?: boolean
-  /** 曾接受过至少一条自动标注 */
-  assist_accepted?: boolean
-  /** 最近一次接受 AI 时的模型显示名；仅 assist_accepted 时有意义 */
+  /** 当前工作区几何含 origin=assist */
+  has_assist_shapes?: boolean
+  /** 当前 assist 几何上的模型显示名 */
   assist_model_name?: string | null
   /** 本页叠加预览（服务端从标注抽取） */
   preview_shapes?: DatasetPreviewShape[]
@@ -323,7 +328,7 @@ export type DatasetMemberStatusCounts = {
   ready_empty?: number
   todo_annotate?: number
   has_assist_suggestion?: number
-  assist_accepted?: number
+  has_assist_shapes?: number
 }
 
 export type DatasetAssetsPage = {
@@ -396,6 +401,10 @@ export type Annotation = {
   rejected_at?: string | null
   rejected_by?: string | null
   reject_reason?: string | null
+  annotated_at?: string | null
+  annotated_by?: string | null
+  approved_at?: string | null
+  approved_by?: string | null
   updated_by: string
   updated_at: string | null
 }
@@ -472,6 +481,13 @@ export type VersionManifestEntry = {
   annotationStatus?: string
   parentVideoId?: string | null
   frameIndex?: number | null
+  annotatedAt?: string | null
+  annotatedBy?: string | null
+  approvedAt?: string | null
+  approvedBy?: string | null
+  rejectedAt?: string | null
+  rejectedBy?: string | null
+  rejectReason?: string | null
 }
 
 export type VersionManifest = {
@@ -528,6 +544,7 @@ export type MlModel = {
   created_by: string
   created_at: string
   files: MlModelFile[]
+  tags: { id: string; name: string }[]
 }
 
 export type MlModelsPage = {

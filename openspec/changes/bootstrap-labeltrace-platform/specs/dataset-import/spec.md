@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: 导入 YOLO 数据集包
-系统 SHALL 以 **zip** 形式接受 YOLO 数据包（multipart 上传；含图像、labels 与 `data.yaml`；`classify` 为 ImageFolder 目录布局），并创建或填充目标数据集的成员划分与工作标注。导入前产品 UI MUST **强制用户显式选择**任务类型之一：`detect`（`rect`）、`segment`（`polygon`）、`obb`、`pose`（`keypoint`）、`classify`（`classification`）；未选不得开始上传。API MUST 携带 `profile`；缺省 MUST 拒绝（4xx）。任务类型决定 label 行如何解析；解析任一标签行失败（列数/数值/类别下标不符等）时 MUST **立即失败**整次导入（后台任务 status=failed，带可读错误），MUST NOT 跳过坏行或截断多列冒充其它几何继续成功。类别按 `data.yaml` 的 `names` 顺序处理：项目词表中已有同名类别则复用其 id，否则在项目词表中新建；空目标集按该顺序**替换**启用列表，非空目标集则**合并**启用（保留原有启用类）；不删除词表中未被本次启用的其它类别。检测类任务的标注行数字下标映射为对应类别的 `classId`；`classify` 按类目录名映射（可与导出时的安全化目录名对齐）。导入成功后目标数据集的 `enabled_annotation_types` MUST 至少包含该任务类型对应类型。支持导入到**新建数据集**或**已有数据集**（含非空）：非空时 MUST **追加**成员（内容哈希去重；已是成员则更新划分与工作标注）；类别 MUST 合并启用（不撤掉集内原有启用类）；标注类型 MUST 至少并入本次任务类型。导入为异步后台任务，完成后可查询状态与 stats（含所用任务类型）。笔刷 `mask` 本阶段不进入导入任务类型。
+系统 SHALL 以 **zip** 形式接受 YOLO 数据包（multipart 上传；含图像、labels 与 `data.yaml`；`classify` 为 ImageFolder 目录布局），并创建或填充目标数据集的成员划分与工作标注。导入前产品 UI MUST **强制用户显式选择**任务类型之一：`detect`（`rect`）、`segment`（`polygon`）、`obb`、`pose`（`keypoint`）、`classify`（`classification`）；未选不得开始上传。API MUST 携带 `profile`；缺省 MUST 拒绝（4xx）。任务类型决定 label 行如何解析；解析任一标签行失败（列数/数值/类别下标不符等）时 MUST **立即失败**整次导入（后台任务 status=failed，带可读错误），MUST NOT 跳过坏行或截断多列冒充其它几何继续成功。类别按 `data.yaml` 的 `names` 顺序处理：项目词表中已有同名类别则复用其 id，否则在项目词表中新建；空目标集按该顺序**替换**启用列表，非空目标集则**合并**启用（保留原有启用类）；不删除词表中未被本次启用的其它类别。检测类任务的标注行数字下标映射为对应类别的 `classId`；`classify` 按类目录名映射（可与导出时的安全化目录名对齐）。导入成功后目标数据集的 `enabled_annotation_types` MUST 至少包含该任务类型对应类型。导入写入的每条工作区几何 MUST 标为 `origin=import`，并写入标注时间；直接就绪时 MUST 同时写入通过时间。支持导入到**新建数据集**或**已有数据集**（含非空）：非空时 MUST **追加**成员（内容哈希去重；已是成员则更新划分与工作标注）；类别 MUST 合并启用（不撤掉集内原有启用类）；标注类型 MUST 至少并入本次任务类型。导入为异步后台任务，完成后可查询状态与 stats（含所用任务类型）。笔刷 `mask` 本阶段不进入导入任务类型。
 
 约定结构（与对应导出任务类型一致）：根目录 `data.yaml`；
 
@@ -34,7 +34,7 @@
 
 #### Scenario: 导入新建数据集
 - **WHEN** 用户显式选择 `detect` 任务类型并上传合法 YOLO zip、指定新建数据集名称
-- **THEN** 系统创建数据集，按包内类别名复用或新建项目类别并按该顺序启用，将包内图像与标签变为数据集成员及对应标注（标注 status=submitted，几何 `classId` 为对应项目类别），并启用 `rect`
+- **THEN** 系统创建数据集，按包内类别名复用或新建项目类别并按该顺序启用，将包内图像与标签变为数据集成员及对应标注（标注 status=submitted，几何 `classId` 为对应项目类别，每条 `origin=import`，并有标注时间），并启用 `rect`
 
 #### Scenario: 按 segment 任务类型导入多边形
 - **WHEN** 用户以 `segment` 任务类型上传含多边形 label 的合法 YOLO zip

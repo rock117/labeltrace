@@ -66,7 +66,11 @@ class Annotation(SoftDeleteMixin, Base):
         JSONB,
         nullable=False,
         default=dict,
-        comment="标注体：format + items[]，item 含 type / classId / bbox",
+        comment=(
+            "标注体：format + items[]；item 含 type / classId / 几何，"
+            "以及稳定 id 与 origin（manual|assist|import）；"
+            "origin=assist 时含 assistModelId / assistModelName 快照"
+        ),
     )
     status: Mapped[str] = mapped_column(
         String(32),
@@ -82,24 +86,48 @@ class Annotation(SoftDeleteMixin, Base):
         DateTime(timezone=True),
         nullable=True,
         comment=(
-            "最近一次驳回时间；status=rejected 时非空；"
-            "交审/就绪/通过时清空；非主键/外键"
+            "最近一次驳回时间；驳回时写入；"
+            "再交审/通过后仍保留最近一次，当前是否待改只看 status；非主键/外键"
         ),
     )
     rejected_by: Mapped[str | None] = mapped_column(
         String(128),
         nullable=True,
         comment=(
-            "最近一次驳回人，存 users.id 字符串；与 rejected_at 同清同写；无外键"
+            "最近一次驳回人，存 users.id 字符串；与 rejected_at 同写；"
+            "再交审/通过后仍保留；无外键"
         ),
     )
     reject_reason: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
         comment=(
-            "最近一次驳回原因（可空）；status=rejected 时可选填写；"
-            "交审/就绪/通过时清空；非主键/外键"
+            "最近一次驳回原因（可空）；驳回时可选填写；"
+            "再交审/通过后仍保留最近一次；非主键/外键"
         ),
+    )
+    annotated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="最近一次交审或提交时间；缺则空，不得用 updated_at 顶替；非主键/外键",
+    )
+    annotated_by: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+        comment="最近一次交审或提交人，存 users.id 字符串；与 annotated_at 同写；无外键",
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment=(
+            "最近一次变为 ready 的时间；审核通过或关审核/负责人免自审提交时写入；"
+            "交审进待审时不改；非主键/外键"
+        ),
+    )
+    approved_by: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+        comment="最近一次审核通过或直接就绪的操作人，存 users.id 字符串；与 approved_at 同写；无外键",
     )
     updated_by: Mapped[str] = mapped_column(
         String(128), nullable=False, comment="最后修改人，存 users.id 字符串，无外键"

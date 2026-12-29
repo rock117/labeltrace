@@ -44,13 +44,24 @@ export type ClassificationShape = {
   classId: string
 }
 
-export type AnnotationShape =
+export type ShapeOrigin = 'manual' | 'assist' | 'import'
+
+export type ShapeProvenance = {
+  id?: string
+  origin?: ShapeOrigin
+  assistModelId?: string | null
+  assistModelName?: string | null
+}
+
+export type AnnotationShape = (
   | RectShape
   | PolygonShape
   | ObbShape
   | KeypointShape
   | MaskShape
   | ClassificationShape
+) &
+  ShapeProvenance
 
 export type AnnotationShapesPayload = {
   format: 'xyxy_abs' | 'image_abs'
@@ -95,6 +106,42 @@ function asXy(raw: unknown): [number, number] | null {
   return [x, y]
 }
 
+function readProvenance(o: Record<string, unknown>): ShapeProvenance {
+  const out: ShapeProvenance = {}
+  if (typeof o.id === 'string' && o.id.trim()) out.id = o.id.trim()
+  if (o.origin === 'manual' || o.origin === 'assist' || o.origin === 'import') {
+    out.origin = o.origin
+  }
+  if (typeof o.assistModelId === 'string' && o.assistModelId.trim()) {
+    out.assistModelId = o.assistModelId.trim()
+  } else if (o.assistModelId === null) {
+    out.assistModelId = null
+  }
+  if (typeof o.assistModelName === 'string' && o.assistModelName.trim()) {
+    out.assistModelName = o.assistModelName.trim()
+  } else if (o.assistModelName === null) {
+    out.assistModelName = null
+  }
+  return out
+}
+
+function withProvenance<T extends AnnotationShape>(
+  shape: T,
+  o: Record<string, unknown>,
+): T {
+  return { ...shape, ...readProvenance(o) }
+}
+
+/** 粘贴/新画：去掉稳定 id 与来源，保存时由服务端记为人工。 */
+export function asNewManualShape(s: AnnotationShape): AnnotationShape {
+  const next = cloneShape(s)
+  delete next.id
+  delete next.origin
+  delete next.assistModelId
+  delete next.assistModelName
+  return next
+}
+
 export function parseAnnotationItems(raw: unknown): AnnotationShape[] {
   if (!Array.isArray(raw)) return []
   const out: AnnotationShape[] = []
@@ -109,11 +156,16 @@ export function parseAnnotationItems(raw: unknown): AnnotationShape[] {
       if (!Array.isArray(bbox) || bbox.length < 4) continue
       const b = bbox.map(num)
       if (b.some((v) => v == null)) continue
-      out.push({
-        type: 'rect',
-        classId,
-        bbox: [b[0]!, b[1]!, b[2]!, b[3]!],
-      })
+      out.push(
+        withProvenance(
+          {
+            type: 'rect',
+            classId,
+            bbox: [b[0]!, b[1]!, b[2]!, b[3]!],
+          },
+          o,
+        ),
+      )
       continue
     }
     if (type === 'polygon') {
@@ -124,7 +176,9 @@ export function parseAnnotationItems(raw: unknown): AnnotationShape[] {
         if (!xy) break
         points.push(xy)
       }
-      if (points.length >= 3) out.push({ type: 'polygon', classId, points })
+      if (points.length >= 3) {
+        out.push(withProvenance({ type: 'polygon', classId, points }, o))
+      }
       continue
     }
     if (type === 'obb') {
@@ -144,7 +198,9 @@ export function parseAnnotationItems(raw: unknown): AnnotationShape[] {
       ) {
         continue
       }
-      out.push({ type: 'obb', classId, cx, cy, w, h, angle })
+      out.push(
+        withProvenance({ type: 'obb', classId, cx, cy, w, h, angle }, o),
+      )
       continue
     }
     if (type === 'keypoint') {
@@ -164,7 +220,9 @@ export function parseAnnotationItems(raw: unknown): AnnotationShape[] {
           if (xy) points.push({ x: xy[0], y: xy[1] })
         }
       }
-      if (points.length >= 1) out.push({ type: 'keypoint', classId, points })
+      if (points.length >= 1) {
+        out.push(withProvenance({ type: 'keypoint', classId, points }, o))
+      }
       continue
     }
     if (type === 'mask') {
@@ -182,11 +240,13 @@ export function parseAnnotationItems(raw: unknown): AnnotationShape[] {
         const width = num(r.width) ?? 12
         if (points.length >= 1 && width > 0) strokes.push({ points, width })
       }
-      if (strokes.length >= 1) out.push({ type: 'mask', classId, strokes })
+      if (strokes.length >= 1) {
+        out.push(withProvenance({ type: 'mask', classId, strokes }, o))
+      }
       continue
     }
     if (type === 'classification') {
-      out.push({ type: 'classification', classId })
+      out.push(withProvenance({ type: 'classification', classId }, o))
     }
   }
   return out

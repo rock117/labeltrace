@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -35,6 +35,12 @@ from app.services.ann_status import (
     normalize_review_mode,
     promote_batch_target,
 )
+from app.services.annotation_provenance import (
+    apply_approve_timestamps,
+    apply_reject_timestamps,
+    apply_submit_timestamps,
+    merge_put_origins,
+)
 from app.services.assignment import (
     can_annotate_member,
     is_project_owner,
@@ -64,6 +70,10 @@ class AnnotationOut(BaseModel):
     rejected_at: datetime | None = None
     rejected_by: str | None = None
     reject_reason: str | None = None
+    annotated_at: datetime | None = None
+    annotated_by: str | None = None
+    approved_at: datetime | None = None
+    approved_by: str | None = None
     updated_by: str
     updated_at: datetime | None = None
 
@@ -94,15 +104,13 @@ def _out(ann: Annotation) -> AnnotationOut:
         rejected_at=ann.rejected_at,
         rejected_by=ann.rejected_by,
         reject_reason=ann.reject_reason,
+        annotated_at=ann.annotated_at,
+        annotated_by=ann.annotated_by,
+        approved_at=ann.approved_at,
+        approved_by=ann.approved_by,
         updated_by=ann.updated_by,
         updated_at=ann.updated_at,
     )
-
-
-def _clear_reject_meta(ann: Annotation) -> None:
-    ann.rejected_at = None
-    ann.rejected_by = None
-    ann.reject_reason = None
 
 
 def _apply_reject(
@@ -111,14 +119,9 @@ def _apply_reject(
     user_id: str,
     reason: str | None,
 ) -> None:
-    ann.status = STATUS_REJECTED
-    ann.rejected_at = datetime.now(timezone.utc)
-    ann.rejected_by = user_id
-    text = (reason or "").strip() or None
-    if text and len(text) > _REASON_MAX:
-        text = text[:_REASON_MAX]
-    ann.reject_reason = text
-    ann.updated_by = user_id
+    apply_reject_timestamps(
+        ann, user_id=user_id, reason=reason, reason_max=_REASON_MAX
+    )
 
 
 def _resolve_write_status(
@@ -197,7 +200,7 @@ def put_annotation(
     enabled = list(ds.enabled_annotation_types or ["rect"])
     from app.services.project_classes import class_id_set
 
-    shapes = get_registry().validate_shapes(
+    validated = get_registry().validate_shapes(
         body.shapes,
         enabled_types=enabled,
         allowed_class_ids=class_id_set(db, dataset_id),
@@ -209,6 +212,7 @@ def put_annotation(
             Annotation.asset_id == asset_id,
         )
     )
+    shapes = merge_put_origins(ann.shapes if ann is not None else None, validated)
     prev_status = (
         coerce_ann_status(ann.status, rejected_at=ann.rejected_at)
         if ann is not None
@@ -227,8 +231,15 @@ def put_annotation(
         ann.shapes = shapes
         ann.status = status
         ann.updated_by = user.id
-    if status != STATUS_REJECTED:
-        _clear_reject_meta(ann)
+    if status == STATUS_REJECTED:
+        apply_reject_timestamps(
+            ann,
+            user_id=user.id,
+            reason=ann.reject_reason,
+            reason_max=_REASON_MAX,
+        )
+    else:
+        apply_submit_timestamps(ann, status=status, user_id=user.id)
     db.commit()
     db.refresh(ann)
     if status != prev_status:
@@ -326,7 +337,7 @@ def approve_annotation(
     if cur != STATUS_IN_REVIEW and normalize_review_mode(ds.review_mode) == "on":
         raise ValidationAppError("仅待审标注可通过；请先交审")
     ann.status = STATUS_READY
-    _clear_reject_meta(ann)
+    apply_approve_timestamps(ann, user_id=user.id)
     ann.updated_by = user.id
     db.commit()
     db.refresh(ann)
@@ -450,7 +461,7 @@ def submit_rejected_batch(
         # 驳回待改；遗留 draft 亦推进
         if cur == STATUS_REJECTED or ann.status == "draft":
             ann.status = target
-            _clear_reject_meta(ann)
+            apply_submit_timestamps(ann, status=target, user_id=str(user.id))
             ann.updated_by = str(user.id)
             updated += 1
         elif is_ready(ann.status) or cur == STATUS_IN_REVIEW:
@@ -517,7 +528,7 @@ def approve_in_review_batch(
         cur = coerce_ann_status(ann.status, rejected_at=ann.rejected_at)
         if cur == STATUS_IN_REVIEW:
             ann.status = STATUS_READY
-            _clear_reject_meta(ann)
+            apply_approve_timestamps(ann, user_id=user.id)
             ann.updated_by = user.id
             updated += 1
         elif cur == STATUS_READY:

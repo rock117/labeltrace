@@ -255,7 +255,9 @@ def test_reject_to_rejected_with_reason_and_batch() -> None:
             headers=_h("rej-ann"),
         )
         assert got.json()["status"] == "in_review"
-        assert got.json()["reject_reason"] is None
+        # 再交审后仍保留最近一次打回原因；当前待改只看 status
+        assert got.json()["reject_reason"] == "框偏了"
+        assert got.json()["rejected_at"]
 
         # 批量通过
         ap = client.post(

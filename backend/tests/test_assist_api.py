@@ -135,7 +135,8 @@ def test_accept_reject_suggestions() -> None:
             headers=_h(user),
         ).json()
         assert len(ann["shapes"]["items"]) >= 1
-        assert ann["status"] == "draft"
+        assert ann["status"] == "ready"
+        assert ann["shapes"]["items"][0]["origin"] == "assist"
 
         # 再插入建议后拒绝
         db = SessionLocal()
@@ -176,8 +177,8 @@ def test_accept_reject_suggestions() -> None:
         assert got.json() is None
 
 
-def test_accept_demotes_ready_to_draft() -> None:
-    """已就绪成员采纳建议后须降为 draft，避免仍显示就绪却改了框。"""
+def test_accept_keeps_ready_status() -> None:
+    """已就绪成员采纳建议后保留原状态，只更新 shapes 与来源。"""
     user = "assist-demote"
     with TestClient(app) as client:
         ds, asset, cid = _seed_dataset(client, user)
@@ -237,5 +238,6 @@ def test_accept_demotes_ready_to_draft() -> None:
             f"/api/v1/datasets/{ds}/assets/{asset}/annotation",
             headers=_h(user),
         ).json()
-        assert ann["status"] == "draft"
+        assert ann["status"] == "ready"
         assert len(ann["shapes"]["items"]) >= 2
+        assert any(it.get("origin") == "assist" for it in ann["shapes"]["items"])

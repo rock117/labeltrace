@@ -18,6 +18,10 @@ from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
 from app.models.version import DatasetVersion
 from app.services.ann_status import is_ready, normalize_ann_status
+from app.services.annotation_provenance import (
+    freeze_annotation_times,
+    restore_annotation_times,
+)
 from app.services.assignment import default_owner_assignee_id
 from app.services.project_classes import (
     class_id_set,
@@ -176,6 +180,7 @@ def _build_manifest(db: Session, dataset_id: UUID) -> dict[str, Any]:
             entry["extractJobId"] = (
                 str(asset.extract_job_id) if asset.extract_job_id else None
             )
+        entry.update(freeze_annotation_times(ann))
         entries.append(entry)
     return {"entries": entries}
 
@@ -426,23 +431,19 @@ def apply_version_to_workspace(
             as_owner=True,
         )
         if ann is None:
-            db.add(
-                Annotation(
-                    dataset_id=ver.dataset_id,
-                    asset_id=asset_id,
-                    shapes=shapes,
-                    status=target,
-                    updated_by=user_id,
-                )
+            ann = Annotation(
+                dataset_id=ver.dataset_id,
+                asset_id=asset_id,
+                shapes=shapes,
+                status=target,
+                updated_by=user_id,
             )
+            db.add(ann)
         else:
             ann.shapes = shapes
             ann.status = target
             ann.updated_by = user_id
-            ann.rejected_at = None
-            ann.rejected_by = None
-            if hasattr(ann, "reject_reason"):
-                ann.reject_reason = None
+        restore_annotation_times(ann, entry)
 
     db.commit()
     logger.info(

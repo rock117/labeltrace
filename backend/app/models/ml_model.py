@@ -20,7 +20,7 @@ _TABLE = (
     "version_id → dataset_versions.id ON DELETE SET NULL；"
     "training_run_id → training_runs.id ON DELETE SET NULL；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
-    "被 ml_model_files.model_id 引用 ON DELETE RESTRICT。"
+    "被 ml_model_files.model_id、ml_model_tags.model_id 引用 ON DELETE RESTRICT。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 

@@ -7,6 +7,11 @@ import {
   type AnnotationShape,
 } from '../lib/annotationShapes'
 import { memberStatusLabel, normalizeAnnStatus } from '../lib/annStatus'
+import {
+  deriveImageOrigin,
+  formatAnnTime,
+  shapeOriginHint,
+} from '../lib/annotationOrigin'
 import { formatError } from '../hooks/useAsync'
 import { logError } from '../lib/log'
 import type { Annotation, DatasetAsset, DatasetClass } from '../lib/types'
@@ -200,13 +205,11 @@ export function DatasetMemberDetailModal({
     shapes.length > 0 ||
     Boolean(member.annotation_status) ||
     Boolean(member.preview_shapes?.length)
-  const originLabel = member.assist_accepted
-    ? member.assist_model_name
-      ? `自动标注 · ${member.assist_model_name}`
-      : '自动标注'
-    : hasAnn
-      ? '人工标注'
-      : '未标注'
+  const origin = deriveImageOrigin({
+    hasAnnotation: hasAnn,
+    shapes,
+  })
+  const originLabel = origin.label
   const sx = (x: number) => fit.left + (x / natural.w) * fit.w
   const sy = (y: number) => fit.top + (y / natural.h) * fit.h
 
@@ -247,20 +250,8 @@ export function DatasetMemberDetailModal({
             </h2>
             <p className="lt-ds-member-detail-meta">
               <span
-                className={
-                  member.assist_accepted
-                    ? 'lt-ds-member-detail-origin auto'
-                    : hasAnn
-                      ? 'lt-ds-member-detail-origin manual'
-                      : 'lt-ds-member-detail-origin none'
-                }
-                title={
-                  member.assist_accepted
-                    ? '曾接受自动标注写入工作区标注'
-                    : hasAnn
-                      ? '工作区标注非 AI 采纳路径（含手绘/导入等）'
-                      : '尚无工作区标注'
-                }
+                className={`lt-ds-member-detail-origin ${origin.css}`}
+                title="来源只看当前工作区几何 origin；缺字段显示来源未记录"
               >
                 {originLabel}
               </span>
@@ -306,11 +297,18 @@ export function DatasetMemberDetailModal({
           </div>
         </header>
 
-        {rejectReason ? (
+        {rejectReason && status === 'rejected' ? (
           <p className="lt-ds-member-detail-reject" title={rejectReason}>
             驳回原因：{rejectReason}
           </p>
         ) : null}
+        <p className="lt-ds-member-detail-times">
+          标注 {formatAnnTime(annMeta?.annotated_at)}
+          {' · '}
+          通过 {formatAnnTime(annMeta?.approved_at)}
+          {' · '}
+          打回 {formatAnnTime(annMeta?.rejected_at)}
+        </p>
 
         <div className="lt-ds-member-detail-body">
           <div ref={stageRef} className="lt-ds-member-detail-stage">
@@ -465,7 +463,9 @@ export function DatasetMemberDetailModal({
                       />
                       <span className="lt-ds-member-detail-row">
                         <strong>{name}</strong>
-                        <span>{shapeSummary(s)}</span>
+                        <span>
+                          {shapeSummary(s)} · {shapeOriginHint(s)}
+                        </span>
                       </span>
                     </li>
                   )

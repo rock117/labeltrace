@@ -135,7 +135,7 @@ def test_enable_types_and_save_shapes() -> None:
         ok = client.put(
             f"/api/v1/datasets/{did}/assets/{img}/annotation",
             headers=_h("u"),
-            json={"shapes": {"format": "xyxy_abs", "items": items}, "status": "draft"},
+            json={"shapes": {"format": "xyxy_abs", "items": items}, "status": "ready"},
         )
         assert ok.status_code == 200, ok.text
         got = ok.json()["shapes"]["items"]

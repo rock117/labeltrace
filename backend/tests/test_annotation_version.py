@@ -192,7 +192,7 @@ def test_annotation_isolation_publish_and_lineage() -> None:
         )
         assert bad.status_code == 422
 
-        # 项目里改名保留 classId；停用被引用类 409
+        # 项目里改名保留 classId；停用被引用类则跳过该条并保留启用
         renamed = client.patch(
             f"/api/v1/projects/{pid}/classes/{c1}",
             json={"name": "缺陷-A"},
@@ -211,7 +211,21 @@ def test_annotation_isolation_publish_and_lineage() -> None:
             json={"classIds": [c2]},
             headers=_h("admin"),
         )
-        assert blocked.status_code == 409, blocked.text
+        assert blocked.status_code == 200, blocked.text
+        blocked_body = blocked.json()
+        blocked_ids = [c["id"] for c in blocked_body["classes"]]
+        assert c1 in blocked_ids
+        skipped_ids = blocked_body.get("skippedDisableClassIds") or blocked_body.get(
+            "skipped_disable_class_ids"
+        )
+        assert skipped_ids == [c1]
+        restored = client.put(
+            f"/api/v1/datasets/{d1}/classes",
+            json={"classIds": [c1]},
+            headers=_h("admin"),
+        )
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["classes"][0]["id"] == c1
 
         sources = client.get(
             f"/api/v1/datasets/{d1}/member-sources", headers=_h("admin")
@@ -429,7 +443,7 @@ def test_put_classes_keeps_referenced_partial() -> None:
                         }
                     ],
                 },
-                "status": "draft",
+                "status": "ready",
             },
         )
         assert ann.status_code == 200, ann.text

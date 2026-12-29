@@ -12,12 +12,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, SoftDeleteMixin
 
 _TABLE = (
-    "项目级扁平标签，用于跨目录筛选素材。"
+    "项目级扁平标签词表，可同时挂到本项目数据集、素材与项目模型。"
     "主键：id。"
     "索引：project_id；部分唯一索引 uq_tag_project_name(project_id, name) WHERE is_deleted = 0。"
     "关系：project_id → projects.id ON DELETE RESTRICT；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
-    "被 asset_tags.tag_id 引用，ON DELETE RESTRICT。"
+    "被 asset_tags.tag_id、dataset_tags.tag_id、ml_model_tags.tag_id 引用，ON DELETE RESTRICT。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )
 

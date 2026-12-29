@@ -108,7 +108,7 @@ FastAPI（鉴权、领域用例）
 | Membership | 角色集合：`owner` / `annotator` / `viewer`（一人一项目一条记录，可多角色；跨项目独立） |
 | Library | 项目内可嵌套素材库（面向库可见素材；无产品「根目录」；见 change `rename-folder-to-library`） |
 | Asset | 媒体素材；`media_kind`：`image` \| `video` \| `frame`；存储与可见性字段同前；frame 另含 `parent_video_id`、`frame_index` |
-| Tag / AssetTag | 扁平标签 |
+| Tag / AssetTag / DatasetTag | 项目共用扁平词表，素材与数据集分别挂载、计数、筛选；删除先解绑，恢复不重挂 |
 | Dataset | 数据集；按 `DatasetClassRef` 有序启用项目类别；**`enabled_annotation_types`** |
 | ProjectClass | 项目类别词表：稳定 `id` + `name` + 可选 `color` + `created_at` / `created_by`；无顺序、无 YOLO 编号 |
 | DatasetClassRef | 数据集对项目类别的有序启用（`idx`）；标注 `classId` 指向 ProjectClass；YOLO 数字 id 仅按该顺序在导出/导入时编解码 |
@@ -334,6 +334,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | `asset_tag.py` | `asset_tags` |
 | `project_class.py` | `project_classes` |
 | `dataset.py` | `datasets` |
+| `dataset_tag.py` | `dataset_tags` |
 | `dataset_class_ref.py` | `dataset_class_refs` |
 | `dataset_asset.py` | `dataset_assets` |
 | `annotation.py` | `annotations` |
@@ -346,6 +347,7 @@ Docker 需把宿主机素材目录挂进 API 容器，页面填写**容器内路
 | `training_run.py` | `training_runs` |
 | `ml_model.py` | `ml_models` |
 | `ml_model_file.py` | `ml_model_files` |
+| `ml_model_tag.py` | `ml_model_tags` |
 | `inference_run.py` | `inference_runs` |
 | `prediction_item.py` | `prediction_items` |
 | `assist_suggestion.py` | `assist_suggestions` |
@@ -408,8 +410,11 @@ P0 默认：**导入到新建数据集**（实现简单）；导入到已有空�
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET/POST/PATCH/DELETE | `/projects/{projectId}/classes` | 项目词表。同名 409；删除时仍被选用、标注引用或已入版本 → 409 |
+| GET | `/projects/{projectId}/tags` | 标签用量分列 `dataset_count`、`asset_count`、`model_count`；仅统计未删数据集、库可见素材与未删项目模型上的有效关联 |
+| GET / PUT | `/datasets/{datasetId}/tags`、`/assets/{assetId}/tags`、`/models/{modelId}/tags` | 共用词表；`{tag_ids: uuid[]}` 校验后覆盖各自挂载。模型标签写权限仅负责人 |
 | POST | `/projects/{projectId}/datasets` | `{ name, enabledAnnotationTypes?: ["rect"] }`；默认启用当时项目词表的全部类别 |
-| GET | `/datasets/{datasetId}` | 含已启用 `classes: [{id,name,idx,color?}]`（id 为项目类别）、`enabledAnnotationTypes` |
+| GET | `/projects/{projectId}/datasets` | 可重复 `tag_ids` 并集，仅查 `dataset_tags`，返回 `tags: [{id,name}]`；为兼容现有目录消费者保持数组契约 |
+| GET | `/datasets/{datasetId}` | 含 `tags: [{id,name}]`、已启用 `classes: [{id,name,idx,color?}]`（id 为项目类别）、`enabledAnnotationTypes` |
 | PUT | `/datasets/{datasetId}/classes` | `{ classIds: uuid[] }` 按顺序启用词表子集；请求停用但仍被本集标注引用的类别保留启用，响应含 `skippedDisableClassIds` / `skippedDisableNames`；其余按请求应用（200） |
 | PATCH | `/datasets/{datasetId}` | 可改 `name` 和/或 `enabledAnnotationTypes` |
 | PUT | `/datasets/{datasetId}/annotation-types` | `{ enabledAnnotationTypes }` 单独改启用类型（停用仍被引用 → 409） |

@@ -86,6 +86,20 @@
 - **WHEN** 用户将数据集名称改为新名称
 - **THEN** 工作区数据集名称更新；已发版本记录保持发版时快照不变
 
+### Requirement: 数据集挂载项目标签
+项目成员 SHALL 可读取 `GET /datasets/{id}/tags`；有写权限者可通过 `PUT /datasets/{id}/tags` 提交 `{tag_ids: [...]}` 覆盖集合，空数组清空。只允许本项目未删除标签，集合不合法时拒绝整次修改。列表与详情 MUST 带 `tags: [{id,name}]` 并展示芯片。修改 MUST NOT 影响成员、标注、已发版本或素材标签。
+
+#### Scenario: 在详情覆盖标签
+- **WHEN** 负责人或标注员把数据集的「夜班、产线A」改成只勾选「夜班」并保存
+- **THEN** 列表和详情只显示「夜班」；只读成员可见芯片，无编辑入口
+
+### Requirement: 按标签筛选数据集列表
+`GET /projects/{id}/datasets` SHALL 支持重复 `tag_ids` 参数，取并集，只以未删除 `dataset_tags` 为准。跨项目、已删或无效的标签返回 4xx。产品筛选由 `/p/:projectId/datasets` 的可重复 `tag` query 决定。
+
+#### Scenario: 筛选独立且可分享
+- **WHEN** 用户打开同时筛选「夜班」「产线A」的链接
+- **THEN** 返回挂任一标签的未删除数据集，无重复；只有成员素材带该标签时不命中。筛空提示无匹配并提供清空入口，与尚无数据集区分
+
 ### Requirement: 数据集页深链可分享
 产品 UI MUST 在打开某一数据集详情时将 `dataset` 写入可分享 URL（如 `/p/:projectId/datasets?dataset=<id>`）。打开带该 query 的地址 MUST 进入对应数据集详情（经 API 校验归属）；无效或不属于当前项目则清空该 query 并回到列表。从详情返回列表 MUST 去掉 `dataset` query。localStorage 仅作辅助，不得压过 URL。
 
@@ -99,7 +113,7 @@
 
 #### Scenario: 返回列表去掉 query
 - **WHEN** 用户从数据集详情返回「全部」列表
-- **THEN** URL 不再含 `dataset` query
+- **THEN** URL 不再含 `dataset` 与 `asset` query；打开详情、返回列表或无效详情退回时均保留原 `tag` 条件。详情归属用 API 校验，不要求符合列表筛选
 
 ### Requirement: 引用素材不拷贝
 系统 SHALL 允许将已有项目素材以引用方式加入数据集，加入时 MUST NOT 复制素材二进制。成员可为上传的图片（`image`）或视频抽帧（`frame`），同一数据集允许混合来源。
@@ -119,7 +133,7 @@
 - **THEN** 客户端调用同一接口且不传 `limit`（整库）；由服务端扫描该库全部可见 `image` 并加入（已在集中的保持不变）；**MUST NOT** 为「全部加入」在前端分页拉满整库 id/缩略图；UI 进行中状态仅作用在该按钮
 
 ### Requirement: 数据集成员列表分页
-系统 SHALL 以分页方式列出数据集成员（`limit`/`offset`/`total`；可选 `ann_status`、`mine`、`class_id` 等）。产品 UI（数据集成员网格、标注台胶片）MUST 按页浏览，不得一次拉取并渲染全部成员。成员列表响应 MUST 为本页项附带轻量 `preview_shapes`（含 `classId`/名称/颜色与可选 bbox），供缩略图叠加已标目标；MUST 附带 `class_counts`（可见成员范围内各类别标注实例数，仅 `count>0`，按 count 降序；不受当前 `class_id` 筛选影响以便切换芯片）。产品 UI 在图片区展示可点击类别芯片：悬停呈链接样式；点击按该类筛选成员，并与状态/AI/来源/分配人等筛选 AND 联合；再次点击同一芯片取消类别筛选。默认最多展示 10 个芯片，超出可展开全部；数量为 0 的类别不展示。
+系统 SHALL 以分页方式列出数据集成员（`limit`/`offset`/`total`；可选 `ann_status`、`mine`、`class_id` 等）。产品 UI（数据集成员网格、标注台胶片）MUST 按页浏览，不得一次拉取并渲染全部成员。成员列表响应 MUST 为本页项附带轻量 `preview_shapes`（含 `classId`/名称/颜色与可选 bbox），供缩略图叠加已标目标；MUST 附带 `class_counts`（可见成员范围内各类别标注实例数，仅 `count>0`，按 count 降序；不受当前 `class_id` 筛选影响以便切换芯片）。每条 MUST 返回 `has_assist_suggestion`（当前有未处理建议）与 `has_assist_shapes`（当前工作区几何含 `origin=assist`）；计数 MUST 含有建议与含自动标注。筛选「含自动标注」MUST 只看当前几何，MUST NOT 再返回或按 `assist_accepted` 筛选。概况漏斗 AI 第二档产品文案 MUST 为「含自动标注」。产品 UI 在图片区展示可点击类别芯片：悬停呈链接样式；点击按该类筛选成员，并与状态/AI/来源/分配人等筛选 AND 联合；再次点击同一芯片取消类别筛选。默认最多展示 10 个芯片，超出可展开全部；数量为 0 的类别不展示。
 
 #### Scenario: 成员网格分页
 - **WHEN** 数据集成员超过一页
@@ -209,7 +223,7 @@
 - **THEN** 打开本页可拖动的只读详情弹框，展示该图、完整标注叠层与标注条目列表、状态/分配人等；MUST NOT 要求进入标注台才能查看
 - **THEN** 弹框提供上一张 / 下一张（可跨当前筛选分页）；可分享 URL MUST 含 `dataset` 与 `asset`；关闭后去掉 `asset`
 - **THEN** 弹框提供「在标注台打开」；单击缩略图仍用于勾选批量操作，与打开详情分离
-- **THEN** 标注来源依据显式字段：曾接受 AI（`assist_accepted` / `assist_accepted_at`）显示「自动标注」并尽量带模型名（`assist_last_model_name` 快照）；已有工作标注且未接受过 AI 显示「人工标注」；无标注显示「未标注」
+- **THEN** 标注来源只依据当前工作区几何的 `origin` 与模型快照：全人工显示「人工标注」，全自动显示「自动标注」并带模型名，全导入显示「导入标注」，多种来源显示「混合标注」；无标注显示「未标注」。MUST 展示已记录的标注时间、审核通过时间、打回时间。MUST NOT 用 `assist_accepted` 推断整张图来源
 
 ### Requirement: 成员任务分配
 系统 SHALL 允许将数据集成员分配给项目内可写成员（`owner` / `annotator`）。每个成员至多一名 `assignee`；`assignee` 为空表示未分配。不新增角色。写入非空 `assignee` 时 MUST 同时记录 `assigned_at` 与 `assigned_by_user_id`（指派时刻与指派人）；清空分配时 MUST 清空这两项。
@@ -280,3 +294,7 @@
 
 ### Requirement: 成员划分字段
 系统 SHALL 为每个数据集成员持久化划分字段，取值含 `train`、`val`、`test` 或 `unassigned`。工作区加入数据集默认可为 `unassigned`；**产品主路径在发版时按比例随机写入 train/val/test**（见 dataset-versioning）。工作区 UI MUST NOT 将 `unassigned` 作为面向用户的划分选项或标签展示（避免迷惑）；划分结果以版本快照为准展示。
+
+#### Scenario: 编辑项目标签不影响成员划分
+- **WHEN** 数据集已有划分为 `val` 的成员，用户修改或删除数据集的项目标签
+- **THEN** 该成员仍属于本集且划分仍为 `val`，已发布版本的划分不变

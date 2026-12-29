@@ -23,16 +23,16 @@ function isGroup(entry: NavEntry): entry is NavGroup {
 function buildNav(projectId: string | null): NavEntry[] {
   const p = (sub: string) =>
     projectId ? projectPath(projectId, sub) : '/projects'
-  // 待办置顶（人对人队列）；主路径三组；横切「后台任务」放侧栏脚
+  // 待办置顶（人对人队列）；标签是项目词表，一级入口；主路径三组；横切「后台任务」放侧栏脚
   return [
     { to: p('/todos'), label: '待办' },
+    { to: p('/tags'), label: '标签' },
     {
       label: '素材',
       children: [
         { to: p('/library'), label: '素材库' },
         { to: p('/extract-frames'), label: '素材(抽帧)' },
         { to: p('/assets'), label: '素材搜索' },
-        { to: p('/tags'), label: '标签' },
       ],
     },
     {

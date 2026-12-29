@@ -488,12 +488,35 @@ def accept_suggestions(
             cid = overrides.get(best_i) or items[best_i].get("classId")
             cls_shapes = [{"type": "classification", "classId": str(cid)}]
         new_shapes = other_shapes + cls_shapes
-    merged_items = existing + new_shapes
+
+    from app.models.assist_model import AssistModel
+    from app.services.annotation_provenance import (
+        apply_submit_timestamps,
+        stamp_item,
+    )
+
+    mid = (sug.model_id or "").strip() or None
+    model_name: str | None = None
+    if mid:
+        try:
+            am = db.get(AssistModel, UUID(mid))
+        except (ValueError, TypeError):
+            am = None
+        if am is not None:
+            model_name = (am.display_name or am.slug or "").strip() or None
+    if not model_name:
+        model_name = mid
+    stamped_new = [
+        stamp_item(s, "assist", model_id=mid, model_name=model_name)
+        for s in new_shapes
+    ]
+    merged_items = existing + stamped_new
     shapes = get_registry().validate_shapes(
         {"format": "xyxy_abs", "items": merged_items},
         enabled_types=enabled,
         allowed_class_ids=allowed,
     )
+    now = datetime.now(timezone.utc)
     if ann is None:
         # 无草稿态：采纳后按数据集审核模式落到交审/就绪目标
         from app.auth.deps import get_membership
@@ -513,11 +536,14 @@ def accept_suggestions(
             status=target,
             updated_by=user_id,
         )
+        apply_submit_timestamps(ann, status=target, user_id=user_id, now=now)
         db.add(ann)
     else:
         ann.shapes = shapes
         ann.updated_by = user_id
-        # 保留原状态（待审/就绪/驳回）；仅更新框
+        # 保留原状态；本次写入工作区仍更新标注时间
+        ann.annotated_at = now
+        ann.annotated_by = user_id
 
     # 移除已接受的建议项；若全接受则软删行
     if indices is None:
@@ -528,27 +554,6 @@ def accept_suggestions(
             mark_deleted(sug, user_id)
         else:
             sug.items = remain
-
-    # 成员级「曾接受 AI」显式标记 + 模型快照（拒绝不清除）
-    member = db.get(DatasetAsset, (dataset_id, asset_id))
-    if member is not None:
-        member.assist_accepted_at = datetime.now(timezone.utc)
-        mid = (sug.model_id or "").strip()
-        member.assist_last_model_id = mid or member.assist_last_model_id
-        model_name: str | None = None
-        if mid:
-            from app.models.assist_model import AssistModel
-
-            try:
-                am = db.get(AssistModel, UUID(mid))
-            except (ValueError, TypeError):
-                am = None
-            if am is not None:
-                model_name = (am.display_name or am.slug or "").strip() or None
-        if model_name:
-            member.assist_last_model_name = model_name
-        elif mid and not member.assist_last_model_name:
-            member.assist_last_model_name = mid
 
     db.commit()
     db.refresh(ann)

@@ -181,7 +181,16 @@ def test_ingest_yolo_update_and_forbidden(tmp_path: Path, monkeypatch) -> None:
         assert ds_id
         mem = client.get(f"/api/v1/datasets/{ds_id}/assets", headers=_h("yolo-owner"))
         assert mem.status_code == 200
-        assert len(page_items(mem)) == 1
+        members = page_items(mem)
+        assert len(members) == 1
+        loaded = client.get(
+            f"/api/v1/datasets/{ds_id}/assets/{members[0]['asset_id']}/annotation",
+            headers=_h("yolo-owner"),
+        ).json()
+        loaded_items = (loaded.get("shapes") or {}).get("items") or []
+        assert loaded_items
+        assert all(it.get("origin") == "import" for it in loaded_items)
+        assert loaded.get("annotated_at")
 
         (yolo / "train" / "labels" / "a.txt").write_text("", encoding="utf-8")
         upd = client.post(

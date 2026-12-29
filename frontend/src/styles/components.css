@@ -715,17 +715,20 @@
   color: #2dd4bf;
 }
 
-.lt-ds-funnel-item--accepted {
+.lt-ds-funnel-item--accepted,
+.lt-ds-funnel-item--shapes {
   background: color-mix(in srgb, #0f766e 8%, var(--lt-bg-muted));
   border-color: color-mix(in srgb, #0f766e 42%, var(--lt-border));
   border-style: dashed;
 }
 
-.lt-ds-funnel-item--accepted .lt-ds-funnel-value {
+.lt-ds-funnel-item--accepted .lt-ds-funnel-value,
+.lt-ds-funnel-item--shapes .lt-ds-funnel-value {
   color: #115e59;
 }
 
-:root[data-theme='dark'] .lt-ds-funnel-item--accepted .lt-ds-funnel-value {
+:root[data-theme='dark'] .lt-ds-funnel-item--accepted .lt-ds-funnel-value,
+:root[data-theme='dark'] .lt-ds-funnel-item--shapes .lt-ds-funnel-value {
   color: #99f6e4;
 }
 
@@ -1041,6 +1044,23 @@
 .lt-ds-member-detail-origin.none {
   font-weight: 500;
   color: var(--lt-fg-subtle);
+}
+
+.lt-ds-member-detail-origin.import,
+.lt-ds-member-detail-origin.mixed {
+  color: var(--lt-fg);
+}
+
+.lt-ds-member-detail-origin.unknown {
+  font-weight: 500;
+  color: var(--lt-fg-subtle);
+}
+
+.lt-ds-member-detail-times {
+  margin: 0;
+  padding: 0.35rem 1rem 0.5rem;
+  font-size: 12px;
+  color: var(--lt-fg-muted);
 }
 
 .lt-ds-member-detail-actions {

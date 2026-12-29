@@ -30,7 +30,7 @@ const EMPTY_STATUS_COUNTS: DatasetMemberStatusCounts = {
   submitted: 0,
   ready_empty: 0,
   has_assist_suggestion: 0,
-  assist_accepted: 0,
+  has_assist_shapes: 0,
 }
 import { ListPager } from '../components/ListPager'
 
@@ -79,6 +79,7 @@ import { AuthImage } from '../components/AuthImage'
 import { AuthVideoThumb } from '../components/AuthVideoThumb'
 import { DatasetMemberThumb } from '../components/DatasetMemberThumb'
 import { DatasetMemberDetailModal } from '../components/DatasetMemberDetailModal'
+import { DatasetTagChips, DatasetTagFilter, DatasetTags } from '../components/DatasetTags'
 import { LoadingBlock, StateBlock } from '../components/StateBlock'
 import { Modal } from '../components/Modal'
 import { AssistBatchModal } from '../components/AssistBatchModal'
@@ -118,6 +119,7 @@ function DatasetsInner() {
   const [params, setParams] = useSearchParams()
   const datasetParam = params.get('dataset')
   const assetParam = params.get('asset')
+  const tagQuery = new URLSearchParams(params.getAll('tag').map((id) => ['tag_ids', id])).toString()
   const [memberMenu, setMemberMenu] = useState<{
     x: number
     y: number
@@ -125,7 +127,9 @@ function DatasetsInner() {
   } | null>(null)
   /** 只读详情抽屉当前成员；URL ?asset= 为真相 */
   const [detailMember, setDetailMember] = useState<DatasetAsset | null>(null)
-  const [datasets, setDatasets] = useState<Dataset[]>([])
+  const [datasets, setDatasets] = useState<Dataset[] | null>(null)
+  const [listError, setListError] = useState('')
+  const [listRetry, setListRetry] = useState(0)
   const [libraries, setLibraries] = useState<Library[]>([])
   const [libraryId, setLibraryId] = useState('')
   const [libraryImages, setLibraryImages] = useState<Asset[]>([])
@@ -267,7 +271,8 @@ function DatasetsInner() {
         const meta = sourceMeta.find(
           (s) => s.kind === 'extract' && s.extractJobId === jobId,
         )
-        const fps = meta?.videoFps && meta.videoFps > 0 ? meta.videoFps : null
+        const fps = meta?.kind === 'extract' && meta.videoFps && meta.videoFps > 0
+          ? meta.videoFps : null
         const startRaw = extractStart.trim()
         const endRaw = extractEnd.trim()
         const startN = startRaw === '' ? null : Number(startRaw)
@@ -357,7 +362,7 @@ function DatasetsInner() {
       parts.push(`状态=${labels[filterAnnStatus] || filterAnnStatus}`)
     }
     if (filterAssist === 'suggestion') parts.push('有自动标注')
-    if (filterAssist === 'accepted') parts.push('曾接受')
+    if (filterAssist === 'shapes') parts.push('含自动标注')
     if (filterAssignee === 'unassigned') parts.push('未分配')
     else if (filterAssignee) {
       const u =
@@ -487,14 +492,28 @@ function DatasetsInner() {
     setClassSearch('')
   }, [])
 
+  const setDatasetParam = useCallback((id: string | null) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.delete('asset')
+      if (id) next.set('dataset', id)
+      else next.delete('dataset')
+      return next
+    }, { replace: true })
+  }, [setParams])
+
   const selectDataset = useCallback(
     async (
       id: string,
-      opts?: { syncUrl?: boolean; isCancelled?: () => boolean },
+      opts?: { isCancelled?: () => boolean },
     ) => {
-      const syncUrl = opts?.syncUrl !== false
-      const [ds, src, ingestRoots] = await Promise.all([
-        api<Dataset>(`/v1/datasets/${id}`),
+      // 标签筛选只约束列表。深链按详情接口校验归属，摘掉筛选标签也能留在详情。
+      const ds = await api<Dataset>(`/v1/datasets/${encodeURIComponent(id)}`)
+      if (opts?.isCancelled?.()) return []
+      if (ds.project_id !== projectId) {
+        throw new Error('该数据集不属于当前项目，已清空选择')
+      }
+      const [src, ingestRoots] = await Promise.all([
         api<MemberSource[]>(`/v1/datasets/${id}/member-sources`),
         api<{ roots: string[] }>(`/v1/datasets/${id}/ingest-roots`).then(
           (r) => r.roots || [],
@@ -506,17 +525,9 @@ function DatasetsInner() {
         ),
       ])
       if (opts?.isCancelled?.()) return []
-      if (ds.project_id !== projectId) {
-        setStoredDataset(null, { projectId })
-        clearDatasetDetail()
-        if (syncUrl) setParams({}, { replace: true })
-        appToast.error('该数据集不属于当前项目，已清空选择')
-        return []
-      }
       setActiveId(id)
       setStoredDataset({ id: ds.id, name: ds.name }, { projectId })
       setActive(ds)
-      if (syncUrl) setParams({ dataset: id }, { replace: true })
       setDetailTab('members')
       setFilterSource('')
       setFilterAssignee('')
@@ -540,7 +551,7 @@ function DatasetsInner() {
       await loadExtractJobs(id)
       return memPage.items
     },
-    [clearDatasetDetail, loadExtractJobs, loadMembersPage, projectId, setParams],
+    [loadExtractJobs, loadMembersPage, projectId],
   )
 
   const goMembersPage = (pageIndex: number) => {
@@ -698,7 +709,6 @@ function DatasetsInner() {
         )
         setActive(ds)
         setEnabledIds(ds.classes.map((c) => c.id))
-        setDatasets((prevDs) => prevDs.map((d) => (d.id === ds.id ? ds : d)))
         const skippedNames =
           ds.skipped_disable_names ?? ds.skippedDisableNames ?? []
         if (skippedNames.length > 0) {
@@ -741,7 +751,6 @@ function DatasetsInner() {
             ? [...ds.enabled_annotation_types]
             : ['rect'],
         )
-        setDatasets((prevDs) => prevDs.map((d) => (d.id === ds.id ? ds : d)))
       } catch (e) {
         setEnabledTypes(prev)
         appToast.error(formatError(e))
@@ -752,13 +761,11 @@ function DatasetsInner() {
   const reload = useCallback(async () => {
     setLoading(true)
     try {
-      const [list, libraryList, vocabulary, roster] = await Promise.all([
-        api<Dataset[]>(`/v1/projects/${projectId}/datasets`),
+      const [libraryList, vocabulary, roster] = await Promise.all([
         listAllLibraries(projectId),
         api<ProjectClass[]>(`/v1/projects/${projectId}/classes`),
         api<ProjectMember[]>(`/v1/projects/${projectId}/members`),
       ])
-      setDatasets(list)
       setProjectClasses(vocabulary)
       setProjectMembers(roster)
       setLibraries(libraryList)
@@ -777,15 +784,26 @@ function DatasetsInner() {
 
   const leaveDataset = useCallback(() => {
     clearDatasetDetail()
-    setParams({}, { replace: true })
-  }, [clearDatasetDetail, setParams])
+    setDatasetParam(null)
+  }, [clearDatasetDetail, setDatasetParam])
 
-  const openDataset = useCallback(
-    (id: string) => {
-      setParams({ dataset: id }, { replace: true })
-    },
-    [setParams],
-  )
+  const openDataset = setDatasetParam
+
+  useEffect(() => {
+    setDatasets(null)
+    setListError('')
+    if (datasetParam || loading) return
+    const controller = new AbortController()
+    const query = tagQuery ? `?${tagQuery}` : ''
+    api<Dataset[]>(`/v1/projects/${projectId}/datasets${query}`, { signal: controller.signal })
+      .then(setDatasets)
+      .catch((err) => {
+        if (controller.signal.aborted) return
+        logError('dataset_list_failed', err, { projectId, tagQuery })
+        setListError(formatError(err))
+      })
+    return () => controller.abort()
+  }, [projectId, datasetParam, tagQuery, loading, listRetry])
 
   useEffect(() => {
     void reload()
@@ -800,25 +818,18 @@ function DatasetsInner() {
       return
     }
     if (activeId === datasetParam && active) return
-    if (!datasets.some((d) => d.id === datasetParam)) {
-      setStoredDataset(null, { projectId })
-      clearDatasetDetail()
-      setParams({}, { replace: true })
-      appToast.error('链接中的数据集不存在或不属于当前项目')
-      return
-    }
+    clearDatasetDetail()
     let cancelled = false
     void (async () => {
       try {
         await selectDataset(datasetParam, {
-          syncUrl: false,
           isCancelled: () => cancelled,
         })
       } catch (e) {
         if (cancelled) return
+        logError('dataset_detail_failed', e, { projectId, datasetParam })
         setStoredDataset(null, { projectId })
-        clearDatasetDetail()
-        setParams({}, { replace: true })
+        leaveDataset()
         appToast.error(formatError(e))
       }
     })()
@@ -827,7 +838,7 @@ function DatasetsInner() {
     }
     // active/activeId 由本 effect 写入，不列入 deps，避免重复拉取
     // eslint-disable-next-line react-hooks/exhaustive-deps -- URL + 列表就绪驱动
-  }, [datasetParam, loading, datasets, projectId])
+  }, [datasetParam, loading, projectId])
 
   const lastBrowseRootRef = useRef<number | null>(null)
   useEffect(() => {
@@ -870,7 +881,6 @@ function DatasetsInner() {
             enabledAnnotationTypes: ['rect'],
           }),
         })
-        setDatasets((prev) => [ds, ...prev])
         openDataset(ds.id)
         appToast.success(`已创建数据集 ${ds.name}`)
       } catch (e) {
@@ -1018,7 +1028,7 @@ function DatasetsInner() {
           },
         )
       }
-      const mem = await selectDataset(active.id, { syncUrl: false })
+      const mem = await selectDataset(active.id)
       const delta = Math.max(0, mem.length - before)
       appToast.success(
         delta > 0
@@ -1106,7 +1116,6 @@ function DatasetsInner() {
         method: 'PATCH',
         body: JSON.stringify({ name }),
       })
-      setDatasets((prev) => prev.map((d) => (d.id === ds.id ? ds : d)))
       setActive(ds)
       appToast.success(`已重命名为 ${ds.name}`)
     } catch (e) {
@@ -1305,7 +1314,7 @@ function DatasetsInner() {
           method: 'DELETE',
         })
       }
-      await selectDataset(active.id, { syncUrl: false })
+      await selectDataset(active.id)
       appToast.success(`已移出 ${n} 张`)
     } catch (e) {
       appToast.error(formatError(e))
@@ -1333,7 +1342,7 @@ function DatasetsInner() {
           next.delete(member.asset_id)
           return next
         })
-        await selectDataset(active.id, { syncUrl: false })
+        await selectDataset(active.id)
         appToast.success('已移出')
       } catch (e) {
         appToast.error(formatError(e))
@@ -1423,7 +1432,7 @@ function DatasetsInner() {
       try {
         const n = await postLibraryAssetIds(active.id, [...picked])
         setPicked(new Set())
-        await selectDataset(active.id, { syncUrl: false })
+        await selectDataset(active.id)
         appToast.success(`已从素材库加入 ${n} 张（已在集中的保持不变）`)
       } catch (e) {
         appToast.error(formatError(e))
@@ -1458,7 +1467,7 @@ function DatasetsInner() {
           },
         )
         setPicked(new Set())
-        await selectDataset(active.id, { syncUrl: false })
+        await selectDataset(active.id)
         appToast.success(
           `当前页完成：新增 ${res.inserted}，已在集中 ${res.existing}（本页 ${res.scanned}）`,
         )
@@ -1490,7 +1499,7 @@ function DatasetsInner() {
           },
         )
         setPicked(new Set())
-        await selectDataset(active.id, { syncUrl: false })
+        await selectDataset(active.id)
         appToast.success(
           `全部加入完成：新增 ${res.inserted}，已在集中 ${res.existing}（共扫描 ${res.scanned}）`,
         )
@@ -1500,7 +1509,7 @@ function DatasetsInner() {
     })
   }
 
-  if (loading) return <LoadingBlock />
+  if (loading || (datasetParam && activeId !== datasetParam)) return <LoadingBlock />
 
   return (
     <div>
@@ -1637,6 +1646,15 @@ function DatasetsInner() {
           </>
         )}
       </div>
+
+      {active && (
+        <DatasetTags
+          key={active.id}
+          dataset={active}
+          canWrite={canWrite}
+          onSaved={(tags) => setActive((ds) => ds?.id === active.id ? { ...ds, tags } : ds)}
+        />
+      )}
 
       {active && canWrite ? (
         <AssistBatchModal
@@ -1901,10 +1919,21 @@ function DatasetsInner() {
 
       {!active ? (
         <section className="lt-panel" style={{ padding: '0.85rem' }}>
-          {datasets.length === 0 ? (
+          <DatasetTagFilter projectId={projectId} />
+          {listError ? (
             <StateBlock
-              title="暂无数据集"
-              description="点右上角「创建数据集」开始，或「导入」加载已有 YOLO。"
+              tone="error"
+              title="数据集加载失败"
+              description={listError}
+              action={<button className="lt-btn" onClick={() => setListRetry(listRetry + 1)}>重试</button>}
+            />
+          ) : !datasets ? (
+            <LoadingBlock label="加载数据集…" />
+          ) : datasets.length === 0 ? (
+            <StateBlock
+              title={tagQuery ? '没有匹配的数据集' : '暂无数据集'}
+              description={tagQuery ? '请更换标签或清空筛选。' : canWrite
+                ? '点右上角「创建数据集」开始。' : '请联系负责人或标注员创建数据集。'}
             />
           ) : (
             <div className="lt-table-wrap">
@@ -1912,6 +1941,7 @@ function DatasetsInner() {
                 <thead>
                   <tr>
                     <th>数据集名称</th>
+                    <th>标签</th>
                     <th>图片</th>
                     <th>已标注</th>
                     <th>类别</th>
@@ -1930,6 +1960,7 @@ function DatasetsInner() {
                       <td>
                         <div style={{ fontWeight: 600 }}>{d.name}</div>
                       </td>
+                      <td><DatasetTagChips tags={d.tags} /></td>
                       <td>{d.member_count ?? 0}</td>
                       <td>
                         {d.ready_count ?? d.submitted_count ?? 0}
@@ -2040,7 +2071,7 @@ function DatasetsInner() {
                 color: 'var(--lt-fg-muted)',
               }}
             >
-              点数字进入图片页并套用对应筛选。AI 两档：当前有自动标注 / 曾接受过自动标注。
+              点数字进入图片页并套用对应筛选。AI 两档：当前有自动标注建议 / 工作区含自动标注。
             </p>
             <div className="lt-ds-funnel">
               {(
@@ -2087,11 +2118,11 @@ function DatasetsInner() {
                     assist: 'suggestion',
                   },
                   {
-                    key: 'accepted',
-                    label: '曾接受',
-                    value: statusCounts.assist_accepted ?? 0,
+                    key: 'shapes',
+                    label: '含自动标注',
+                    value: statusCounts.has_assist_shapes ?? 0,
                     ann: 'all',
-                    assist: 'accepted',
+                    assist: 'shapes',
                   },
                 ] as const
               ).map((item) => (
@@ -2207,9 +2238,6 @@ function DatasetsInner() {
                             },
                           )
                           setActive(ds)
-                          setDatasets((prevDs) =>
-                            prevDs.map((d) => (d.id === ds.id ? ds : d)),
-                          )
                           appToast.success(
                             next === 'on' ? '已开启标注审核' : '已关闭标注审核',
                           )
@@ -2851,7 +2879,7 @@ function DatasetsInner() {
                       >
                         <option value="all">全部</option>
                         <option value="suggestion">有自动标注</option>
-                        <option value="accepted">曾接受</option>
+                        <option value="shapes">含自动标注</option>
                       </select>
                     </label>
                     <label>
@@ -3242,7 +3270,7 @@ function DatasetsInner() {
                               : '就绪'
                             : st === 'in_review'
                               ? '待审'
-                              : st === 'rejected' || m.annotation_rejected
+                              : st === 'rejected'
                                 ? '驳回待改'
                                 : '未标'
                         const stClass =
@@ -3252,7 +3280,7 @@ function DatasetsInner() {
                               : 'ready'
                             : st === 'in_review'
                               ? 'review'
-                              : st === 'rejected' || m.annotation_rejected
+                              : st === 'rejected'
                                 ? 'rejected'
                                 : 'none'
                         return (
@@ -3262,7 +3290,7 @@ function DatasetsInner() {
                             className={`lt-ds-pic${on ? ' selected' : ''}`}
                             title={`${m.filename} · ${who} · ${stLabel}${
                               m.has_assist_suggestion ? ' · 有自动标注' : ''
-                            }${m.assist_accepted ? ' · 曾接受' : ''} · 右键查看详情`}
+                            }${m.has_assist_shapes ? ' · 含自动标注' : ''} · 右键查看详情`}
                             onClick={() => toggleMember(m.asset_id)}
                             onContextMenu={(e) => {
                               e.preventDefault()
@@ -3300,10 +3328,10 @@ function DatasetsInner() {
                                       title="有自动标注待采纳"
                                     />
                                   ) : null}
-                                  {m.assist_accepted ? (
+                                  {m.has_assist_shapes ? (
                                     <span
                                       className="lt-ds-pic-ai lt-ds-pic-ai-acc"
-                                      title="曾接受 AI"
+                                      title="含自动标注"
                                     />
                                   ) : null}
                                 </span>
@@ -3408,9 +3436,10 @@ function DatasetsInner() {
 }
 
 export function DatasetsPage() {
+  const projectId = useAppStore((s) => s.projectId)
   return (
     <RequireProject>
-      <DatasetsInner />
+      <DatasetsInner key={projectId} />
     </RequireProject>
   )
 }

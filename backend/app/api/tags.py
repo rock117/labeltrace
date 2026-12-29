@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import (
     ALL_ROLES,
+    OWNER_ROLES,
     WRITE_ROLES,
     CurrentUser,
     get_current_user,
@@ -30,11 +31,17 @@ from app.core.errors import (
 from app.core.logging import get_logger
 from app.db.session import get_db
 from app.models.asset import Asset
+from app.models.asset_tag import AssetTag
+from app.models.dataset import Dataset
+from app.models.dataset_tag import DatasetTag
 from app.models.library import Library
 from app.models.membership import Membership
-from app.models.asset_tag import AssetTag
+from app.models.ml_model import MlModel
+from app.models.ml_model_tag import MlModelTag
 from app.models.tag import Tag
 from app.services.assignment import usernames_for_ids
+from app.services.project_tags import delete_project_tag, replace_tags
+from app.services.system_events import record_audit
 
 router = APIRouter(tags=["tags"])
 logger = get_logger("labeltrace.api.tags")
@@ -56,6 +63,8 @@ class TagOut(BaseModel):
     created_by_username: str | None = None
     created_at: datetime | None = None
     asset_count: int = 0
+    dataset_count: int = 0
+    model_count: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -69,6 +78,8 @@ def _tag_out(
     *,
     created_by_username: str | None = None,
     asset_count: int = 0,
+    dataset_count: int = 0,
+    model_count: int = 0,
 ) -> TagOut:
     return TagOut(
         id=tag.id,
@@ -78,6 +89,8 @@ def _tag_out(
         created_by_username=created_by_username,
         created_at=tag.created_at,
         asset_count=asset_count,
+        dataset_count=dataset_count,
+        model_count=model_count,
     )
 
 
@@ -97,6 +110,45 @@ def _asset_counts_by_tag(
         .group_by(AssetTag.tag_id)
     ).all()
     return {tid: int(n) for tid, n in rows}
+
+
+def _dataset_counts_by_tag(
+    db: Session, project_id: UUID, tag_ids: list[UUID]
+) -> dict[UUID, int]:
+    if not tag_ids:
+        return {}
+    rows = db.execute(
+        select(DatasetTag.tag_id, func.count())
+        .join(Dataset, Dataset.id == DatasetTag.dataset_id)
+        .where(DatasetTag.tag_id.in_(tag_ids), Dataset.project_id == project_id)
+        .group_by(DatasetTag.tag_id)
+    )
+    return {tid: int(n) for tid, n in rows}
+
+
+def _model_counts_by_tag(
+    db: Session, project_id: UUID, tag_ids: list[UUID]
+) -> dict[UUID, int]:
+    if not tag_ids:
+        return {}
+    rows = db.execute(
+        select(MlModelTag.tag_id, func.count())
+        .join(MlModel, MlModel.id == MlModelTag.model_id)
+        .where(MlModelTag.tag_id.in_(tag_ids), MlModel.project_id == project_id)
+        .group_by(MlModelTag.tag_id)
+    )
+    return {tid: int(n) for tid, n in rows}
+
+
+def _audit_tag(user: CurrentUser, tag: Tag, action: str, text: str) -> None:
+    record_audit(
+        action=action,
+        summary=f"{user.username} 在项目 {str(tag.project_id)[:8]} {text}标签「{tag.name}」",
+        project_id=tag.project_id,
+        actor_user_id=user.id,
+        resource_type="tag",
+        resource_id=tag.id,
+    )
 
 
 @router.post("/projects/{project_id}/tags", response_model=TagOut, status_code=201)
@@ -119,6 +171,7 @@ def create_tag(
         raise ConflictError("标签名称已存在") from None
     db.refresh(tag)
     logger.info("tag_created tag_id=%s name=%s", tag.id, tag.name)
+    _audit_tag(user, tag, "tag.create", "创建")
     return _tag_out(
         tag, created_by_username=user.username, asset_count=0
     )
@@ -135,7 +188,10 @@ def list_tags(
             select(Tag).where(Tag.project_id == project_id).order_by(Tag.name)
         ).all()
     )
-    counts = _asset_counts_by_tag(db, project_id, [t.id for t in rows])
+    ids = [t.id for t in rows]
+    counts = _asset_counts_by_tag(db, project_id, ids)
+    dataset_counts = _dataset_counts_by_tag(db, project_id, ids)
+    model_counts = _model_counts_by_tag(db, project_id, ids)
     names = usernames_for_ids(db, [t.created_by for t in rows if t.created_by])
     return [
         _tag_out(
@@ -144,6 +200,8 @@ def list_tags(
                 names.get(t.created_by) if t.created_by else None
             ),
             asset_count=counts.get(t.id, 0),
+            dataset_count=dataset_counts.get(t.id, 0),
+            model_count=model_counts.get(t.id, 0),
         )
         for t in rows
     ]
@@ -154,10 +212,11 @@ def patch_tag(
     project_id: UUID,
     tag_id: UUID,
     body: TagPatch,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
     _: Annotated[Membership, Depends(require_project_role(*WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
 ) -> TagOut:
-    tag = db.get(Tag, tag_id)
+    tag = db.get(Tag, tag_id, with_for_update=True)
     if tag is None or tag.project_id != project_id:
         raise NotFoundError("标签不存在")
     name = body.name.strip()
@@ -171,6 +230,7 @@ def patch_tag(
         raise ConflictError("标签名称已存在") from None
     db.refresh(tag)
     logger.info("tag_renamed tag_id=%s name=%s", tag.id, tag.name)
+    _audit_tag(user, tag, "tag.rename", "重命名")
     username = None
     if tag.created_by:
         username = usernames_for_ids(db, [tag.created_by]).get(tag.created_by)
@@ -179,6 +239,8 @@ def patch_tag(
         tag,
         created_by_username=username,
         asset_count=counts.get(tag.id, 0),
+        dataset_count=_dataset_counts_by_tag(db, project_id, [tag.id]).get(tag.id, 0),
+        model_count=_model_counts_by_tag(db, project_id, [tag.id]).get(tag.id, 0),
     )
 
 
@@ -190,18 +252,13 @@ def delete_tag(
     _: Annotated[Membership, Depends(require_project_role(*WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
-    from app.db.soft_delete import mark_deleted
-    from app.models.asset_tag import AssetTag
-
-    tag = db.get(Tag, tag_id)
+    tag = db.get(Tag, tag_id, with_for_update=True)
     if tag is None or tag.project_id != project_id:
         raise NotFoundError("标签不存在")
-    links = db.scalars(select(AssetTag).where(AssetTag.tag_id == tag_id)).all()
-    for link in links:
-        mark_deleted(link, user.id)
-    mark_deleted(tag, user.id)
+    delete_project_tag(db, tag, user.id)
     db.commit()
     logger.info("tag_soft_deleted tag_id=%s", tag_id)
+    _audit_tag(user, tag, "tag.delete", "删除")
 
 
 @router.put("/assets/{asset_id}/tags", response_model=list[TagOut])
@@ -211,52 +268,105 @@ def set_asset_tags(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[TagOut]:
-    asset = db.get(Asset, asset_id)
+    asset = db.get(Asset, asset_id, with_for_update=True)
     if asset is None:
         raise NotFoundError("素材不存在")
-    m = get_membership(db, asset.project_id, user.id)
-    if m is None or not has_any_role(m, WRITE_ROLES):
-        raise ForbiddenError("权限不足")
-    tags = list(
-        db.scalars(
-            select(Tag).where(
-                Tag.project_id == asset.project_id, Tag.id.in_(body.tag_ids)
-            )
-        ).all()
-    )
-    if len(tags) != len(set(body.tag_ids)):
-        raise ValidationAppError("含非法或不属于本项目的标签")
-    from app.db.soft_delete import INCLUDE_DELETED, mark_deleted, restore_deleted
+    return _set_tags(db, asset, body, user)
 
-    existing = list(
-        db.scalars(
-            select(AssetTag)
-            .where(AssetTag.asset_id == asset_id)
-            .execution_options(**INCLUDE_DELETED)
-        ).all()
-    )
-    wanted = {t.id for t in tags}
-    by_tag = {row.tag_id: row for row in existing}
-    for row in existing:
-        if row.tag_id not in wanted and row.is_deleted == 0:
-            mark_deleted(row, user.id)
-    for t in tags:
-        row = by_tag.get(t.id)
-        if row is None:
-            db.add(AssetTag(asset_id=asset_id, tag_id=t.id))
-        elif row.is_deleted == 1:
-            restore_deleted(row)
+
+@router.put("/datasets/{dataset_id}/tags", response_model=list[TagOut])
+def set_dataset_tags(
+    dataset_id: UUID,
+    body: TagIdsIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[TagOut]:
+    dataset = db.get(Dataset, dataset_id, with_for_update=True)
+    if dataset is None:
+        raise NotFoundError("数据集不存在")
+    return _set_tags(db, dataset, body, user)
+
+
+@router.put("/models/{model_id}/tags", response_model=list[TagOut])
+def set_model_tags(
+    model_id: UUID,
+    body: TagIdsIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[TagOut]:
+    model = db.get(MlModel, model_id, with_for_update=True)
+    if model is None:
+        raise NotFoundError("模型不存在")
+    return _set_tags(db, model, body, user)
+
+
+def _set_tags(
+    db: Session, target: Dataset | Asset | MlModel, body: TagIdsIn, user: CurrentUser
+) -> list[TagOut]:
+    m = get_membership(db, target.project_id, user.id)
+    write_roles = OWNER_ROLES if isinstance(target, MlModel) else WRITE_ROLES
+    if m is None or not has_any_role(m, write_roles):
+        raise ForbiddenError("权限不足")
+    tags = replace_tags(db, target, body.tag_ids, user.id)
+    result = _linked_tags_out(db, tags)
+    project_id, target_id = target.project_id, target.id
+    if isinstance(target, Dataset):
+        kind, name = "dataset", f"数据集「{target.name}」"
+    elif isinstance(target, MlModel):
+        kind, name = "model", f"模型「{target.name}」"
+    else:
+        kind, name = "asset", f"素材「{target.filename}」"
     db.commit()
-    names = usernames_for_ids(db, [t.created_by for t in tags if t.created_by])
-    return [
-        _tag_out(
-            t,
-            created_by_username=(
-                names.get(t.created_by) if t.created_by else None
-            ),
-        )
-        for t in tags
-    ]
+    record_audit(
+        action=f"{kind}.tags.update",
+        summary=f"{user.username} 更新{name}的标签（{len(result)} 个）",
+        project_id=project_id,
+        actor_user_id=user.id,
+        resource_type=kind,
+        resource_id=target_id,
+        detail={"tag_ids": [str(t.id) for t in result]},
+    )
+    return result
+
+
+@router.get("/datasets/{dataset_id}/tags", response_model=list[TagOut])
+def get_dataset_tags(
+    dataset_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[TagOut]:
+    dataset = db.get(Dataset, dataset_id)
+    if dataset is None:
+        raise NotFoundError("数据集不存在")
+    if get_membership(db, dataset.project_id, user.id) is None:
+        raise ForbiddenError("不是项目成员")
+    tags = db.scalars(
+        select(Tag)
+        .join(DatasetTag, DatasetTag.tag_id == Tag.id)
+        .where(DatasetTag.dataset_id == dataset_id, Tag.project_id == dataset.project_id)
+        .order_by(Tag.name)
+    )
+    return _linked_tags_out(db, list(tags))
+
+
+@router.get("/models/{model_id}/tags", response_model=list[TagOut])
+def get_model_tags(
+    model_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[TagOut]:
+    model = db.get(MlModel, model_id)
+    if model is None:
+        raise NotFoundError("模型不存在")
+    if get_membership(db, model.project_id, user.id) is None:
+        raise ForbiddenError("不是项目成员")
+    tags = db.scalars(
+        select(Tag)
+        .join(MlModelTag, MlModelTag.tag_id == Tag.id)
+        .where(MlModelTag.model_id == model_id, Tag.project_id == model.project_id)
+        .order_by(Tag.name)
+    )
+    return _linked_tags_out(db, list(tags))
 
 
 @router.get("/assets/{asset_id}/tags", response_model=list[TagOut])
@@ -275,10 +385,14 @@ def get_asset_tags(
         db.scalars(
             select(Tag)
             .join(AssetTag, AssetTag.tag_id == Tag.id)
-            .where(AssetTag.asset_id == asset_id)
+            .where(AssetTag.asset_id == asset_id, Tag.project_id == asset.project_id)
             .order_by(Tag.name)
         ).all()
     )
+    return _linked_tags_out(db, tags)
+
+
+def _linked_tags_out(db: Session, tags: list[Tag]) -> list[TagOut]:
     names = usernames_for_ids(db, [t.created_by for t in tags if t.created_by])
     return [
         _tag_out(

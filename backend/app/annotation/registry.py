@@ -7,6 +7,7 @@ from uuid import UUID
 
 from app.core.errors import ValidationAppError
 from app.core.logging import get_logger
+from app.services.annotation_provenance import attach_item_provenance
 
 logger = get_logger("labeltrace.annotation.registry")
 
@@ -197,6 +198,7 @@ class AnnotationTypeRegistry:
                 raise ValidationAppError(
                     f"shapes.items[{i}] classId 不属于本数据集"
                 )
+            item = attach_item_provenance(raw, item, index=i)
             normalized.append(item)
         return {"format": INTERNAL_FORMAT, "items": normalized}
 

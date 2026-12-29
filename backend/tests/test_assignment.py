@@ -80,7 +80,7 @@ def test_assign_visibility_and_annotate_gate() -> None:
             headers=_h("ann_a"),
             json={
                 "shapes": {"format": "xyxy_abs", "items": []},
-                "status": "draft",
+                "status": "ready",
             },
         )
         assert denied.status_code == 403
@@ -98,7 +98,7 @@ def test_assign_visibility_and_annotate_gate() -> None:
             headers=_h("ann_a"),
             json={
                 "shapes": {"format": "xyxy_abs", "items": []},
-                "status": "draft",
+                "status": "ready",
             },
         )
         assert denied_unassigned.status_code == 403
@@ -132,7 +132,7 @@ def test_assign_visibility_and_annotate_gate() -> None:
             headers=_h("ann_a"),
             json={
                 "shapes": {"format": "xyxy_abs", "items": []},
-                "status": "draft",
+                "status": "ready",
             },
         )
         assert ok.status_code == 200
@@ -142,7 +142,7 @@ def test_assign_visibility_and_annotate_gate() -> None:
             headers=_h("ann_a"),
             json={
                 "shapes": {"format": "xyxy_abs", "items": []},
-                "status": "draft",
+                "status": "ready",
             },
         )
         assert steal.status_code == 403

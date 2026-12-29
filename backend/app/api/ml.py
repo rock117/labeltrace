@@ -39,10 +39,13 @@ from app.models.library import Library
 from app.models.membership import Membership
 from app.models.ml_model import MlModel
 from app.models.ml_model_file import MlModelFile
+from app.models.ml_model_tag import MlModelTag
+from app.models.tag import Tag
 from app.models.prediction_item import PredictionItem
 from app.models.training_run import TrainingRun
 from app.models.version import DatasetVersion
 from app.services.assets import content_disposition_attachment
+from app.services.project_tags import project_tags
 from app.storage.factory import get_blob_store, get_default_write_backend
 from app.services.ml_eval import build_infer_summary, render_infer_csv
 
@@ -58,6 +61,11 @@ class ModelFileOut(BaseModel):
     kind: str
     filename: str
     size_bytes: int
+
+
+class ModelTagBrief(BaseModel):
+    id: UUID
+    name: str
 
 
 class ModelOut(BaseModel):
@@ -77,6 +85,7 @@ class ModelOut(BaseModel):
     created_by: str
     created_at: datetime
     files: list[ModelFileOut] = []
+    tags: list[ModelTagBrief] = []
 
 
 class ModelsPage(BaseModel):
@@ -188,7 +197,32 @@ def _files_for(db: Session, model_ids: list[UUID]) -> dict[UUID, list[ModelFileO
     return out
 
 
-def _model_out(m: MlModel, files: list[ModelFileOut] | None = None) -> ModelOut:
+def _tags_for_models(
+    db: Session, models: list[MlModel]
+) -> dict[UUID, list[ModelTagBrief]]:
+    result: dict[UUID, list[ModelTagBrief]] = {}
+    if not models:
+        return result
+    rows = db.execute(
+        select(MlModelTag.model_id, Tag.id, Tag.name)
+        .join(Tag, Tag.id == MlModelTag.tag_id)
+        .join(MlModel, MlModel.id == MlModelTag.model_id)
+        .where(
+            MlModelTag.model_id.in_([m.id for m in models]),
+            Tag.project_id == MlModel.project_id,
+        )
+        .order_by(Tag.name)
+    )
+    for mid, tid, name in rows:
+        result.setdefault(mid, []).append(ModelTagBrief(id=tid, name=name))
+    return result
+
+
+def _model_out(
+    m: MlModel,
+    files: list[ModelFileOut] | None = None,
+    tags: list[ModelTagBrief] | None = None,
+) -> ModelOut:
     return ModelOut(
         id=m.id,
         project_id=m.project_id,
@@ -206,6 +240,7 @@ def _model_out(m: MlModel, files: list[ModelFileOut] | None = None) -> ModelOut:
         created_by=m.created_by,
         created_at=m.created_at,
         files=files or [],
+        tags=tags or [],
     )
 
 
@@ -336,22 +371,27 @@ def list_models(
     db: Annotated[Session, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=200)] = 40,
     offset: Annotated[int, Query(ge=0)] = 0,
+    tag_ids: Annotated[list[UUID] | None, Query(description="项目标签并集")] = None,
 ) -> ModelsPage:
-    total = db.scalar(
-        select(func.count()).select_from(MlModel).where(MlModel.project_id == project_id)
-    ) or 0
+    stmt = select(MlModel).where(MlModel.project_id == project_id)
+    if tag_ids:
+        project_tags(db, project_id, tag_ids)
+        stmt = stmt.where(
+            MlModel.id.in_(
+                select(MlModelTag.model_id).where(MlModelTag.tag_id.in_(tag_ids))
+            )
+        )
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = list(
         db.scalars(
-            select(MlModel)
-            .where(MlModel.project_id == project_id)
-            .order_by(MlModel.created_at.desc())
-            .limit(limit)
-            .offset(offset)
+            stmt.order_by(MlModel.created_at.desc()).limit(limit).offset(offset)
         ).all()
     )
-    fmap = _files_for(db, [m.id for m in rows])
+    ids = [m.id for m in rows]
+    fmap = _files_for(db, ids)
+    tmap = _tags_for_models(db, rows)
     return ModelsPage(
-        items=[_model_out(m, fmap.get(m.id)) for m in rows],
+        items=[_model_out(m, fmap.get(m.id), tmap.get(m.id)) for m in rows],
         total=int(total),
         limit=limit,
         offset=offset,
@@ -423,6 +463,7 @@ async def import_model(
         model_id,
         len(raw),
     )
+    tmap = _tags_for_models(db, [model])
     return _model_out(
         model,
         [
@@ -433,6 +474,7 @@ async def import_model(
                 size_bytes=int(mf.size_bytes or 0),
             )
         ],
+        tmap.get(model.id),
     )
 
 
@@ -447,7 +489,8 @@ def get_model(
         raise NotFoundError("模型不存在")
     _require_member(db, m.project_id, user)
     fmap = _files_for(db, [m.id])
-    return _model_out(m, fmap.get(m.id))
+    tmap = _tags_for_models(db, [m])
+    return _model_out(m, fmap.get(m.id), tmap.get(m.id))
 
 
 @router.get("/models/{model_id}/files/{file_id}/download")

@@ -67,9 +67,10 @@ P0 mock **不依赖**真实 YOLO zip；`config` 记录 `version_id` 即可。Loc
 ### D6. API（概念）
 
 ```
-GET/POST  /v1/projects/{pid}/models
+GET       /v1/projects/{pid}/models         可重复 tag_ids 并集，仅查 ml_model_tags，先筛后分页，返回 tags
 POST      /v1/projects/{pid}/models/import   (multipart weights)
-GET       /v1/models/{id}
+GET       /v1/models/{id}                    含 tags
+GET/PUT   /v1/models/{id}/tags               共用项目词表；PUT 仅负责人
 GET       /v1/models/{id}/files/{fileId}/download
 DELETE    /v1/models/{id}                   (owner)
 

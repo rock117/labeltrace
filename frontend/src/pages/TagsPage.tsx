@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useProjectPath } from '../hooks/useProjectPath'
 import { api } from '../lib/api'
+import { logError } from '../lib/log'
 import type { Tag } from '../lib/types'
 import { useAppStore } from '../store/appStore'
 import { formatError } from '../hooks/useAsync'
@@ -25,6 +26,7 @@ function TagsInner() {
   const [tags, setTags] = useState<Tag[]>([])
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const { is, run } = useActionPending()
 
   const reloadTags = useCallback(
@@ -33,9 +35,10 @@ function TagsInner() {
       try {
         const list = await api<Tag[]>(`/v1/projects/${projectId}/tags`)
         setTags(list)
+        setLoadError('')
       } catch (e) {
-        appToast.error(formatError(e))
-        setTags([])
+        logError('tags_load_failed', e, { projectId })
+        setLoadError(formatError(e))
       } finally {
         setLoading(false)
       }
@@ -59,6 +62,7 @@ function TagsInner() {
         setName('')
         await reloadTags(true)
       } catch (e) {
+        logError('tag_create_failed', e, { projectId })
         appToast.error(formatError(e))
       }
     })
@@ -82,16 +86,23 @@ function TagsInner() {
         })
         await reloadTags(true)
       } catch (e) {
+        logError('tag_rename_failed', e, { projectId, tagId: tag.id })
         appToast.error(formatError(e))
       }
     })
   }
 
   const removeTag = async (tag: Tag) => {
+    const datasets = tag.dataset_count ?? 0
+    const assets = tag.asset_count ?? 0
+    const models = tag.model_count ?? 0
+    const inUse = datasets + assets + models > 0
     const ok = await appConfirm({
-      title: '删除标签',
-      description: `删除「${tag.name}」？素材上的该标签关联会一并去掉，素材文件保留。`,
-      confirmLabel: '删除',
+      title: `删除标签「${tag.name}」？`,
+      description: inUse
+        ? `数据集 ${datasets} · 素材 ${assets} · 模型 ${models}。将移除全部关联，保留数据集、素材和模型。恢复标签不会恢复关联。`
+        : '该标签未用于现有数据集、库可见素材或模型。删除后将从项目词表中移除。',
+      confirmLabel: inUse ? '解绑并删除' : '删除',
       danger: true,
     })
     if (!ok) return
@@ -102,6 +113,7 @@ function TagsInner() {
         })
         await reloadTags(true)
       } catch (e) {
+        logError('tag_delete_failed', e, { projectId, tagId: tag.id })
         appToast.error(formatError(e))
       }
     })
@@ -115,25 +127,19 @@ function TagsInner() {
         <div>
           <h1>标签</h1>
           <p>
-            项目内扁平标签词表。在素材库右键打标签；跨库查找请用素材搜索。
+            数据集、素材和项目模型共用项目标签。可在数据集详情或模型列表编辑标签，或在素材库右键打标签。训练和导入不会自动打标。
           </p>
         </div>
       </div>
 
       <div className="lt-panel" style={{ padding: '1rem' }}>
         {canWrite ? (
-          <div
-            style={{
-              display: 'flex',
-              gap: 8,
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              marginBottom: 16,
-            }}
-          >
+          <div className="lt-list-toolbar">
             <input
               className="lt-input"
               placeholder="新标签名"
+              aria-label="新标签名"
+              maxLength={128}
               value={name}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void create()}
@@ -143,10 +149,17 @@ function TagsInner() {
               type="button"
               className="lt-btn lt-btn-primary"
               disabled={is('create') || !name.trim()}
+              title={!name.trim() ? '请先输入新标签名' : undefined}
               onClick={() => void create()}
             >
               {is('create') ? '添加中…' : '添加标签'}
             </button>
+            <Link to={pp('/datasets')} className="lt-btn">
+              去数据集打标签
+            </Link>
+            <Link to={pp('/models')} className="lt-btn">
+              去模型打标签
+            </Link>
             <Link to={pp("/library")} className="lt-btn">
               去素材库打标签
             </Link>
@@ -169,10 +182,17 @@ function TagsInner() {
           </p>
         )}
 
-        {tags.length === 0 ? (
+        {loadError ? (
+          <StateBlock
+            tone="error"
+            title="标签加载失败"
+            description={loadError}
+            action={<button className="lt-btn" onClick={() => void reloadTags()}>重试</button>}
+          />
+        ) : tags.length === 0 ? (
           <StateBlock
             title="还没有标签"
-            description="在上方添加名称；创建后可到素材库给视频或图片打上。"
+            description={canWrite ? '在上方添加标签，再到数据集、素材库或模型列表使用。' : '请联系负责人或标注员添加项目标签。'}
           />
         ) : (
           <div className="lt-table-wrap">
@@ -180,7 +200,9 @@ function TagsInner() {
               <thead>
                 <tr>
                   <th>名称</th>
-                  <th>素材数</th>
+                  <th>数据集数</th>
+                  <th title="仅统计库可见素材">素材数</th>
+                  <th title="仅统计未删除模型">模型数</th>
                   <th>创建人</th>
                   <th>创建时间</th>
                   {canWrite ? <th>操作</th> : null}
@@ -192,20 +214,16 @@ function TagsInner() {
                     <td>
                       <div style={{ fontWeight: 600 }}>{t.name}</div>
                     </td>
+                    <td className="mono">{t.dataset_count ?? 0}</td>
                     <td className="mono">{t.asset_count ?? 0}</td>
+                    <td className="mono">{t.model_count ?? 0}</td>
                     <td>
                       {t.created_by_username || t.created_by || '—'}
                     </td>
                     <td>{formatCreatedAt(t.created_at)}</td>
                     {canWrite ? (
                       <td>
-                        <div
-                          style={{
-                            display: 'flex',
-                            gap: 6,
-                            flexWrap: 'wrap',
-                          }}
-                        >
+                        <div className="lt-table-actions">
                           <button
                             type="button"
                             className="lt-btn"
@@ -237,9 +255,10 @@ function TagsInner() {
 }
 
 export function TagsPage() {
+  const projectId = useAppStore((s) => s.projectId)
   return (
     <RequireProject>
-      <TagsInner />
+      <TagsInner key={projectId} />
     </RequireProject>
   )
 }

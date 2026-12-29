@@ -180,3 +180,4 @@ def test_video_classify_segment_overlap_and_sample(tmp_path: Path) -> None:
         }
         assert got == {cid, cid2}
         assert ann.get("status") == "ready"
+        assert all(i.get("origin") == "manual" for i in items)

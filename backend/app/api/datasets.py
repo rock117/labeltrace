@@ -36,8 +36,15 @@ from app.models.asset import Asset
 from app.models.assist_suggestion import AssistSuggestion
 from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
+from app.models.dataset_tag import DatasetTag
 from app.models.frame_extract_job import FrameExtractJob
 from app.models.membership import Membership
+from app.models.tag import Tag
+from app.services.ann_status import coerce_ann_status
+from app.services.annotation_provenance import (
+    derive_image_origin,
+    items_have_assist,
+)
 from app.services.assignment import (
     apply_assignee,
     default_owner_assignee_id,
@@ -51,6 +58,7 @@ from app.services.project_classes import (
     list_project_classes,
     set_dataset_class_ids,
 )
+from app.services.project_tags import project_tags
 
 router = APIRouter(tags=["datasets"])
 logger = get_logger("labeltrace.api.datasets")
@@ -80,11 +88,17 @@ class DatasetCreate(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class DatasetTagBrief(BaseModel):
+    id: UUID
+    name: str
+
+
 class DatasetOut(BaseModel):
     id: UUID
     project_id: UUID
     name: str
     classes: list[DatasetClassOut]
+    tags: list[DatasetTagBrief] = Field(default_factory=list)
     enabled_annotation_types: list[str]
     review_mode: str = "off"
     created_at: datetime | None = None
@@ -181,8 +195,8 @@ class DatasetAssetOut(BaseModel):
     assignee_user_id: str | None = None
     assignee_username: str | None = None
     has_assist_suggestion: bool = False
-    assist_accepted: bool = False
-    # 最近一次接受 AI 时的模型显示名；无则空
+    has_assist_shapes: bool = False
+    # 当前工作区 assist 几何上的模型显示名（去重后取第一条）
     assist_model_name: str | None = None
     preview_shapes: list[PreviewShapeOut] = Field(default_factory=list)
 
@@ -197,7 +211,7 @@ class DatasetMemberStatusCounts(BaseModel):
     submitted: int = 0  # 兼容：等于 ready
     ready_empty: int = 0
     has_assist_suggestion: int = 0
-    assist_accepted: int = 0
+    has_assist_shapes: int = 0
     # 未处理（无工作标注）
     todo_annotate: int = 0
 
@@ -396,7 +410,7 @@ def _asset_out(
     assignee_user_id: str | None = None,
     assignee_username: str | None = None,
     has_assist_suggestion: bool = False,
-    assist_accepted: bool = False,
+    has_assist_shapes: bool = False,
     assist_model_name: str | None = None,
     preview_shapes: list[PreviewShapeOut] | None = None,
 ) -> DatasetAssetOut:
@@ -411,7 +425,7 @@ def _asset_out(
         assignee_user_id=assignee_user_id,
         assignee_username=assignee_username,
         has_assist_suggestion=has_assist_suggestion,
-        assist_accepted=assist_accepted,
+        has_assist_shapes=has_assist_shapes,
         assist_model_name=assist_model_name,
         preview_shapes=list(preview_shapes or []),
     )
@@ -448,6 +462,27 @@ def _member_progress(
     }
 
 
+def _tags_by_dataset(
+    db: Session, datasets: list[Dataset]
+) -> dict[UUID, list[DatasetTagBrief]]:
+    result: dict[UUID, list[DatasetTagBrief]] = {}
+    if not datasets:
+        return result
+    rows = db.execute(
+        select(DatasetTag.dataset_id, Tag.id, Tag.name)
+        .join(Tag, Tag.id == DatasetTag.tag_id)
+        .join(Dataset, Dataset.id == DatasetTag.dataset_id)
+        .where(
+            DatasetTag.dataset_id.in_([ds.id for ds in datasets]),
+            Tag.project_id == Dataset.project_id,
+        )
+        .order_by(Tag.name)
+    )
+    for did, tid, name in rows:
+        result.setdefault(did, []).append(DatasetTagBrief(id=tid, name=name))
+    return result
+
+
 def _dataset_out(
     db: Session,
     ds: Dataset,
@@ -455,6 +490,7 @@ def _dataset_out(
     created_by_username: str | None = None,
     member_count: int | None = None,
     submitted_count: int | None = None,
+    tags: list[DatasetTagBrief] | None = None,
 ) -> DatasetOut:
     rows = classes_as_dicts(db, ds.id)
     username = created_by_username
@@ -470,6 +506,7 @@ def _dataset_out(
         id=ds.id,
         project_id=ds.project_id,
         name=ds.name,
+        tags=tags if tags is not None else _tags_by_dataset(db, [ds]).get(ds.id, []),
         classes=[
             DatasetClassOut(
                 id=UUID(r["id"]),
@@ -495,6 +532,7 @@ def _datasets_out(db: Session, datasets: list[Dataset]) -> list[DatasetOut]:
         db, [ds.created_by for ds in datasets if ds.created_by]
     )
     progress = _member_progress(db, [ds.id for ds in datasets])
+    tags = _tags_by_dataset(db, datasets)
     return [
         _dataset_out(
             db,
@@ -504,6 +542,7 @@ def _datasets_out(db: Session, datasets: list[Dataset]) -> list[DatasetOut]:
             ),
             member_count=progress.get(ds.id, (0, 0))[0],
             submitted_count=progress.get(ds.id, (0, 0))[1],
+            tags=tags.get(ds.id, []),
         )
         for ds in datasets
     ]
@@ -557,14 +596,18 @@ def list_datasets(
     project_id: UUID,
     _: Annotated[Membership, Depends(require_project_role(*ALL_ROLES))],
     db: Annotated[Session, Depends(get_db)],
+    tag_ids: Annotated[list[UUID] | None, Query(description="项目标签并集")] = None,
 ) -> list[DatasetOut]:
-    rows = list(
-        db.scalars(
-            select(Dataset)
-            .where(Dataset.project_id == project_id)
-            .order_by(Dataset.created_at.desc())
-        ).all()
-    )
+    stmt = select(Dataset).where(Dataset.project_id == project_id)
+    if tag_ids:
+        project_tags(db, project_id, tag_ids)
+        stmt = stmt.where(
+            Dataset.id.in_(
+                select(DatasetTag.dataset_id).where(DatasetTag.tag_id.in_(tag_ids))
+            )
+        )
+    # 维持已有项目数据集目录契约；在服务端筛选，成员列表仍单独分页。
+    rows = list(db.scalars(stmt.order_by(Dataset.created_at.desc())))
     return _datasets_out(db, rows)
 
 
@@ -1166,7 +1209,7 @@ def list_members(
         Query(),
     ] = "all",
     assist: Annotated[
-        Literal["all", "suggestion", "accepted"] | None,
+        Literal["all", "suggestion", "shapes"] | None,
         Query(),
     ] = "all",
     assignee: Annotated[str | None, Query()] = None,
@@ -1188,7 +1231,7 @@ def list_members(
     source_kind / extract_job_id / import_id：按素材来源筛选（显式字段，不猜测）。
     frame_index_min / frame_index_max：按 Asset.frame_index 闭区间筛选（宜配合
     extract_job_id；无 frame_index 的成员不命中）。
-    assist: suggestion=当前有未处理建议；accepted=曾接受过 AI。
+    assist: suggestion=当前有未处理建议；shapes=当前工作区含自动标注几何。
     ann_status=ready_empty：就绪且 shapes.items 为空（无目标）。
     ann_status=todo_annotate：仅未处理（无工作标注）；rejected：status=rejected。
     class_id：仅保留工作区标注 shapes 中至少含该 classId 的成员；与其它筛选 AND 联合。
@@ -1257,7 +1300,10 @@ def list_members(
             if not isinstance(items, list):
                 items = []
             items_by_asset[ann.asset_id] = items
-            rejected = ann.rejected_at is not None or (ann.status or "") == "rejected"
+            coerced = coerce_ann_status(
+                ann.status, rejected_at=ann.rejected_at
+            )
+            rejected = coerced == "rejected"
             status_map[ann.asset_id] = (
                 ann.status or "",
                 bool(items),
@@ -1290,7 +1336,8 @@ def list_members(
         row: DatasetAsset
         status: Literal["in_review", "rejected", "ready"] | None
         has_sug: bool
-        accepted: bool
+        has_assist: bool
+        model_name: str | None
         rejected_flag: bool
         reason: str | None
 
@@ -1304,7 +1351,13 @@ def list_members(
         )
         key = _member_status_key(st)
         has_sug = r.asset_id in suggest_ids
-        accepted = r.assist_accepted_at is not None
+        items = items_by_asset.get(r.asset_id) or []
+        has_assist = items_have_assist({"items": items})
+        _origin, model_names = derive_image_origin(
+            has_annotation=raw is not None,
+            shapes={"items": items},
+        )
+        model_name = model_names[0] if model_names else None
         rejected_flag = key == "rejected"
         reason = raw[3] if raw is not None else None
         counts.all += 1
@@ -1322,8 +1375,8 @@ def list_members(
                 counts.ready_empty += 1
         if has_sug:
             counts.has_assist_suggestion += 1
-        if accepted:
-            counts.assist_accepted += 1
+        if has_assist:
+            counts.has_assist_shapes += 1
 
         if want == "ready_empty":
             if key != "ready" or has_shapes:
@@ -1341,7 +1394,7 @@ def list_members(
             continue
         if assist_want == "suggestion" and not has_sug:
             continue
-        if assist_want == "accepted" and not accepted:
+        if assist_want == "shapes" and not has_assist:
             continue
         if class_id is not None:
             want_cid = str(class_id)
@@ -1356,7 +1409,8 @@ def list_members(
                 row=r,
                 status=st,
                 has_sug=has_sug,
-                accepted=accepted,
+                has_assist=has_assist,
+                model_name=model_name,
                 rejected_flag=rejected_flag,
                 reason=reason,
             )
@@ -1407,12 +1461,8 @@ def list_members(
                 if item.row.assignee_user_id
                 else None,
                 has_assist_suggestion=item.has_sug,
-                assist_accepted=item.accepted,
-                assist_model_name=(
-                    (item.row.assist_last_model_name or "").strip() or None
-                )
-                if item.accepted
-                else None,
+                has_assist_shapes=item.has_assist,
+                assist_model_name=item.model_name if item.has_assist else None,
                 preview_shapes=preview,
             )
         )

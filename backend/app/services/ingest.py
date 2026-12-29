@@ -850,20 +850,18 @@ def run_ingest(ingest_id: UUID) -> dict[str, Any]:
                         Annotation.asset_id == asset.id,
                     )
                 )
+                from app.services.annotation_provenance import apply_import_ready
+
                 if ann is None:
-                    db.add(
-                        Annotation(
-                            dataset_id=ds.id,
-                            asset_id=asset.id,
-                            shapes=shapes,
-                            status="ready",
-                            updated_by=run.created_by,
-                        )
+                    ann = Annotation(
+                        dataset_id=ds.id,
+                        asset_id=asset.id,
+                        shapes=shapes,
+                        status="ready",
+                        updated_by=run.created_by,
                     )
-                else:
-                    ann.shapes = shapes
-                    ann.status = "ready"
-                    ann.updated_by = run.created_by
+                    db.add(ann)
+                apply_import_ready(ann, shapes=shapes, user_id=run.created_by)
                 stats["annotated"] = int(stats["annotated"]) + 1
                 done += 1
                 _touch_progress(db, run=run, job=job, done=done, total=total, stats=stats)

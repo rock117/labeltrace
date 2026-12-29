@@ -18,7 +18,7 @@ _TABLE = (
     "索引：project_id。"
     "关系：project_id → projects.id ON DELETE RESTRICT；"
     "created_by 逻辑对应用户 id（字符串），无数据库外键；"
-    "被 dataset_class_refs、dataset_assets、annotations、dataset_versions 引用，ON DELETE RESTRICT；"
+    "被 dataset_class_refs、dataset_assets、dataset_tags、annotations、dataset_versions 引用，ON DELETE RESTRICT；"
     "被 dataset_imports.dataset_id、ingest_runs.dataset_id 引用，ON DELETE SET NULL。"
     "软删除：is_deleted 默认 0（索引），deleted_at、deleted_by 可空。"
 )

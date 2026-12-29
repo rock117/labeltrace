@@ -16,6 +16,7 @@ from app.models.assist_suggestion import AssistSuggestion
 from app.models.dataset_asset import DatasetAsset
 from app.models.membership import Membership
 from app.services.ann_status import coerce_ann_status
+from app.services.annotation_provenance import items_have_assist
 from app.services.assignment import must_list_mine_only
 
 AnnStatusFilter = Literal[
@@ -29,7 +30,7 @@ AnnStatusFilter = Literal[
     "todo_annotate",
     "draft",
 ]
-AssistFilter = Literal["all", "suggestion", "accepted"]
+AssistFilter = Literal["all", "suggestion", "shapes"]
 SourceKind = Literal["upload", "ingest", "import", "extract"]
 
 
@@ -143,7 +144,10 @@ def resolve_member_asset_ids(
             if not isinstance(items, list):
                 items = []
             items_by_asset[ann.asset_id] = items
-            rejected = ann.rejected_at is not None or (ann.status or "") == "rejected"
+            coerced = coerce_ann_status(
+                ann.status, rejected_at=ann.rejected_at
+            )
+            rejected = coerced == "rejected"
             status_map[ann.asset_id] = (
                 ann.status or "",
                 bool(items),
@@ -167,7 +171,9 @@ def resolve_member_asset_ids(
         st = _ann_status_of(raw)
         key = _member_status_key(st)
         has_sug = r.asset_id in suggest_ids
-        accepted = r.assist_accepted_at is not None
+        has_assist = items_have_assist(
+            {"items": items_by_asset.get(r.asset_id) or []}
+        )
         rejected_flag = key == "rejected"
 
         if want == "ready_empty":
@@ -185,7 +191,7 @@ def resolve_member_asset_ids(
             continue
         if assist_want == "suggestion" and not has_sug:
             continue
-        if assist_want == "accepted" and not accepted:
+        if assist_want == "shapes" and not has_assist:
             continue
         if filt.class_id is not None:
             want_cid = str(filt.class_id)

@@ -861,20 +861,18 @@ def run_dataset_import(import_id: UUID) -> dict[str, Any]:
                     Annotation.asset_id == asset.id,
                 )
             )
+            from app.services.annotation_provenance import apply_import_ready
+
             if ann is None:
-                db.add(
-                    Annotation(
-                        dataset_id=ds.id,
-                        asset_id=asset.id,
-                        shapes=shapes,
-                        status="ready",
-                        updated_by=imp.created_by,
-                    )
+                ann = Annotation(
+                    dataset_id=ds.id,
+                    asset_id=asset.id,
+                    shapes=shapes,
+                    status="ready",
+                    updated_by=imp.created_by,
                 )
-            else:
-                ann.shapes = shapes
-                ann.status = "ready"
-                ann.updated_by = imp.created_by
+                db.add(ann)
+            apply_import_ready(ann, shapes=shapes, user_id=imp.created_by)
             annotated += 1
 
         stats = {

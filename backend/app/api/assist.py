@@ -172,7 +172,7 @@ class BatchIn(BaseModel):
         "todo_annotate",
         "draft",
     ] = Field("all", alias="annStatus")
-    assist: Literal["all", "suggestion", "accepted"] = "all"
+    assist: Literal["all", "suggestion", "shapes"] = "all"
     source_kind: Literal["upload", "ingest", "import", "extract"] | None = Field(
         None, alias="sourceKind"
     )

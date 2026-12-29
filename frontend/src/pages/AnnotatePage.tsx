@@ -17,6 +17,7 @@ import type {
   VersionManifestEntry,
 } from '../lib/types'
 import {
+  asNewManualShape,
   cloneShape,
   cloneShapes,
   offsetShape,
@@ -25,6 +26,10 @@ import {
   shapesKey,
   type AnnotationShape,
 } from '../lib/annotationShapes'
+import {
+  deriveImageOrigin,
+  formatAnnTime,
+} from '../lib/annotationOrigin'
 import {
   completeStatusForMode,
   memberStatusLabel,
@@ -205,6 +210,7 @@ function AnnotateInner() {
   const [asset, setAsset] = useState<Asset | null>(null)
   const [lineage, setLineage] = useState<AssetLineage | null>(null)
   const [shapes, setShapes] = useState<AnnotationShape[]>([])
+  const [annMeta, setAnnMeta] = useState<Annotation | null>(null)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [activeClassId, setActiveClassId] = useState<string | null>(null)
   const [activeTool, setActiveTool] = useState<AnnotationToolType>('rect')
@@ -459,7 +465,7 @@ function AnnotateInner() {
     pasteCountRef.current += 1
     const n = pasteCountRef.current
     const offset = 12 * n
-    const pasted = offsetShape(clip, offset, offset)
+    const pasted = asNewManualShape(offsetShape(clip, offset, offset))
     const next = [...shapesRef.current, pasted]
     applyShapes(next, true)
     setSelectedShape(next.length - 1)
@@ -688,14 +694,11 @@ function AnnotateInner() {
         if (items && items.length > 0) return 'ready'
         return 'none'
       }
-      // 当前图：有库内态则用库内态；驳回标记优先
       if (i === index && (dirty || shapes.length > 0)) {
         const m = members[i]
-        if (m?.annotation_rejected) return 'rejected'
         const norm = normalizeAnnStatus(m?.annotation_status)
         if (norm) return norm
       }
-      if (members[i]?.annotation_rejected) return 'rejected'
       return normalizeAnnStatus(members[i]?.annotation_status) ?? 'none'
     },
     [members, readOnly, snapshotEntries, dirty, index, shapes.length],
@@ -722,17 +725,13 @@ function AnnotateInner() {
   )
 
   const filterMatchesStatus = useCallback(
-    (
-      filter: MemberFilter | 'submitted',
-      s: MemberAnnStatus,
-      rejected?: boolean,
-    ): boolean => {
+    (filter: MemberFilter | 'submitted', s: MemberAnnStatus): boolean => {
       if (filter === 'all') return true
       if (filter === 'todo_annotate') {
         return s === 'none'
       }
       if (filter === 'rejected') {
-        return s === 'rejected' || !!rejected
+        return s === 'rejected'
       }
       // 兼容旧筛选值 submitted → ready
       const want: MemberFilter = filter === 'submitted' ? 'ready' : filter
@@ -745,11 +744,7 @@ function AnnotateInner() {
   const filteredMemberIndices = useMemo(() => {
     return members.map((_, i) => i).filter((i) => {
       const s = memberStatusAt(i)
-      return filterMatchesStatus(
-        memberFilter,
-        s,
-        members[i]?.annotation_rejected,
-      )
+      return filterMatchesStatus(memberFilter, s)
     })
   }, [members, memberFilter, memberStatusAt, filterMatchesStatus])
 
@@ -777,6 +772,7 @@ function AnnotateInner() {
       if (mem.length === 0) {
         setAsset(null)
         setShapes([])
+        setAnnMeta(null)
         setAssistSuggestion(null)
         setLineage(null)
         setImageUrl(null)
@@ -810,6 +806,21 @@ function AnnotateInner() {
         const loaded = parseAnnotationItems(entry?.shapes?.items)
         setAsset(a)
         setLineage(lin)
+        setAnnMeta({
+          dataset_id: dsId || '',
+          asset_id: member.asset_id,
+          shapes: { format: 'xyxy_abs', items: loaded },
+          status: entry?.annotationStatus || 'ready',
+          rejected_at: entry?.rejectedAt ?? null,
+          rejected_by: entry?.rejectedBy ?? null,
+          reject_reason: entry?.rejectReason ?? null,
+          annotated_at: entry?.annotatedAt ?? null,
+          annotated_by: entry?.annotatedBy ?? null,
+          approved_at: entry?.approvedAt ?? null,
+          approved_by: entry?.approvedBy ?? null,
+          updated_by: '',
+          updated_at: entry?.annotatedAt ?? null,
+        })
         setShapes(loaded)
         shapesRef.current = loaded
         baselineKeyRef.current = shapesKey(loaded)
@@ -838,12 +849,12 @@ function AnnotateInner() {
         }),
       ])
       const loaded = parseAnnotationItems(ann.shapes?.items)
+      setAnnMeta(ann)
       // 与库中真实标注对齐：列表状态可能滞后；有记录/有框时同步到 members + 进度
       // GET 无记录时 updated_at=null → 仍视为未处理
       const syncedStatus: MemberAnnStatus =
         ann.updated_at != null || loaded.length > 0
-          ? normalizeAnnStatus(ann.status) ??
-            (ann.rejected_at ? 'rejected' : 'ready')
+          ? normalizeAnnStatus(ann.status) ?? 'ready'
           : 'none'
       applyLocalMemberStatus(
         member.asset_id,
@@ -1075,14 +1086,21 @@ function AnnotateInner() {
     const items = opts?.items ?? shapes
     setSaving(true)
     try {
-      await api(`/v1/datasets/${dataset.id}/assets/${asset.id}/annotation`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          shapes: { format: 'xyxy_abs', items },
-          status,
-        }),
-      })
-      baselineKeyRef.current = shapesKey(items)
+      const saved = await api<Annotation>(
+        `/v1/datasets/${dataset.id}/assets/${asset.id}/annotation`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            shapes: { format: 'xyxy_abs', items },
+            status,
+          }),
+        },
+      )
+      const loaded = parseAnnotationItems(saved.shapes?.items)
+      setShapes(loaded)
+      shapesRef.current = loaded
+      setAnnMeta(saved)
+      baselineKeyRef.current = shapesKey(loaded)
       setDirty(false)
       dirtyRef.current = false
       const aid = asset.id
@@ -1185,6 +1203,7 @@ function AnnotateInner() {
     setAsset(null)
     setLineage(null)
     setShapes([])
+    setAnnMeta(null)
     setImageUrl(null)
     setSelectedShape(null)
     baselineKeyRef.current = ''
@@ -1971,22 +1990,27 @@ function AnnotateInner() {
             const flushed = await flushOnNavigate()
             if (!flushed) return
           }
-          await api(`/v1/datasets/${dataset.id}/assets/${m.asset_id}/annotation`, {
-            method: 'PUT',
-            body: JSON.stringify({
-              shapes: { format: 'xyxy_abs', items },
-              status,
-            }),
-          })
+          const saved = await api<Annotation>(
+            `/v1/datasets/${dataset.id}/assets/${m.asset_id}/annotation`,
+            {
+              method: 'PUT',
+              body: JSON.stringify({
+                shapes: { format: 'xyxy_abs', items },
+                status,
+              }),
+            },
+          )
           const prev = members.find((x) => x.asset_id === m.asset_id)
             ?.annotation_status
           applyLocalMemberStatus(m.asset_id, status, prev, {
             shapeItemCount: items.length,
           })
           if (memberIndex === index) {
-            setShapes(items)
-            shapesRef.current = items
-            baselineKeyRef.current = shapesKey(items)
+            const loaded = parseAnnotationItems(saved.shapes?.items)
+            setShapes(loaded)
+            shapesRef.current = loaded
+            setAnnMeta(saved)
+            baselineKeyRef.current = shapesKey(loaded)
             setDirty(false)
             dirtyRef.current = false
             setSelectedShape(null)
@@ -2255,6 +2279,7 @@ function AnnotateInner() {
         const loaded = parseAnnotationItems(ann.shapes?.items)
         setShapes(loaded)
         shapesRef.current = loaded
+        setAnnMeta(ann)
         baselineKeyRef.current = shapesKey(loaded)
         setDirty(false)
         dirtyRef.current = false
@@ -3160,9 +3185,7 @@ function AnnotateInner() {
         </aside>
 
         <div className="lt-annotate-canvas-col">
-          {!editLocked &&
-          (memberStatusAt(index) === 'rejected' ||
-            members[index]?.annotation_rejected) ? (
+          {!editLocked && memberStatusAt(index) === 'rejected' ? (
             <div
               className="lt-annotate-reject-banner"
               role="status"
@@ -3583,6 +3606,24 @@ function AnnotateInner() {
                 </div>
 
                 <div className="lt-annotate-side-foot">
+                  {(() => {
+                    const origin = deriveImageOrigin({
+                      hasAnnotation: Boolean(annMeta?.updated_at) || shapes.length > 0,
+                      shapes,
+                    })
+                    return (
+                      <>
+                        <div>{origin.label}</div>
+                        <div>
+                          标注 {formatAnnTime(annMeta?.annotated_at)}
+                          {' · '}
+                          通过 {formatAnnTime(annMeta?.approved_at)}
+                          {' · '}
+                          打回 {formatAnnTime(annMeta?.rejected_at)}
+                        </div>
+                      </>
+                    )
+                  })()}
                   {lineage?.mediaKind === 'frame' ? (
                     <>
                       帧 {lineage.frameIndex ?? '—'} · 视频{' '}

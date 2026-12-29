@@ -1,4 +1,4 @@
-"""数据集进度：assist_accepted_at、成员列表 AI/无目标筛选与计数。"""
+"""数据集进度：含自动标注几何、成员列表 AI/无目标筛选与计数。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from app.db.session import SessionLocal
 from app.main import app
 from app.models.annotation import Annotation
 from app.models.assist_suggestion import AssistSuggestion
-from app.models.dataset_asset import DatasetAsset
 
 
 def _h(u: str) -> dict[str, str]:
@@ -61,7 +60,7 @@ def _seed(client: TestClient, user: str) -> tuple[str, str, str, str]:
     return ds, a1, a2, cid
 
 
-def test_accept_sets_assist_accepted_and_list_filters() -> None:
+def test_accept_sets_has_assist_shapes_and_list_filters() -> None:
     user = "prog-acc"
     with TestClient(app) as client:
         ds, a1, a2, cid = _seed(client, user)
@@ -107,11 +106,11 @@ def test_accept_sets_assist_accepted_and_list_filters() -> None:
         counts = body["status_counts"]
         assert counts["all"] == 2
         assert counts["has_assist_suggestion"] == 1
-        assert counts["assist_accepted"] == 0
+        assert counts["has_assist_shapes"] == 0
         assert counts["ready_empty"] == 1
         by_id = {m["asset_id"]: m for m in body["items"]}
         assert by_id[a1]["has_assist_suggestion"] is True
-        assert by_id[a1]["assist_accepted"] is False
+        assert by_id[a1]["has_assist_shapes"] is False
         assert by_id[a2]["annotation_status"] == "ready"
 
         sug = client.get(
@@ -135,22 +134,14 @@ def test_accept_sets_assist_accepted_and_list_filters() -> None:
         )
         assert acc.status_code == 200, acc.text
 
-        db = SessionLocal()
-        try:
-            member = db.get(DatasetAsset, (UUID(ds), UUID(a1)))
-            assert member is not None
-            assert member.assist_accepted_at is not None
-        finally:
-            db.close()
-
         after = client.get(
-            f"/api/v1/datasets/{ds}/assets?assist=accepted",
+            f"/api/v1/datasets/{ds}/assets?assist=shapes",
             headers=_h(user),
         ).json()
         assert after["total"] == 1
         assert after["items"][0]["asset_id"] == a1
-        assert after["items"][0]["assist_accepted"] is True
-        assert after["status_counts"]["assist_accepted"] == 1
+        assert after["items"][0]["has_assist_shapes"] is True
+        assert after["status_counts"]["has_assist_shapes"] == 1
         # 接受后建议被清掉
         assert after["status_counts"]["has_assist_suggestion"] == 0
 
@@ -191,7 +182,7 @@ def test_assets_page_preview_shapes_and_class_counts() -> None:
                         },
                     ],
                 },
-                "status": "draft",
+                "status": "ready",
             },
         )
         assert put.status_code == 200, put.text
@@ -230,10 +221,10 @@ def test_assets_page_preview_shapes_and_class_counts() -> None:
         # class_counts 不受 class_id 筛选影响，仍含两类
         assert len(hat_body.get("class_counts") or []) == 2
 
-        with_draft = client.get(
-            f"/api/v1/datasets/{ds}/assets?ann_status=draft&class_id={cid}",
+        with_ready = client.get(
+            f"/api/v1/datasets/{ds}/assets?ann_status=ready&class_id={cid}",
             headers=_h(user),
         )
-        assert with_draft.status_code == 200, with_draft.text
-        assert with_draft.json()["total"] == 1
-        assert with_draft.json()["items"][0]["asset_id"] == a1
+        assert with_ready.status_code == 200, with_ready.text
+        assert with_ready.json()["total"] == 1
+        assert with_ready.json()["items"][0]["asset_id"] == a1

@@ -8,6 +8,7 @@ from app.models.dataset import Dataset
 from app.models.dataset_asset import DatasetAsset
 from app.models.dataset_class_ref import DatasetClassRef
 from app.models.dataset_import import DatasetImport
+from app.models.dataset_tag import DatasetTag
 from app.models.library import Library
 from app.models.library_asset import LibraryAsset
 from app.models.frame_extract_job import FrameExtractJob
@@ -25,6 +26,7 @@ from app.models.video_classify_segment import VideoClassifySegment
 from app.models.training_run import TrainingRun
 from app.models.ml_model import MlModel
 from app.models.ml_model_file import MlModelFile
+from app.models.ml_model_tag import MlModelTag
 from app.models.inference_run import InferenceRun
 from app.models.prediction_item import PredictionItem
 from app.models.assist_suggestion import AssistSuggestion
@@ -50,6 +52,7 @@ __all__ = [
     "ProjectClass",
     "DatasetAsset",
     "DatasetImport",
+    "DatasetTag",
     "IngestRun",
     "Annotation",
     "DatasetVersion",
@@ -57,6 +60,7 @@ __all__ = [
     "TrainingRun",
     "MlModel",
     "MlModelFile",
+    "MlModelTag",
     "InferenceRun",
     "PredictionItem",
     "AssistSuggestion",

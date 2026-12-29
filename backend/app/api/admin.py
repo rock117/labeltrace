@@ -47,6 +47,7 @@ _LABELS: dict[str, str] = {
     "frame_extract_jobs": "抽帧任务",
     "tags": "标签",
     "asset_tags": "素材标签",
+    "dataset_tags": "数据集标签",
     "datasets": "数据集",
     "dataset_class_refs": "数据集类别",
     "project_classes": "YOLO类别",
@@ -59,6 +60,7 @@ _LABELS: dict[str, str] = {
     "training_runs": "训练任务",
     "ml_models": "模型",
     "ml_model_files": "模型文件",
+    "ml_model_tags": "模型标签",
     "inference_runs": "推测任务",
     "prediction_items": "推测结果",
     "assist_suggestions": "AI辅助建议",
@@ -231,7 +233,13 @@ def soft_delete_row(
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
     row = _load(db, body.table, body.pk)
-    mark_deleted(row, user.id)
+    if isinstance(row, Tag):
+        from app.services.project_tags import delete_project_tag
+
+        db.refresh(row, with_for_update=True)
+        delete_project_tag(db, row, user.id)
+    else:
+        mark_deleted(row, user.id)
     db.commit()
     logger.info(
         "admin_soft_delete table=%s pk=%s user_id=%s",
@@ -266,6 +274,17 @@ def restore_row(
     logger.info(
         "admin_restore table=%s pk=%s user_id=%s", body.table, body.pk, user.id
     )
+    if isinstance(row, Tag):
+        from app.services.system_events import record_audit
+
+        record_audit(
+            action="tag.restore",
+            summary=f"{user.username} 恢复标签「{row.name}」，不恢复旧挂载",
+            project_id=row.project_id,
+            actor_user_id=user.id,
+            resource_type="tag",
+            resource_id=body.pk,
+        )
 
 
 def _blob_targets(row: Any) -> list[tuple[str, str]]:

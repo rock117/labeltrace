@@ -632,20 +632,18 @@ def run_video_classify_sample(segment_id: UUID) -> dict[str, Any]:
                         for cid in class_ids
                     ],
                 }
+                from app.services.annotation_provenance import apply_manual_ready
+
                 if ann is None:
-                    write_db.add(
-                        Annotation(
-                            dataset_id=dataset_id,
-                            asset_id=asset.id,
-                            shapes=shapes,
-                            status="ready",
-                            updated_by=created_by,
-                        )
+                    ann = Annotation(
+                        dataset_id=dataset_id,
+                        asset_id=asset.id,
+                        shapes=shapes,
+                        status="ready",
+                        updated_by=created_by,
                     )
-                else:
-                    ann.shapes = shapes
-                    ann.status = "ready"
-                    ann.updated_by = created_by
+                    write_db.add(ann)
+                apply_manual_ready(ann, shapes=shapes, user_id=created_by)
                 write_db.flush()
                 created += 1
             seg2.status = "ready"
